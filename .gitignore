@@ -1,0 +1,20 @@
+# macOS / OS metadata
+.DS_Store
+._*
+__MACOSX/
+
+# Dependencies & build
+node_modules/
+dist/
+
+# Cloudflare Wrangler / Local secrets / D1 local state
+.wrangler/
+.dev.vars
+.env
+.env.*
+
+# Backups & database dumps (Never commit PII / financial backups)
+*.zip
+*.sqlite
+*.db
+backups/
