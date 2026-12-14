@@ -1,4 +1,4 @@
-<!-- views/student.html (Student Directory & Auto-Promotion V2.0 - Perfect Single-Line Labels & Full-Width Box) -->
+<!-- views/student.html (Student Directory & Integrated Comparison Reports V2.0) -->
 <div class="space-y-2 max-w-[1920px] mx-auto">
 
   <!-- 💡 ၁။ Top KPI Stats Cards Grid -->
@@ -56,7 +56,9 @@
       <!-- FY Pill Filter -->
       <div class="g-fy-pill">
         <i class="fa-regular fa-calendar-days text-indigo-400 text-xs"></i>
-        <select id="student-filter-fy" onchange="onFyFilterChangeStudent()" class="g-fy-select">
+        <select id="student-filter-fy"
+          onchange="if(window.onFyFilterChangeStudent) window.onFyFilterChangeStudent(); if(window.StudentReport && window.StudentReport.isActive()) window.StudentReport.load(true);"
+          class="g-fy-select">
           <option value="" selected>-- All FY --</option>
         </select>
         <i class="fa-solid fa-chevron-down g-fy-caret"></i>
@@ -84,13 +86,25 @@
         </select>
         <i class="fa-solid fa-chevron-down g-fy-caret"></i>
       </div>
+
+      <!-- 🌟 Reports Tab Toggle Button -->
+      <button type="button" id="stu-btn-reports"
+        onclick="window.StudentReport && window.StudentReport.toggle()"
+        class="g-dep-btn" title="Student Demographics & Comparison Reports">
+        <i class="fa-solid fa-chart-column" style="font-size: 11px; color: #38bdf8;"></i>
+        <span>Reports</span>
+      </button>
     </div>
 
     <div class="g-toolbar-right">
-      <button type="button" onclick="loadStudentData(true)" class="g-act-btn" title="Refresh Data">
+      <button type="button"
+        onclick="if(window.StudentReport && window.StudentReport.isActive()) { window.StudentReport.load(true); } else if(window.loadStudentData) { window.loadStudentData(true); }"
+        class="g-act-btn" title="Refresh Data">
         <i class="fa-solid fa-rotate text-[11px]"></i> Refresh
       </button>
-      <button type="button" onclick="exportToCSVStudent()" class="g-act-btn">
+      <button type="button"
+        onclick="if(window.StudentReport && window.StudentReport.isActive()) { window.StudentReport.exportCsv(); } else if(window.exportToCSVStudent) { window.exportToCSVStudent(); }"
+        class="g-act-btn">
         <i class="fa-solid fa-file-export text-[11px]"></i> Export CSV
       </button>
       <button type="button" onclick="openAddModalStudent()" class="g-add-btn">
@@ -99,51 +113,58 @@
     </div>
   </div>
 
-  <!-- 💡 ၃။ 16-Column Data Grid Table -->
-  <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
-    <table class="w-full text-left border-collapse min-w-[1800px]">
-      <thead>
-        <tr class="bg-[#0e172a] h-[52px]">
-          <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
-          <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">STU STATUS</th>
-          <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DATE</th>
-          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FY</th>
-          <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FYID</th>
-          <th scope="col" class="min-w-[200px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NAME</th>
-          <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CLASS</th>
-          <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CATEGORY</th>
-          <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">PROMO</th>
-          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">STATUS</th>
-          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">GENDER</th>
-          <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">TRANSFER DATE</th>
-          <th scope="col" class="w-44 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">PARENTS NAME</th>
-          <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">PHONE NO</th>
-          <th scope="col" class="min-w-[200px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ADDRESS</th>
-          <th scope="col"
-            class="w-24 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
-            ACTION</th>
-        </tr>
-      </thead>
-      <tbody id="student-table-body" class="divide-y divide-slate-800/40 text-slate-300">
-      </tbody>
-    </table>
+  <!-- 💡 ၃။ STUDENT DIRECTORY LIST VIEW (Default View) -->
+  <div id="stu-list-view-wrap" class="space-y-2">
+    <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
+      <table class="w-full text-left border-collapse min-w-[1800px]">
+        <thead>
+          <tr class="bg-[#0e172a] h-[52px]">
+            <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
+            <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">STU STATUS</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DATE</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FY</th>
+            <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FYID</th>
+            <th scope="col" class="min-w-[200px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NAME</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CLASS</th>
+            <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CATEGORY</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">PROMO</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">STATUS</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">GENDER</th>
+            <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">TRANSFER DATE</th>
+            <th scope="col" class="w-44 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">PARENTS NAME</th>
+            <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">PHONE NO</th>
+            <th scope="col" class="min-w-[200px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ADDRESS</th>
+            <th scope="col"
+              class="w-24 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
+              ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="student-table-body" class="divide-y divide-slate-800/40 text-slate-300">
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Pagination Tray -->
+    <div
+      class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
+      <div id="stu-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">Showing entries...</div>
+
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="changePageStudent(-1)" id="stu-btn-prev"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+        </button>
+        <button type="button" onclick="changePageStudent(1)" id="stu-btn-next"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+        </button>
+      </div>
+    </div>
   </div>
 
-  <!-- 💡 ၄။ Pagination Tray -->
-  <div
-    class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
-    <div id="stu-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">Showing entries...</div>
-
-    <div class="flex items-center gap-2">
-      <button type="button" onclick="changePageStudent(-1)" id="stu-btn-prev"
-        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
-        <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
-      </button>
-      <button type="button" onclick="changePageStudent(1)" id="stu-btn-next"
-        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
-        Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
-      </button>
-    </div>
+  <!-- 💡 ၄။ STUDENT REPORTS VIEW (Reports ခလုတ်နှိပ်လျှင် ဤနေရာတွင် ပေါ်မည်) -->
+  <div id="stu-report-view-wrap" class="space-y-4 hidden">
+    <!-- Dynamic 2 Comparison Tables populated by js/modules/student-report.js -->
   </div>
 
 </div>
