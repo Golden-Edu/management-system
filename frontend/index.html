@@ -229,15 +229,24 @@
         </button>
 
         <!-- Group 2: REPORTING & SYSTEM -->
-        <p class="text-[9px] font-bold text-slate-500 px-3 uppercase tracking-wider mt-2.5 mb-1">REPORTING &amp; SYSTEM</p>
-        <button onclick="switchTab('report-financial')" id="btn-report-financial"
-          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
-          <i class="fa-solid fa-chart-pie text-emerald-400 w-4 text-center"></i> Financial Reports
-        </button>
-        <button onclick="switchTab('settings')" id="btn-settings"
-          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
-          <i class="fa-solid fa-gears text-indigo-400 w-4 text-center"></i> System Settings
-        </button>
+        <!-- index.html ထဲမှ REPORTING & SYSTEM အပိုင်း -->
+<!-- Group 2: REPORTING & SYSTEM -->
+<p class="text-[9px] font-bold text-slate-500 px-3 uppercase tracking-wider mt-2.5 mb-1">REPORTING &amp; SYSTEM</p>
+<button onclick="switchTab('report-financial')" id="btn-report-financial"
+  class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+  <i class="fa-solid fa-chart-pie text-emerald-400 w-4 text-center"></i> Financial Reports
+</button>
+
+<!-- 🌟 အသစ်ထည့်သွင်းလိုက်သော Chart of Accounts (COA) Menu Button -->
+<button onclick="switchTab('coa')" id="btn-coa"
+  class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+  <i class="fa-solid fa-sitemap text-indigo-400 w-4 text-center"></i> Chart of Accounts
+</button>
+
+<button onclick="switchTab('settings')" id="btn-settings"
+  class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+  <i class="fa-solid fa-gears text-indigo-400 w-4 text-center"></i> System Settings
+</button>
       </nav>
     </aside>
 
@@ -767,6 +776,7 @@
   <script src="js/modules/student-money.js?v=2.2" defer></script>
   <script src="js/modules/catalog.js?v=2.2" defer></script>
   <script src="js/modules/reports.js?v=2.2" defer></script>
+  <script src="js/modules/coa.js?v=2.2" defer></script>
   <script src="js/modules/settings.js?v=2.2" defer></script>
 
 </body>
