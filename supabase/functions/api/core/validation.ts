@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - INPUT VALIDATION & FORMULA INJECTION DEFENSE ENGINE
+ * GOLDEN ERP SYSTEM - INPUT VALIDATION, DIGIT NORMALIZATION & FORMULA DEFENSE ENGINE
  * File: supabase/functions/api/core/validation.ts
  */
 
@@ -26,6 +26,46 @@ const ALLOWED_ACCOUNT_TYPES = new Set([
   "EXPENSE",
   "TRANSFER"
 ]);
+
+export function toEnglishDigits(str: any): any {
+  if (typeof str !== "string") return str;
+  if (!/[\u1040-\u1049]/.test(str)) return str;
+  return str.replace(/[\u1040-\u1049]/g, (ch) => String(ch.charCodeAt(0) - 0x1040));
+}
+
+export function normalizeObjectDigits(obj: any, depth = 0): any {
+  if (!obj || typeof obj !== "object" || depth > 6) return obj;
+
+  if (Array.isArray(obj)) {
+    for (let i = 0; i < obj.length; i++) {
+      if (typeof obj[i] === "string") {
+        obj[i] = toEnglishDigits(obj[i]);
+      } else if (typeof obj[i] === "object" && obj[i] !== null) {
+        normalizeObjectDigits(obj[i], depth + 1);
+      }
+    }
+    return obj;
+  }
+
+  for (const key of Object.keys(obj)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      delete obj[key];
+      continue;
+    }
+
+    if (EXEMPT_FORMULA_FIELDS.has(key)) {
+      continue;
+    }
+
+    if (typeof obj[key] === "string") {
+      obj[key] = toEnglishDigits(obj[key]);
+    } else if (typeof obj[key] === "object" && obj[key] !== null) {
+      normalizeObjectDigits(obj[key], depth + 1);
+    }
+  }
+
+  return obj;
+}
 
 export function sanitizeFormulaInput(str: any) {
   if (typeof str !== "string") return str;
@@ -98,7 +138,7 @@ export function validateDateStr(dateStr: any, fieldName = "Date") {
     return { valid: false, message: `${fieldName} ဖြည့်သွင်းရန် လိုအပ်ပါသည်။` };
   }
 
-  const cleanDateStr = dateStr.trim().split("T")[0];
+  const cleanDateStr = toEnglishDigits(dateStr).trim().split("T")[0];
   const regex = /^\d{4}-\d{2}-\d{2}$/;
   if (!regex.test(cleanDateStr)) {
     return { valid: false, message: `${fieldName} ၏ ပုံစံမှာ YYYY-MM-DD ဖြစ်ရပါမည်။ (ဥပမာ - 2026-07-26)` };
@@ -128,7 +168,7 @@ export function validateAmount(val: any, fieldName = "Amount", allowNegative = f
     return { valid: true, value: 0 };
   }
 
-  let cleanStr = String(val).trim().replace(/,/g, "");
+  let cleanStr = toEnglishDigits(String(val)).replace(/\u101D/g, "0").trim().replace(/,/g, "");
   if (cleanStr.startsWith("(") && cleanStr.endsWith(")")) {
     cleanStr = "-" + cleanStr.slice(1, -1).trim();
   }
@@ -254,6 +294,7 @@ export function validateLedgerInput(body: any = {}) {
     return { success: false, message: "Request Payload မမှန်ကန်ပါ။" };
   }
 
+  normalizeObjectDigits(body);
   sanitizeObjectFormulas(body);
 
   const action = String(body.action || "").trim();
