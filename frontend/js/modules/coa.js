@@ -143,30 +143,28 @@
       const isPl = Number(row.is_pl_impact ?? (row.isPlImpact ? 1 : 0)) === 1;
       const rawType = String(row.account_type || row.accountType || 'EXPENSE').toUpperCase();
 
-      // 🎯 ၁။ ACCOUNT TYPE - ဘောင်လုံးဝမပါ၊ စာလုံး ကာလာသန့်သန့်
+      // 🎯 ACCOUNT TYPE များကို ကာလာ အတိအကျ ခွဲခြားခြင်း (ASSET = Sky, LIABILITY = Orange)
       let typeColor = 'text-slate-400';
       if (rawType === 'REVENUE') typeColor = 'text-emerald-400';
       else if (rawType === 'EXPENSE') typeColor = 'text-rose-400';
       else if (rawType === 'ASSET') typeColor = 'text-sky-400';
-      else if (rawType === 'LIABILITY') typeColor = 'text-amber-400';
+      else if (rawType === 'LIABILITY') typeColor = 'text-orange-400';
       else if (rawType === 'EQUITY') typeColor = 'text-purple-400';
       else if (rawType === 'TRANSFER') typeColor = 'text-slate-400';
 
       const typeHtml = `<span class="font-extrabold text-xs tracking-wider ${typeColor}">${esc(rawType)}</span>`;
 
-      // 🎯 ၂။ P&L IMPACT - ဘောင်မခတ်ဘဲ စာလုံးကာလာသန့်သန့်
       const plHtml = isPl
         ? '<span class="text-emerald-400 font-extrabold text-xs flex items-center justify-center gap-1.5"><i class="fa-solid fa-circle-check text-[11px]"></i> P&amp;L (1)</span>'
         : '<span class="text-slate-500 font-semibold text-xs">Excluded (0)</span>';
 
-      // 🎯 ၃။ STATUS - ဘောင်မခတ်ဘဲ စာလုံးကာလာသန့်သန့်
       const statusHtml = isActive
         ? '<span class="text-emerald-400 font-extrabold text-xs flex items-center justify-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Active</span>'
         : '<span class="text-slate-500 font-semibold text-xs flex items-center justify-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-slate-600"></span> Disabled</span>';
 
-      // 🎯 ၄။ CODE - Lock icon ကို Amber / Gold ကာလာ ထည့်သွင်းခြင်း
+      // 🎯 CODE တွင် Lock Icon ကို ရွှေအဝါရောင် (text-amber-400) ဖြင့် ပိုမိုထင်ရှားစေခြင်း
       const lockedIcon = isLocked
-        ? '<i class="fa-solid fa-lock text-amber-400 text-[10px] ml-1.5" title="System Locked Account"></i>'
+        ? '<i class="fa-solid fa-lock text-amber-400 text-xs ml-1.5" title="System Locked Account"></i>'
         : '';
 
       const actionsHtml = canManage
@@ -457,6 +455,7 @@
     saveCoaForm, deleteCoaEntry, exportToCSVCOA, onCoaModalTypeChange, onCoaActiveToggleChange
   };
 
+  window.loadColData = loadCoaData; // typo safety
   window.loadCoaData = loadCoaData;
   window.onSearchInputCOA = onSearchInputCOA;
   window.onCoaFilterChange = onCoaFilterChange;
@@ -467,7 +466,7 @@
   window.saveCoaForm = saveCoaForm;
   window.deleteCoaEntry = deleteCoaEntry;
   window.exportToCSVCOA = exportToCSVCOA;
-  window.onCoaModalTypeChange = onCoaModalTypeChange;
+  window.onCoaModalType`change` = onCoaModalTypeChange;
   window.onCoaActiveToggleChange = onCoaActiveToggleChange;
 
 })(window);
