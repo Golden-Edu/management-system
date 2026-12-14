@@ -1,51 +1,52 @@
-<!-- views/student.html (Student Directory & Auto-Promotion V2.0) -->
+<!-- views/student.html (Student Directory Directory & Auto-Promotion V2.0) -->
 <div class="space-y-2 max-w-[1920px] mx-auto">
 
-  <!-- 💡 ၁။ Top KPI Stats Cards Grid -->
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
-      <div class="p-3 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
-        <i class="fa-solid fa-user-check text-lg"></i>
+  <!-- 💡 ၁။ Top KPI Stats Cards Grid (တစ်တန်းတည်း ၄ ခု ချိန်ညှိခြင်း) -->
+  <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-emerald-500/10 text-emerald-400">
+        <i class="fa-solid fa-user-check text-xl"></i>
       </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Active</p>
-        <h3 id="stu-total-active" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0</h3>
-      </div>
-    </div>
-
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
-      <div class="p-3 rounded-lg bg-rose-500/10 text-rose-400 shrink-0">
-        <i class="fa-solid fa-user-slash text-lg"></i>
-      </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Inactive</p>
-        <h3 id="stu-total-inactive" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0</h3>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Active</p>
+        <h3 id="stu-total-active" class="text-base font-extrabold text-white mt-1">0</h3>
       </div>
     </div>
 
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
-      <div class="p-3 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
-        <i class="fa-solid fa-user-graduate text-lg"></i>
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-rose-500/10 text-rose-400">
+        <i class="fa-solid fa-user-slash text-xl"></i>
       </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Students</p>
-        <h3 id="stu-total-students" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0</h3>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Inactive</p>
+        <h3 id="stu-total-inactive" class="text-base font-extrabold text-white mt-1">0</h3>
       </div>
     </div>
 
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
-      <div class="p-3 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
-        <i class="fa-solid fa-list-check text-lg"></i>
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-indigo-500/10 text-indigo-400">
+        <i class="fa-solid fa-user-graduate text-xl"></i>
       </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Entries Listed</p>
-        <h3 id="stu-entries-count" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0</h3>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Students</p>
+        <h3 id="stu-total-students" class="text-base font-extrabold text-white mt-1">0</h3>
+      </div>
+    </div>
+
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-sky-500/10 text-sky-400">
+        <i class="fa-solid fa-list-check text-xl"></i>
+      </div>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Entries Listed</p>
+        <h3 id="stu-entries-count" class="text-base font-extrabold text-white mt-1">0</h3>
       </div>
     </div>
   </div>
 
-  <!-- 💡 ၂။ Control Search & Action Bar (Unified Toolbar System from theme.css) -->
+  <!-- 💡 ၂။ Control Search & Action Bar -->
   <div class="g-toolbar">
+    <!-- ... (ကျန်သည့် အပိုင်းများ မူလအတိုင်း) ... -->
     <div class="g-toolbar-left">
       <div class="g-search-wrap">
         <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
