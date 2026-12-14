@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - MATRIX, DEMOGRAPHICS & STAFF FUND REPORTS (POSTGRESQL V2.0)
+ * GOLDEN ERP SYSTEM - MATRIX, DEMOGRAPHICS & HR PAYROLL REPORTS (POSTGRESQL V2.0)
  * File: supabase/functions/api/modules/reports-matrix.ts
  */
 
@@ -8,7 +8,8 @@ import {
   normalizeFyStr,
   normalizeFyClean,
   getCurrentAcademicYear,
-  parseCleanIntId
+  parseCleanIntId,
+  toEnglishDigits
 } from "../core/utils.ts";
 
 const REPORT_MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -51,7 +52,7 @@ const CLASS_ORDER_SQL = `
 
 function parseSafeMonthYear(val: any, activeFy = ""): string {
   if (!val || typeof val !== "string") return "";
-  const str = val.trim();
+  const str = toEnglishDigits(val).trim();
   if (!str) return "";
 
   const lower = str.toLowerCase();
@@ -597,7 +598,6 @@ export async function getStudentReportDetails(db: any, body: any = {}) {
       return { no: i + 1, className: cls, selected: sel, current: cur };
     });
 
-    // Backward-compatible table1 for reports.js Demographics tab
     const headers = ["NO", "FY", "CLASS", "BOARDER", "SEMI BOARDER", "DAY STUDENT", "TOTAL ACTIVE", "INACTIVE", "MALE", "FEMALE"];
     const t1Data = comparisonRows.map((r) => [
       r.no, selectedFy, r.className,
@@ -634,6 +634,110 @@ export async function getStudentReportDetails(db: any, body: any = {}) {
   }
 }
 
+export async function getHrSalaryReportData(db: any, body: any = {}) {
+  try {
+    const currentFy = normalizeFyClean(getCurrentAcademicYear());
+    const startY = parseInt(currentFy.split("-")[0], 10) || new Date().getFullYear();
+    const defaultPrevFy = `${startY - 1}-${startY}`;
+
+    const rawRequestedFy = String(body.compareFy || body.fy || "").trim();
+    const selectedFy = (!rawRequestedFy || rawRequestedFy.toLowerCase() === "all")
+      ? defaultPrevFy
+      : normalizeFyClean(rawRequestedFy);
+
+    const fyCandidates = Array.from(new Set([
+      selectedFy, `FY ${selectedFy}`,
+      currentFy, `FY ${currentFy}`
+    ]));
+    const ph = fyCandidates.map(() => "?").join(", ");
+
+    const rowsRes = await db.prepare(`
+      SELECT
+        TRIM(COALESCE(fy, '')) as raw_fy,
+        COALESCE(category, '') as category,
+        COALESCE(my, '') as my,
+        COALESCE(date, '') as date,
+        COALESCE(credit, 0) as credit
+      FROM payroll
+      WHERE fy IN (${ph})
+        AND COALESCE(credit, 0) > 0
+    `).bind(...fyCandidates).all();
+
+    const hrMonths = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
+
+    const makeFyBuckets = () => {
+      const m: Record<string, any> = {};
+      hrMonths.forEach((mon) => {
+        m[mon] = { ftSalary: 0, ptSalary: 0, bonusFund: 0, total: 0 };
+      });
+      return m;
+    };
+
+    const selBuckets = makeFyBuckets();
+    const curBuckets = makeFyBuckets();
+
+    (rowsRes.results || []).forEach((r: any) => {
+      const amt = parseFloat(r.credit || 0);
+      if (amt <= 0) return;
+
+      const catLow = String(r.category || "").toLowerCase().trim();
+      if (["opening", "closing", "transfer", "bank interest"].includes(catLow)) return;
+
+      let field: "ftSalary" | "ptSalary" | "bonusFund" | null = null;
+      if (catLow.includes("part") && catLow.includes("salary")) field = "ptSalary";
+      else if (catLow.includes("full") && catLow.includes("salary")) field = "ftSalary";
+      else if (catLow.includes("bonus") || catLow.includes("fund")) field = "bonusFund";
+      else if (catLow.includes("salary")) field = "ftSalary";
+      else return;
+
+      const mStr = parseSafeMonthYear(r.my) || parseSafeMonthYear(r.date);
+      const shortMon = mStr ? mStr.split("-")[0] : "";
+      if (!shortMon || !selBuckets[shortMon]) return;
+
+      const cleanRowFy = normalizeFyClean(r.raw_fy);
+      if (cleanRowFy === selectedFy) {
+        selBuckets[shortMon][field] += amt;
+        selBuckets[shortMon].total += amt;
+      }
+      if (cleanRowFy === currentFy) {
+        curBuckets[shortMon][field] += amt;
+        curBuckets[shortMon].total += amt;
+      }
+    });
+
+    const selTotals = { ftSalary: 0, ptSalary: 0, bonusFund: 0, total: 0 };
+    const curTotals = { ftSalary: 0, ptSalary: 0, bonusFund: 0, total: 0 };
+
+    const rows = hrMonths.map((mon, idx) => {
+      const s = selBuckets[mon];
+      const c = curBuckets[mon];
+      selTotals.ftSalary += s.ftSalary;
+      selTotals.ptSalary += s.ptSalary;
+      selTotals.bonusFund += s.bonusFund;
+      selTotals.total += s.total;
+
+      curTotals.ftSalary += c.ftSalary;
+      curTotals.ptSalary += c.ptSalary;
+      curTotals.bonusFund += c.bonusFund;
+      curTotals.total += c.total;
+
+      return { no: idx + 1, month: mon, selected: s, current: c };
+    });
+
+    return {
+      success: true,
+      data: {
+        dropdownFy: selectedFy,
+        currentFy,
+        rows,
+        totals: { selected: selTotals, current: curTotals }
+      }
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message };
+  }
+}
+
 export async function getFundReportData(db: any, body: any = {}) {
   try {
     const searchVal = String(body.searchVal || "").trim();
@@ -641,14 +745,14 @@ export async function getFundReportData(db: any, body: any = {}) {
     const params: any[] = [];
 
     if (searchVal) {
-      whereClauses.push(`(name ILIKE ? OR staff_idname ILIKE ? OR CAST(staff_id AS TEXT) ILIKE ?)`);
+      whereClauses.push(`(name ILIKE ? OR staff_idname ILIKE ? OR CAST(staff_id AS TEXT) ILIKE ? OR position ILIKE ?)`);
       const p = `%${searchVal}%`;
-      params.push(p, p, p);
+      params.push(p, p, p, p);
     }
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
     const list = (await db.prepare(`
-      SELECT id, staff_id, fund_date, name, staff_idname, unpaid_bonus, unpaid_fund, status, position
+      SELECT id, staff_id, join_date, fund_date, name, staff_idname, unpaid_bonus, unpaid_fund, status, resigned_date, position
       FROM staff_fulltime
       ${whereSql}
       ORDER BY id ASC
@@ -658,16 +762,20 @@ export async function getFundReportData(db: any, body: any = {}) {
     const data = list.map((r: any, i: number) => {
       const bonus = parseFloat(r.unpaid_bonus || 0);
       const fund = parseFloat(r.unpaid_fund || 0);
+      const resignedDate = String(r.resigned_date || "").trim();
+      const isInactive = String(r.status || "").toLowerCase() === "inactive" || Boolean(resignedDate);
       return {
         no: i + 1,
+        joinDate: r.join_date || "-",
         fundDate: r.fund_date || "-",
         staffId: parseCleanIntId(r.staff_id || r.id),
         name: r.name || r.staff_idname || "",
-        position: r.position || "",
+        position: r.position || "-",
         bonusBalance: bonus,
         fundBalance: fund,
         totalBalances: Math.round((bonus + fund) * 100) / 100,
-        status: r.status || "Active"
+        status: isInactive ? "Inactive" : "Active",
+        resignedDate: resignedDate || "-"
       };
     });
     return { success: true, data };
