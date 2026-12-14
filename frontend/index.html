@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="my" class="dark">
+
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230c1322'/><path d='M50 20 L90 38 L50 56 L10 38 Z' fill='%23818cf8'/><path d='M25 46.5 V65 C25 75 75 75 75 65 V46.5' fill='none' stroke='%23818cf8' stroke-width='6' stroke-linecap='round'/><circle cx='82' cy='55' r='4' fill='%23fbbf24'/><path d='M82 55 V75' stroke='%23fbbf24' stroke-width='3' stroke-linecap='round'/></svg>">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GOLDEN CASH BOOK - ERP SYSTEM</title>
+
+  <!-- 💡 Immediate Auth & Isolated Role Route Guard (Zero Security Leak, Expiry-Aware & No Loop) -->
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var clearKeys = function () {
+        ['golden_auth_token', 'golden_user', 'golden_user_role', 'golden_user_name', 'golden_token_expires_at', 'token', 'user']
+          .forEach(function (k) { localStorage.removeItem(k); });
+      };
+
+      // 🛡️ Session Expired flag ပါလာပါက Storage အဟောင်းအားလုံးကို ရှင်းလင်းပြီး Login ပြသမည်
+      if (params.get('session_expired') === '1') {
+        clearKeys();
+        document.documentElement.className = 'dark not-authed';
+        return;
+      }
+
+      var token = localStorage.getItem('golden_auth_token') || localStorage.getItem('token');
+      var role = (localStorage.getItem('golden_user_role') || '').trim().toLowerCase();
+      var expAt = Number(localStorage.getItem('golden_token_expires_at') || 0);
+
+      // 🛡️ Local Expiry ကျော်လွန်နေပါက Redirect Loop မဖြစ်စေရန် သန့်ရှင်းမည်
+      if (expAt > 0) {
+        var expMs = expAt < 10000000000 ? expAt * 1000 : expAt;
+        if (Date.now() >= expMs) {
+          clearKeys();
+          token = null;
+        }
+      }
+
+      var CANTEEN_ROLES = ['canteen_admin', 'canteen_cashier', 'counter1', 'counter2', 'counter3'];
+      var PM_CASHIER_ROLES = ['pm_cashier1', 'pm_cashier2'];
+
+      if (token && role) {
+        if (CANTEEN_ROLES.indexOf(role) !== -1) {
+          window.location.replace('canteen-pos.html');
+          return;
+        }
+        if (PM_CASHIER_ROLES.indexOf(role) !== -1) {
+          window.location.replace('pm-cashier.html');
+          return;
+        }
+        document.documentElement.className = 'dark is-authed';
+      } else {
+        document.documentElement.className = 'dark not-authed';
+      }
+    })();
+  </script>
+
+  <!-- External Stylesheets -->
+  <link rel="stylesheet" href="css/tailwind.min.css?v=20260808b">
+  <link rel="stylesheet" href="css/fontawesome.min.css?v=20260808b">
+  <!-- 🎨 Unified Single Source of Truth Theme -->
+  <link rel="stylesheet" href="css/theme.css?v=2.2">
+
+  <!-- 💡 SheetJS (.xlsx) & JSZip (.zip Backup/Restore) Libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" crossorigin="anonymous"></script>
+</head>
+
+<body class="bg-[#090d16] font-sans flex h-screen overflow-hidden text-slate-300">
+
+  <!-- ==================== 1. LOGIN OVERLAY ==================== -->
+  <div id="login-overlay" class="fixed inset-0 bg-[#090d16] z-[100] flex items-center justify-center p-4">
+    <div
+      class="relative w-full max-w-md bg-[#0e131f]/90 border border-amber-500/20 backdrop-blur-xl rounded-3xl p-8 shadow-[0_20px_50px_rgba(0,0,0,0.8)] text-center overflow-hidden space-y-6 text-slate-300">
+
+      <div
+        class="absolute -top-12 left-1/2 -translate-x-1/2 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none">
+      </div>
+
+      <div class="text-center">
+        <div
+          class="inline-flex items-center justify-center p-4 rounded-2xl bg-gradient-to-b from-amber-500/15 to-amber-600/5 border border-amber-500/30 shadow-inner group transition-all duration-300 hover:scale-105 mb-3">
+          <i
+            class="fa-solid fa-graduation-cap text-4xl text-amber-400 filter drop-shadow-[0_2px_8px_rgba(245,158,11,0.5)]"></i>
+        </div>
+
+        <h2
+          class="text-xl font-black tracking-tight mb-1 text-gold-gradient filter drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
+          Golden Education Private High School
+        </h2>
+
+        <p
+          class="text-[11px] font-extrabold uppercase tracking-[0.25em] text-amber-200/70 pb-3 border-b border-amber-500/10">
+          Financial Management System
+        </p>
+      </div>
+
+      <form id="login-form" onsubmit="handleLoginSubmit(event)" class="space-y-4 text-xs text-left">
+
+        <!-- 💡 ၁။ SYSTEM TYPE SELECTOR -->
+        <div>
+          <label class="block font-bold text-[11px] text-slate-300 uppercase tracking-widest mb-1.5">Select System
+            Type</label>
+          <select id="login-system-type" onchange="onSystemTypeChange()" required
+            class="w-full p-3 bg-[#070a12]/80 border border-slate-700/60 rounded-xl text-xs text-amber-300 font-extrabold outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 transition">
+            <option value="finance" selected>Financial Management (ERP)</option>
+            <option value="pos">Golden POS System</option>
+          </select>
+        </div>
+
+        <!-- 💡 ၂။ USERNAME / ROLE SELECTOR -->
+        <div>
+          <label class="block font-bold text-[11px] text-slate-300 uppercase tracking-widest mb-1.5">Select Username /
+            Role</label>
+          <select id="login-username" required
+            class="w-full p-3 bg-[#070a12]/80 border border-slate-700/60 rounded-xl text-xs text-slate-100 font-bold outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 transition">
+            <!-- auth.js မှ ဖြည့်စွက်ပေးမည် -->
+          </select>
+        </div>
+
+        <!-- 💡 ၃။ PASSWORD INPUT -->
+        <div>
+          <label class="block font-bold text-[11px] text-slate-300 uppercase tracking-widest mb-1.5">Password</label>
+          <input type="password" id="login-password" required placeholder="Type password..."
+            class="w-full p-3 bg-[#070a12]/80 border border-slate-700/60 rounded-xl text-xs text-slate-100 placeholder:text-slate-600 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 transition">
+        </div>
+
+        <div id="login-error"
+          class="hidden text-rose-400 font-semibold text-[11px] bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl text-center">
+        </div>
+
+        <button type="submit"
+          class="w-full py-3.5 mt-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold rounded-xl transition shadow-lg shadow-indigo-500/25 flex items-center justify-center gap-2 text-xs tracking-wider active:scale-[0.99] cursor-pointer">
+          <span>Enter System</span>
+          <i class="fa-solid fa-arrow-right-to-bracket text-sm"></i>
+        </button>
+      </form>
+
+      <div class="pt-4 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span class="font-medium text-slate-400">System Ready</span>
+        </div>
+        <span class="font-mono text-slate-500">v2.0 Quota-Shield</span>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ==================== 2. MAIN WORKSPACE ==================== -->
+  <div id="erp-workspace" class="hidden h-full w-full">
+    <!-- Sidebar Navigation -->
+    <aside class="w-64 bg-[#0c1322] flex flex-col h-full shadow-2xl shrink-0"
+      style="border-right: 1px solid rgba(255, 255, 255, 0.07);">
+      <div
+        class="h-[64px] px-4 border-b border-slate-800 flex items-center justify-between text-slate-200 bg-[#0e172a] shrink-0">
+        <div class="flex items-center gap-2.5 font-extrabold text-sm tracking-wide">
+          <i class="fa-solid fa-graduation-cap text-indigo-400 text-lg"></i>
+          <span class="text-slate-100">GOLDEN CASH BOOK</span>
+        </div>
+        <button onclick="handleLogout()" class="text-slate-500 hover:text-rose-400 transition p-1.5 rounded-lg"
+          title="Logout">
+          <i class="fa-solid fa-power-off text-xs"></i>
+        </button>
+      </div>
+
+      <nav class="flex-1 px-2.5 py-2.5 space-y-0.5 overflow-y-auto" id="sidebar-nav">
+        <button onclick="switchTab('dashboard')" id="btn-dashboard"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-gauge-high w-4 text-center text-indigo-400"></i> Home Dashboard
+        </button>
+
+        <p class="text-[9px] font-bold text-slate-500 px-3 uppercase tracking-wider mt-2.5 mb-1">Main Books</p>
+        <button onclick="switchTab('bank')" id="btn-bank"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-building-columns text-amber-400 w-4 text-center"></i> Main Bank Book
+        </button>
+        <button onclick="switchTab('cash')" id="btn-cash"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-money-bill-wave text-emerald-400 w-4 text-center"></i> Main Cash Book
+        </button>
+        <button onclick="switchTab('income')" id="btn-income"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-wallet text-sky-400 w-4 text-center"></i> Main Income Book
+        </button>
+
+        <p class="text-[9px] font-bold text-slate-500 px-3 uppercase tracking-wider mt-2.5 mb-1">Expense Book</p>
+        <button onclick="switchTab('office')" id="btn-office"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-briefcase text-cyan-400 w-4 text-center"></i> Office Exp Book
+        </button>
+        <button onclick="switchTab('kitchen')" id="btn-kitchen"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-utensils text-rose-400 w-4 text-center"></i> Kitchen Exp Book
+        </button>
+        <button onclick="switchTab('hr')" id="btn-hr"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-money-check-dollar text-teal-400 w-4 text-center"></i> HR Payroll Book
+        </button>
+
+        <p class="text-[9px] font-bold text-slate-500 px-3 uppercase tracking-wider mt-2.5 mb-1">List &amp; Inventory</p>
+        <button onclick="switchTab('student')" id="btn-student"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-user-graduate text-indigo-400 w-4 text-center"></i> Student List
+        </button>
+        <button onclick="switchTab('staff')" id="btn-staff"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-user-tie text-purple-400 w-4 text-center"></i> Staff List
+        </button>
+        <button onclick="switchTab('uniform')" id="btn-uniform"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-shirt text-amber-400 w-4 text-center"></i> Uniform Ledger
+        </button>
+        <button onclick="switchTab('promotion')" id="btn-promotion"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-coins text-yellow-400 w-4 text-center"></i> Promotion List
+        </button>
+
+        <!-- Group 1: CASHIERCB & STUDENT MONEY -->
+        <p class="text-[9px] font-bold text-slate-500 px-3 uppercase tracking-wider mt-2.5 mb-1">CASHIERCB &amp; STUDENT MONEY</p>
+        <button onclick="switchTab('cashier')" id="btn-cashier"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-cash-register text-emerald-400 w-4 text-center"></i> Cashier Cash Book
+        </button>
+        <button onclick="switchTab('student-money')" id="btn-student-money"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-sack-dollar text-yellow-400 w-4 text-center"></i> Student Money
+        </button>
+
+        <!-- Group 2: REPORTING & SYSTEM -->
+        <p class="text-[9px] font-bold text-slate-500 px-3 uppercase tracking-wider mt-2.5 mb-1">REPORTING &amp; SYSTEM</p>
+        <button onclick="switchTab('report-financial')" id="btn-report-financial"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-chart-pie text-emerald-400 w-4 text-center"></i> Financial Reports
+        </button>
+        <button onclick="switchTab('settings')" id="btn-settings"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-gears text-indigo-400 w-4 text-center"></i> System Settings
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Main Workspace View Container -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+      <header
+        class="bg-[#0c1322] border-b border-slate-800 h-[64px] px-6 flex items-center justify-between z-10 shrink-0 gap-4">
+        <!-- 1. Left: Dynamic Page Title -->
+        <h1 id="page-title" class="text-base md:text-lg font-extrabold text-slate-100 tracking-wide shrink-0">Home Dashboard</h1>
+
+        <!-- 2. Center: All System & Action Messages -->
+        <div id="header-system-message-container"
+          class="flex-1 flex items-center justify-center min-w-0 px-2 overflow-hidden pointer-events-none">
+          <div id="header-system-message"
+            class="hidden pointer-events-auto items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap truncate shadow-sm transition-all duration-300"
+            style="border: none !important;">
+          </div>
+        </div>
+
+        <!-- 3. Right: Symmetrical Status Capsule -->
+        <div class="flex items-center gap-2.5 shrink-0">
+          <div id="header-status-capsule"
+            class="inline-flex items-center text-xs font-bold px-3.5 py-1.5 rounded-full gap-2.5 transition-colors duration-300 shrink-0"
+            style="background-color: transparent; border: 1px solid rgba(16, 185, 129, 0.3);">
+
+            <!-- Real-Time Wifi Status Indicator -->
+            <span id="network-status"
+              class="flex items-center justify-center transition-colors duration-300 cursor-pointer"
+              style="color: #34d399;" title="Internet Connected (Online)">
+              <i id="network-icon" class="fa-solid fa-wifi text-[11px]"></i>
+            </span>
+
+            <span id="capsule-divider" style="color: rgba(16, 185, 129, 0.4);">|</span>
+
+            <!-- Metadata -->
+            <div id="live-metadata" class="text-xs font-bold" style="color: #34d399;">
+              FY 2026-2027 | MMT | Admin
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main id="main-content" style="padding-top: 10px;" class="px-6 pb-6 overflow-y-auto flex-1 bg-[#090d16] relative">
+        <div id="view-container"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ==================== 3. GLOBAL UTILITIES & NOTIFICATIONS ==================== -->
+  <div id="loading-overlay"
+    class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[150] flex flex-col items-center justify-center hidden">
+    <div class="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-indigo-500 mb-3"></div>
+    <p class="text-xs font-bold text-slate-200 tracking-wide">Processing, please wait...</p>
+  </div>
+
+  <div id="toast-container" class="fixed top-5 right-5 z-[200] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== 3.5. PENDING OFFLINE TRANSACTIONS MODAL ==================== -->
+  <div id="pending-sync-modal"
+    class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div
+      class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+
+      <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="p-2 bg-amber-500/10 text-amber-400 rounded-lg">
+            <i class="fa-solid fa-cloud-arrow-up text-sm"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-black text-white uppercase tracking-wider">Pending Offline Transactions</h3>
+            <p class="text-[11px] text-slate-400 mt-0.5">D1 Database သို့ မရောက်ရှိသေးသော အော့ဖ်လိုင်း စာရင်းများ</p>
+          </div>
+        </div>
+        <button onclick="closePendingSyncModal()" class="text-slate-500 hover:text-white transition p-1">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+        <div class="flex items-center justify-between p-3.5 bg-[#0f172a] border border-slate-800 rounded-xl">
+          <div class="flex items-center gap-3">
+            <span class="text-slate-400 font-bold uppercase text-[10px]">Queue Status:</span>
+            <span id="pending-modal-status-badge"
+              class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">All
+              Synced</span>
+          </div>
+          <div class="text-slate-400 text-[11px]">
+            စုစုပေါင်း စာရင်း: <strong id="pending-modal-total-count"
+              class="text-white font-mono font-bold text-sm">0</strong> ခု
+          </div>
+        </div>
+
+        <div class="table-container bg-[#0f172a] border border-slate-800 rounded-xl overflow-x-auto relative">
+          <table class="w-full text-left border-collapse min-w-[850px]">
+            <thead>
+              <tr class="bg-[#0e172a] text-slate-400 text-[11px] border-b border-slate-800" style="height: 44px;">
+                <th class="w-12 text-center py-2 px-3">NO</th>
+                <th class="w-24 py-2 px-3">DATE</th>
+                <th class="w-36 py-2 px-3">BOOK / MODULE</th>
+                <th class="w-36 py-2 px-3">CATEGORY</th>
+                <th class="min-w-[200px] py-2 px-3">DESCRIPTION / PURPOSE</th>
+                <th class="w-32 text-right py-2 px-3 text-emerald-400">AMOUNT</th>
+                <th class="w-28 text-center py-2 px-3 text-amber-400">TEMP VR</th>
+                <th class="w-16 text-center py-2 px-3 right-0 sticky bg-[#0e172a]">ACTION</th>
+              </tr>
+            </thead>
+            <tbody id="pending-table-body" class="divide-y divide-slate-800/40 text-slate-300">
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="px-6 py-3.5 border-t border-slate-800 bg-[#0e172a] flex justify-between items-center shrink-0">
+        <button type="button" onclick="clearAllPendingQueue()" id="btn-pending-clear-all"
+          class="px-3.5 py-2 rounded-lg text-xs font-bold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition flex items-center gap-1.5 disabled:opacity-30 disabled:pointer-events-none">
+          <i class="fa-solid fa-trash-can text-xs"></i> Clear Queue
+        </button>
+
+        <div class="flex items-center gap-2.5">
+          <button type="button" onclick="closePendingSyncModal()"
+            class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Close</button>
+          <button type="button" onclick="syncAllPendingNow()" id="btn-pending-sync-now"
+            class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 active:translate-y-0.5 transition flex items-center gap-2 disabled:opacity-40 disabled:pointer-events-none">
+            <i class="fa-solid fa-cloud-arrow-up text-xs"></i> <span>Sync All to D1 Now</span>
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ==================== 4. GLOBAL SALARY GRADE MATRIX MODAL ==================== -->
+  <div id="grade-modal"
+    class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div
+      class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+      <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
+        <h3 class="text-sm font-black text-amber-400 uppercase tracking-wider flex items-center gap-2">
+          <i class="fa-solid fa-sliders"></i> Edit Salary Grade Matrix Settings (Cloudflare D1 Database)
+        </h3>
+        <button onclick="closeGradeModal()" class="text-slate-500 hover:text-white transition"><i
+            class="fa-solid fa-xmark text-sm"></i></button>
+      </div>
+
+      <form id="grade-form" onsubmit="saveGradeForm(event)" class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+        <div
+          class="p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-[11px] text-amber-300 font-semibold mb-2">
+          ⚠️ ဤနေရာတွင် ပြင်ဆင်လိုက်သော Grade နှုန်းထားများ၊ BONUS နှင့် FUND တို့သည် Cloudflare D1 Database ထဲတွင်
+          အလိုအလျောက် သွားရောက် Update ဖြစ်ပြီး စနစ်တစ်ခုလုံးတွင် တိုက်ရိုက် သက်ရောက်သွားပါမည်။
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE A</label>
+            <input type="number" id="grade-A" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE B</label>
+            <input type="number" id="grade-B" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE C</label>
+            <input type="number" id="grade-C" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE D</label>
+            <input type="number" id="grade-D" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE E</label>
+            <input type="number" id="grade-E" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE F</label>
+            <input type="number" id="grade-F" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE G</label>
+            <input type="number" id="grade-G" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE H</label>
+            <input type="number" id="grade-H" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE I</label>
+            <input type="number" id="grade-I" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE J</label>
+            <input type="number" id="grade-J" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE K</label>
+            <input type="number" id="grade-K" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-300">GRADE L</label>
+            <input type="number" id="grade-L" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2 outline-none focus:border-amber-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4 pt-3 border-t border-slate-800">
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-emerald-400">Fixed Bonus Rate (MMK)</label>
+            <input type="number" id="grade-bonus" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-emerald-400 font-bold rounded-lg p-2.5 outline-none focus:border-emerald-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-teal-400">Fund Rate (0.05 = 5%)</label>
+            <input type="number" step="0.01" id="grade-fund" value="0" required
+              class="w-full bg-[#0f172a] border border-slate-800 text-teal-400 font-bold rounded-lg p-2.5 outline-none focus:border-teal-500">
+          </div>
+        </div>
+
+        <div class="flex justify-end items-center gap-3 pt-4 border-t border-slate-800">
+          <button type="button" onclick="closeGradeModal()"
+            class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Cancel</button>
+          <button type="submit"
+            class="px-5 py-2 rounded-lg text-xs font-black bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/10 transition-all">Save
+            Matrix Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 5. PRINT ENGINES (A4 LANDSCAPE DUAL-A5 INVOICE vs PAYSLIP) ==================== -->
+  <div id="invoice-print-area">
+    <!-- LEFT A5 PORTRAIT: RECEIVED COPY -->
+    <div class="a5-invoice-half">
+      <div style="text-align: right; font-weight: 700; font-size: 12px; color: #000; margin-bottom: 28px;">
+        Received Copy
+      </div>
+
+      <div style="font-size: 28px; font-weight: 800; letter-spacing: 0.5px; color: #000; line-height: 1.1; margin-bottom: 32px;">
+        INVOICE
+      </div>
+
+      <div style="font-size: 14px; color: #000; margin-bottom: 14px;">
+        <span>Date</span>
+        <span style="margin-left: 12px; margin-right: 6px;">:</span>
+        <span id="print-received-date" style="font-weight: 500;"></span>
+      </div>
+
+      <div style="font-size: 13.5px; color: #000; margin-bottom: 10px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+          <div style="display: flex; align-items: center; min-width: 0; padding-right: 8px;">
+            <span style="width: 40px; flex-shrink: 0;">Name</span>
+            <span style="margin-right: 6px;">:</span>
+            <span id="print-received-name"
+              style="font-weight: 600; line-height: 1.5; padding-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-block;"></span>
+          </div>
+          <div style="display: flex; align-items: center; flex-shrink: 0; text-align: right;">
+            <span style="margin-right: 6px;">ID</span>
+            <span style="margin-right: 6px;">:</span>
+            <span id="print-received-id" style="font-weight: 500; white-space: nowrap;"></span>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div style="display: flex; align-items: center; min-width: 0; padding-right: 8px;">
+            <span style="width: 40px; flex-shrink: 0;">Class</span>
+            <span style="margin-right: 6px;">:</span>
+            <span id="print-received-class" style="font-weight: 500; white-space: nowrap;"></span>
+          </div>
+          <div style="display: flex; align-items: center; flex-shrink: 0; text-align: right;">
+            <span style="margin-right: 6px;">VR NO</span>
+            <span style="margin-right: 6px;">:</span>
+            <span id="print-received-vrno" style="font-weight: 500; white-space: nowrap;"></span>
+          </div>
+        </div>
+      </div>
+
+      <span id="print-received-category" style="display: none;"></span>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="text-align: left !important; width: 32%;">Category</th>
+            <th style="text-align: center !important; width: 22%;">Month</th>
+            <th style="text-align: center !important; width: 18%;">Method</th>
+            <th style="text-align: right !important; width: 28%;">Amount</th>
+          </tr>
+        </thead>
+        <tbody id="print-received-table-body"></tbody>
+      </table>
+
+      <div style="border-top: 1px solid #e2e8f0 !important; border-bottom: 1px solid #e2e8f0 !important; margin-top: 18px; padding: 6px 0;">
+        <div style="display: flex; justify-content: flex-end; align-items: center; gap: 20px; font-size: 14px; color: #000;">
+          <span style="font-weight: 600;">Total</span>
+          <span id="print-received-total" style="font-weight: 700;"></span>
+        </div>
+      </div>
+
+      <div style="font-size: 12px; font-weight: 700; color: #000; margin-top: 10px; letter-spacing: 0.4px;">
+        THANK YOU
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 100px; padding: 0 4px;">
+        <div style="text-align: center; width: 45%;">
+          <div style="border-top: 1px dotted #444; width: 100%; margin-bottom: 6px;"></div>
+          <div style="font-size: 11px; font-family: Georgia, serif; color: #000; white-space: nowrap;">
+            Paid by: (ငွေပေးသွင်းသူ)
+          </div>
+        </div>
+        <div style="text-align: center; width: 45%;">
+          <div style="border-top: 1px dotted #444; width: 100%; margin-bottom: 6px;"></div>
+          <div style="font-size: 11px; font-family: Georgia, serif; color: #000; white-space: nowrap;">
+            Received by: (ငွေလက်ခံသူ)
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTER FAINT CUT LINE -->
+    <div class="a4-center-cut-line">
+      <span class="a4-center-cut-label">✂ Cut Here</span>
+    </div>
+
+    <!-- RIGHT A5 PORTRAIT: CUSTOMER COPY -->
+    <div class="a5-invoice-half">
+      <div style="text-align: right; font-weight: 700; font-size: 12px; color: #000; margin-bottom: 28px;">
+        Customer Copy
+      </div>
+
+      <div style="font-size: 28px; font-weight: 800; letter-spacing: 0.5px; color: #000; line-height: 1.1; margin-bottom: 32px;">
+        INVOICE
+      </div>
+
+      <div style="font-size: 14px; color: #000; margin-bottom: 14px;">
+        <span>Date</span>
+        <span style="margin-left: 12px; margin-right: 6px;">:</span>
+        <span id="print-customer-date" style="font-weight: 500;"></span>
+      </div>
+
+      <div style="font-size: 13.5px; color: #000; margin-bottom: 10px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+          <div style="display: flex; align-items: center; min-width: 0; padding-right: 8px;">
+            <span style="width: 40px; flex-shrink: 0;">Name</span>
+            <span style="margin-right: 6px;">:</span>
+            <span id="print-customer-name"
+              style="font-weight: 600; line-height: 1.5; padding-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-block;"></span>
+          </div>
+          <div style="display: flex; align-items: center; flex-shrink: 0; text-align: right;">
+            <span style="margin-right: 6px;">ID</span>
+            <span style="margin-right: 6px;">:</span>
+            <span id="print-customer-id" style="font-weight: 500; white-space: nowrap;"></span>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div style="display: flex; align-items: center; min-width: 0; padding-right: 8px;">
+            <span style="width: 40px; flex-shrink: 0;">Class</span>
+            <span style="margin-right: 6px;">:</span>
+            <span id="print-customer-class" style="font-weight: 500; white-space: nowrap;"></span>
+          </div>
+          <div style="display: flex; align-items: center; flex-shrink: 0; text-align: right;">
+            <span style="margin-right: 6px;">VR NO</span>
+            <span style="margin-right: 6px;">:</span>
+            <span id="print-customer-vrno" style="font-weight: 500; white-space: nowrap;"></span>
+          </div>
+        </div>
+      </div>
+
+      <span id="print-customer-category" style="display: none;"></span>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="text-align: left !important; width: 32%;">Category</th>
+            <th style="text-align: center !important; width: 22%;">Month</th>
+            <th style="text-align: center !important; width: 18%;">Method</th>
+            <th style="text-align: right !important; width: 28%;">Amount</th>
+          </tr>
+        </thead>
+        <tbody id="print-customer-table-body"></tbody>
+      </table>
+
+      <div style="border-top: 1px solid #e2e8f0 !important; border-bottom: 1px solid #e2e8f0 !important; margin-top: 18px; padding: 6px 0;">
+        <div style="display: flex; justify-content: flex-end; align-items: center; gap: 20px; font-size: 14px; color: #000;">
+          <span style="font-weight: 600;">Total</span>
+          <span id="print-customer-total" style="font-weight: 700;"></span>
+        </div>
+      </div>
+
+      <div style="font-size: 12px; font-weight: 700; color: #000; margin-top: 10px; letter-spacing: 0.4px;">
+        THANK YOU
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 100px; padding: 0 4px;">
+        <div style="text-align: center; width: 45%;">
+          <div style="border-top: 1px dotted #444; width: 100%; margin-bottom: 6px;"></div>
+          <div style="font-size: 11px; font-family: Georgia, serif; color: #000; white-space: nowrap;">
+            Paid by: (ငွေပေးသွင်းသူ)
+          </div>
+        </div>
+        <div style="text-align: center; width: 45%;">
+          <div style="border-top: 1px dotted #444; width: 100%; margin-bottom: 6px;"></div>
+          <div style="font-size: 11px; font-family: Georgia, serif; color: #000; white-space: nowrap;">
+            Received by: (ငွေလက်ခံသူ)
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAYSLIP PRINT AREA (A4 PORTRAIT DUAL-SLIP) -->
+  <div id="payslip-print-area" class="bg-white text-black font-sans text-xs">
+    <div class="payslip-section">
+      <div class="space-y-3">
+        <div class="text-center font-black text-base tracking-widest border-b-2 border-black pb-1 uppercase">
+          PAYSLIP (EMPLOYEE COPY)
+        </div>
+        <div class="grid grid-cols-2 gap-4 text-xs font-bold">
+          <div>
+            <p>Name : <span id="print-pay-desc-top" class="font-semibold px-2"></span></p>
+            <p class="mt-1">Category : <span id="print-pay-cat-top" class="font-semibold px-2 uppercase text-indigo-700"></span></p>
+          </div>
+          <div class="text-right">
+            <p>Date : <span id="print-pay-date-top" class="font-semibold"></span></p>
+            <p class="mt-1">Payment Month : <span id="print-pay-month-top" class="font-mono font-semibold"></span></p>
+          </div>
+        </div>
+
+        <div class="border border-black p-3 rounded my-2 bg-slate-50">
+          <div class="flex justify-between items-center text-sm font-extrabold">
+            <span>NET SALARY (လစာငွေ) :</span>
+            <span id="print-pay-net-top" class="border-b-2 border-double border-black px-2 text-base"></span>
+          </div>
+        </div>
+
+        <div id="print-pay-notes-top" class="border border-dashed border-slate-600 p-2 rounded text-[11px] space-y-1">
+          <p class="font-bold uppercase text-slate-800">NOTES / ACCRUED BALANCES:</p>
+          <div class="grid grid-cols-2 gap-2 font-semibold">
+            <p>Unpaid Bonus Balance : <span id="print-pay-bonus-top" class="font-bold"></span></p>
+            <p>Unpaid Fund Balance : <span id="print-pay-fund-top" class="font-bold"></span></p>
+          </div>
+          <p class="text-[9px] text-slate-600 italic mt-1">* Bonus &amp; Fund တို့သည် HR Payroll Policy အတိုင်းဖြစ်ပါသည်။</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-4 pt-4 pb-2">
+        <div class="text-center">
+          <p class="border-t border-black w-36 mx-auto font-bold pt-1 text-[10px]">Paid By (ထုတ်ပေးသူ)</p>
+        </div>
+        <div class="text-center">
+          <p class="border-t border-black w-36 mx-auto font-bold pt-1 text-[10px]">Received By (ထုတ်ယူသူ)</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="payslip-divider border-t border-dashed border-slate-400 text-center select-none">
+      ✂ - - - - - - - - - - - - - - - - - Cut Here - - - - - - - - - - - - - - - - - ✂
+    </div>
+
+    <div class="payslip-section">
+      <div class="space-y-3">
+        <div class="text-center font-black text-base tracking-widest border-b-2 border-black pb-1 uppercase">
+          PAYSLIP (OFFICE COPY)
+        </div>
+        <div class="grid grid-cols-2 gap-4 text-xs font-bold">
+          <div>
+            <p>Name : <span id="print-pay-desc-bot" class="font-semibold px-2"></span></p>
+            <p class="mt-1">Category : <span id="print-pay-cat-bot" class="font-semibold px-2 uppercase text-indigo-700"></span></p>
+          </div>
+          <div class="text-right">
+            <p>Date : <span id="print-pay-date-bot" class="font-semibold"></span></p>
+            <p class="mt-1">Payment Month : <span id="print-pay-month-bot" class="font-mono font-semibold"></span></p>
+          </div>
+        </div>
+
+        <div class="border border-black p-3 rounded my-2 bg-slate-50">
+          <div class="flex justify-between items-center text-sm font-extrabold">
+            <span>NET SALARY (လစာငွေ) :</span>
+            <span id="print-pay-net-bot" class="border-b-2 border-double border-black px-2 text-base"></span>
+          </div>
+        </div>
+
+        <div id="print-pay-notes-bot" class="border border-dashed border-slate-600 p-2 rounded text-[11px] space-y-1">
+          <p class="font-bold uppercase text-slate-800">NOTES / ACCRUED BALANCES:</p>
+          <div class="grid grid-cols-2 gap-2 font-semibold">
+            <p>Unpaid Bonus Balance : <span id="print-pay-bonus-bot" class="font-bold"></span></p>
+            <p>Unpaid Fund Balance : <span id="print-pay-fund-bot" class="font-bold"></span></p>
+          </div>
+          <p class="text-[9px] text-slate-600 italic mt-1">* Bonus &amp; Fund တို့သည် HR Payroll Policy အတိုင်းဖြစ်ပါသည်။</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-4 pt-4 pb-2">
+        <div class="text-center">
+          <p class="border-t border-black w-36 mx-auto font-bold pt-1 text-[10px]">Paid By (ထုတ်ပေးသူ)</p>
+        </div>
+        <div class="text-center">
+          <p class="border-t border-black w-36 mx-auto font-bold pt-1 text-[10px]">Received By (ထုတ်ယူသူ)</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 6. CORE ARCHITECTURE & UNIFIED MODULE SCRIPTS ==================== -->
+  <!-- 💡 Core Engine Scripts (Single Source of Truth) -->
+  <script src="js/core/config.js?v=2.2" defer></script>
+  <script src="js/core/utils.js?v=2.2" defer></script>
+  <script src="js/core/ui.js?v=2.2" defer></script>
+  <script src="js/core/api.js?v=2.2" defer></script>
+  <script src="js/core/auth.js?v=2.2" defer></script>
+  <script src="js/core/app.js?v=2.2" defer></script>
+
+  <!-- 💡 Unified Modernized Page Module Controllers -->
+  <script src="js/modules/ledger.js?v=2.2" defer></script>
+  <script src="js/modules/income.js?v=2.2" defer></script>
+  <script src="js/modules/payroll.js?v=2.2" defer></script>
+  <script src="js/modules/staff.js?v=2.2" defer></script>
+  <script src="js/modules/student.js?v=2.2" defer></script>
+  <script src="js/modules/student-money.js?v=2.2" defer></script>
+  <script src="js/modules/catalog.js?v=2.2" defer></script>
+  <script src="js/modules/reports.js?v=2.2" defer></script>
+  <script src="js/modules/settings.js?v=2.2" defer></script>
+
+</body>
+
+</html>

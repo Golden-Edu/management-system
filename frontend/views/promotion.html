@@ -1,0 +1,251 @@
+<!-- views/promotion.html (Promotion Fee Rate Matrix V2.0) -->
+<div class="space-y-2 max-w-[1920px] mx-auto">
+
+  <!-- 💡 ၁။ Top KPI Stats Cards Grid -->
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+    <!-- 1. Total Income -->
+    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
+      <div class="p-3 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
+        <i class="fa-solid fa-arrow-trend-up text-lg"></i>
+      </div>
+      <div class="min-w-0">
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Income (MMK)</p>
+        <h3 id="promo-total-income" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+      </div>
+    </div>
+
+    <!-- 2. Total Refund -->
+    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
+      <div class="p-3 rounded-lg bg-rose-500/10 text-rose-400 shrink-0">
+        <i class="fa-solid fa-arrow-trend-down text-lg"></i>
+      </div>
+      <div class="min-w-0">
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Refund (MMK)</p>
+        <h3 id="promo-total-refund" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+      </div>
+    </div>
+
+    <!-- 3. Balance -->
+    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
+      <div class="p-3 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
+        <i class="fa-solid fa-scale-balanced text-lg"></i>
+      </div>
+      <div class="min-w-0">
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Balance (MMK)</p>
+        <h3 id="promo-balance" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+      </div>
+    </div>
+
+    <!-- 4. Total Active Student -->
+    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
+      <div class="p-3 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
+        <i class="fa-solid fa-user-check text-lg"></i>
+      </div>
+      <div class="min-w-0">
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Active Student</p>
+        <h3 id="promo-total-active-students" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0</h3>
+      </div>
+    </div>
+  </div>
+
+  <!-- 💡 ၂။ Control Action Bar & Filters (Unified Toolbar System from theme.css) -->
+  <div class="g-toolbar">
+    <div class="g-toolbar-left">
+      <div class="g-search-wrap">
+        <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
+        <input type="text" id="promo-search" oninput="onSearchInputPromotion()"
+          placeholder="Search class, category, FY..." class="g-search-input">
+      </div>
+
+      <!-- FY Pill Filter -->
+      <div class="g-fy-pill">
+        <i class="fa-regular fa-calendar-days text-indigo-400 text-xs"></i>
+        <select id="promo-filter-fy" onchange="applyPromotionFilters(true)" class="g-fy-select">
+          <option value="">-- All FY --</option>
+        </select>
+        <i class="fa-solid fa-chevron-down g-fy-caret"></i>
+      </div>
+
+      <!-- Category Pill Filter -->
+      <div class="g-fy-pill">
+        <i class="fa-solid fa-layer-group text-teal-400 text-xs"></i>
+        <select id="promo-filter-cat" onchange="applyPromotionFilters()" class="g-fy-select">
+          <option value="">-- All Categories --</option>
+        </select>
+        <i class="fa-solid fa-chevron-down g-fy-caret"></i>
+      </div>
+    </div>
+
+    <div class="g-toolbar-right">
+      <button type="button" onclick="loadPromotionData(false)" class="g-act-btn" title="Refresh Data">
+        <i class="fa-solid fa-rotate text-[11px]"></i> Refresh
+      </button>
+      <button type="button" onclick="exportToCSVPromotion()" class="g-act-btn">
+        <i class="fa-solid fa-file-export text-[11px]"></i> Export CSV
+      </button>
+      <button type="button" onclick="openAddModalPromotion()" class="g-add-btn">
+        <i class="fa-solid fa-plus text-[11px]"></i> Add New Entry
+      </button>
+    </div>
+  </div>
+
+  <!-- 💡 ၃။ Promotion Matrix Table Grid -->
+  <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
+    <table class="w-full text-left border-collapse min-w-[1600px]">
+      <thead>
+        <tr class="bg-[#0e172a] h-[52px]">
+          <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
+          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FY</th>
+          <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CLASS</th>
+          <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CATEGORY</th>
+          <th scope="col" class="w-28 text-right text-indigo-400 text-xs px-2 align-middle whitespace-nowrap">REGISTRATION</th>
+          <th scope="col" class="w-28 text-right text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ORIGINAL PRICE</th>
+          <th scope="col" class="w-24 text-right text-teal-400 text-xs px-2 align-middle whitespace-nowrap">PRO A</th>
+          <th scope="col" class="w-24 text-right text-teal-400 text-xs px-2 align-middle whitespace-nowrap">PRO B</th>
+          <th scope="col" class="w-24 text-right text-teal-400 text-xs px-2 align-middle whitespace-nowrap">PRO C</th>
+          <th scope="col" class="w-24 text-right text-teal-400 text-xs px-2 align-middle whitespace-nowrap">PRO D</th>
+          <th scope="col" class="w-24 text-right text-teal-400 text-xs px-2 align-middle whitespace-nowrap">PRO E</th>
+          <th scope="col" class="w-28 text-right text-amber-400 text-xs px-2 align-middle whitespace-nowrap">HALF SCHOLAR</th>
+          <th scope="col" class="w-28 text-right text-emerald-400 text-xs px-2 align-middle whitespace-nowrap">FULL SCHOLAR</th>
+          <th scope="col" class="min-w-[150px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">REMARK</th>
+          <th scope="col"
+            class="w-24 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
+            ACTION</th>
+        </tr>
+      </thead>
+      <tbody id="promo-table-body" class="divide-y divide-slate-800/40 text-slate-300">
+        <!-- Dynamic Rows generated by js/modules/catalog.js -->
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 💡 ၄။ Dynamic Pagination Footer Bar (limit: 20 Server-Side Pagination) -->
+  <div
+    class="flex flex-col sm:flex-row justify-between items-center bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl gap-3">
+    <div id="promo-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">
+      Showing <span class="text-indigo-400 font-extrabold">0</span> to <span
+        class="text-indigo-400 font-extrabold">0</span> of <span class="text-indigo-400 font-extrabold"
+        id="promo-total-count">0</span> entries
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button type="button" id="promo-btn-prev" onclick="changePagePromotion(-1)"
+        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+        <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+      </button>
+      <button type="button" id="promo-btn-next" onclick="changePagePromotion(1)"
+        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+        Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<!-- 💡 ၅။ Add / Edit Promotion Rate Modal -->
+<div id="promo-modal"
+  class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+    <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
+      <h3 id="promo-form-title" class="text-sm font-black text-white uppercase tracking-wider">Add Promotion Rate</h3>
+      <button type="button" onclick="closePromotionModal()" class="text-slate-500 hover:text-white transition">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <form id="promo-form" onsubmit="savePromotionForm(event)" class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+      <input type="hidden" id="promo-uniqueId">
+
+      <div class="grid grid-cols-3 gap-4">
+        <!-- 1. Fiscal Year Dropdown -->
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Fiscal Year</label>
+          <select id="promo-fy" required
+            class="w-full font-bold text-slate-100 bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500"></select>
+        </div>
+
+        <!-- 2. Class Dropdown -->
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Class</label>
+          <select id="promo-class" required
+            class="w-full font-bold text-slate-100 bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500"></select>
+        </div>
+
+        <!-- 3. Category Dropdown -->
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Category</label>
+          <select id="promo-category" required
+            class="w-full font-bold text-slate-100 bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500"></select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-indigo-400 uppercase tracking-wide">Registration Fee</label>
+          <input type="number" id="promo-registration" value="0" lang="en" required
+            class="w-full text-right font-bold text-indigo-400 font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Original Price</label>
+          <input type="number" id="promo-original-price" value="0" lang="en" required
+            class="w-full text-right font-bold text-slate-100 font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-teal-400 uppercase tracking-wide">Pro A Rate</label>
+          <input type="number" id="promo-pro-a" value="0" lang="en"
+            class="w-full text-right font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-teal-400 uppercase tracking-wide">Pro B Rate</label>
+          <input type="number" id="promo-pro-b" value="0" lang="en"
+            class="w-full text-right font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-teal-400 uppercase tracking-wide">Pro C Rate</label>
+          <input type="number" id="promo-pro-c" value="0" lang="en"
+            class="w-full text-right font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-4 gap-3">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-teal-400 uppercase tracking-wide">Pro D Rate</label>
+          <input type="number" id="promo-pro-d" value="0" lang="en"
+            class="w-full text-right font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-teal-400 uppercase tracking-wide">Pro E Rate</label>
+          <input type="number" id="promo-pro-e" value="0" lang="en"
+            class="w-full text-right font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-amber-400 uppercase tracking-wide">Half Scholar</label>
+          <input type="number" id="promo-half-scholar" value="0" lang="en"
+            class="w-full text-right text-amber-400 font-bold font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-emerald-400 uppercase tracking-wide">Full Scholar</label>
+          <input type="number" id="promo-full-scholar" value="0" lang="en"
+            class="w-full text-right text-emerald-400 font-bold font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label class="font-bold text-slate-400 uppercase tracking-wide">Remark</label>
+        <textarea id="promo-remark" rows="2" placeholder="မှတ်ချက်..."
+          class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500"></textarea>
+      </div>
+
+      <div class="flex justify-end items-center gap-3 pt-4 border-t border-slate-800">
+        <button type="button" onclick="closePromotionModal()"
+          class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Cancel</button>
+        <button type="submit"
+          class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/10 transition-all">Confirm</button>
+      </div>
+    </form>
+  </div>
+</div>

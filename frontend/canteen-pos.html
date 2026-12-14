@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="my" class="dark">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Canteen Management & POS Terminal - Golden ERP</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50: '#f0fdf4', 500: '#10b981', 600: '#059669', 700: '#047857' }
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="css/fontawesome.min.css?v=20261213">
+  <style>
+    :root {
+      --bg-base: #f8fafc;
+      --bg-sidebar: #ffffff;
+      --bg-card: rgba(255, 255, 255, 0.95);
+      --bg-card-inner: #f1f5f9;
+      --border-color: rgba(226, 232, 240, 0.9);
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --table-header: #f1f5f9;
+    }
+
+    html.dark {
+      --bg-base: #050b14;
+      --bg-sidebar: #080f1e;
+      --bg-card: rgba(15, 23, 42, 0.75);
+      --bg-card-inner: #070e1c;
+      --border-color: rgba(51, 65, 85, 0.4);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --table-header: #0e172a;
+    }
+
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .glass-card {
+      background: var(--bg-card);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-color);
+    }
+
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #64748b40;
+      border-radius: 4px;
+    }
+
+    /* 🛡️ Strict Role-Based Instant Lockdown CSS */
+    html.role-counter #canteen-sidebar,
+    html.role-counter #btn-toggle-sidebar,
+    html.role-counter #btn-admin-stock,
+    html.role-counter #btn-header-waste,
+    html.role-counter #btn-header-surplus,
+    html.role-counter #btn-header-close-day {
+      display: none !important;
+    }
+
+    /* Cashier CAN close day and evening clearing, ONLY settings is hidden */
+    html.role-cashier #btn-side-settings {
+      display: none !important;
+    }
+  </style>
+
+  <!-- 🕒 MMT Engine, Real-time Clock, Theme & Early Role Initialization -->
+  <script>
+      (function () {
+        const savedTheme = localStorage.getItem('canteen_pos_theme') || 'dark';
+        if (savedTheme === 'light') {
+          document.documentElement.classList.remove('dark');
+          document.documentElement.classList.add('light');
+        } else {
+          document.documentElement.classList.remove('light');
+          document.documentElement.classList.add('dark');
+        }
+
+        try {
+          const userStr = localStorage.getItem('golden_user') || localStorage.getItem('user');
+          const user = userStr ? JSON.parse(userStr) : null;
+          const role = user?.role || localStorage.getItem('golden_user_role') || '';
+          const normRole = String(role || '').toLowerCase().replace(/[\s_-]/g, '');
+          if (normRole.includes('counter')) {
+            document.documentElement.classList.add('role-counter');
+          } else if (normRole === 'canteencashier' || normRole === 'cashier') {
+            document.documentElement.classList.add('role-cashier');
+          } else if (normRole === 'canteenadmin' || normRole === 'admin' || normRole === 'owner') {
+            document.documentElement.classList.add('role-admin');
+          }
+        } catch (e) { }
+
+        window.getMMTDateString = function (dInput) {
+          if (dInput && typeof dInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dInput.trim())) {
+            return dInput.trim();
+          }
+          const d = dInput ? new Date(dInput) : new Date();
+          const targetMs = isNaN(d.getTime()) ? Date.now() : d.getTime();
+          const mmt = new Date(targetMs + (6.5 * 60 * 60 * 1000));
+          return mmt.toISOString().slice(0, 10);
+        };
+
+        window.getMMTFullDateTimeString = function (dInput) {
+          const d = dInput ? new Date(dInput) : new Date();
+          const targetMs = isNaN(d.getTime()) ? Date.now() : d.getTime();
+          const mmt = new Date(targetMs + (6.5 * 60 * 60 * 1000));
+          const y = mmt.getUTCFullYear();
+          const m = String(mmt.getUTCMonth() + 1).padStart(2, '0');
+          const day = String(mmt.getUTCDate()).padStart(2, '0');
+          let hours = mmt.getUTCHours();
+          const minutes = String(mmt.getUTCMinutes()).padStart(2, '0');
+          const seconds = String(mmt.getUTCSeconds()).padStart(2, '0');
+          const ampm = hours >= 12 ? 'PM' : 'AM';
+          hours = hours % 12;
+          hours = hours ? hours : 12;
+          const strHours = String(hours).padStart(2, '0');
+          return `${y}-${m}-${day} | ${strHours}:${minutes}:${seconds} ${ampm} (MMT)`;
+        };
+
+        window.startMMTClock = function () {
+          function tick() {
+            const formatted = window.getMMTFullDateTimeString();
+            const todayDateOnly = window.getMMTDateString();
+            const headerDateEl = document.getElementById('pos-today-date');
+            if (headerDateEl) headerDateEl.textContent = formatted;
+            const sideDateEl = document.getElementById('side-today-date');
+            if (sideDateEl) sideDateEl.textContent = `MMT ${todayDateOnly}`;
+          }
+          tick();
+          setInterval(tick, 1000);
+        };
+
+        window.loadCanteenComponents = async function () {
+          async function loadPartial(containerId, url, cacheKey) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            if (container.children.length > 0) return;
+
+            const paths = [
+              url,
+              `/${url}`,
+              `components/${url.split('/').pop()}`,
+              `/components/${url.split('/').pop()}`
+            ];
+            const uniquePaths = [...new Set(paths)];
+
+            let html = null;
+            for (const p of uniquePaths) {
+              try {
+                const res = await fetch(p);
+                if (res.ok) {
+                  html = await res.text();
+                  if (html && html.trim().length > 0) {
+                    try { localStorage.setItem(cacheKey, html); } catch (e) { }
+                    break;
+                  }
+                }
+              } catch (e) { }
+            }
+
+            if (html) {
+              container.innerHTML = html;
+            } else {
+              const cached = localStorage.getItem(cacheKey);
+              if (cached) container.innerHTML = cached;
+            }
+          }
+
+          await Promise.allSettled([
+            loadPartial('view-dashboard', 'components/canteen-dashboard.html', 'canteen_tpl_dashboard'),
+            loadPartial('view-purchases', 'components/canteen-purchases.html', 'canteen_tpl_purchases'),
+            loadPartial('canteen-modals-container', 'components/canteen-modals.html', 'canteen_tpl_modals')
+          ]);
+        };
+      })();
+  </script>
+
+  <!-- 💡 ပင်မ ERP Core Config, Utils နှင့် API ချိတ်ဆက်ခြင်း -->
+  <script src="js/core/config.js?v=20261213"></script>
+  <script src="js/core/utils.js?v=20261213"></script>
+  <script src="js/core/api.js?v=20261213"></script>
+</head>
+
+<body class="h-screen flex overflow-hidden select-none">
+
+  <!-- ============================================================================== -->
+  <!-- 💡 1. CANTEEN HUB NAVIGATION SIDEBAR (EXACT 64px HEADER LOCK)                  -->
+  <!-- ============================================================================== -->
+  <aside id="canteen-sidebar"
+    class="w-64 bg-[var(--bg-sidebar)] border-r border-[var(--border-color)] flex flex-col shrink-0 h-screen z-50 shadow-lg overflow-hidden">
+
+    <!-- Brand Header (Fixed 64px to match top bar) -->
+    <div
+      class="h-[64px] px-4 border-b border-[var(--border-color)] flex items-center gap-3 shrink-0 box-border bg-[var(--bg-sidebar)]">
+      <div
+        class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500/20 to-teal-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-500 font-black text-xl shadow-lg shadow-emerald-950/20 shrink-0">
+        <i class="fa-solid fa-utensils"></i>
+      </div>
+      <div class="min-w-0 flex-1">
+        <h2 class="text-sm font-black tracking-wider uppercase truncate">CANTEEN SYSTEM</h2>
+        <p id="side-user-role" class="text-xs font-mono text-emerald-500 font-bold truncate">AUTHENTICATING...</p>
+      </div>
+    </div>
+
+    <!-- Navigation Links (Takes all remaining vertical space & scrolls smoothly) -->
+    <nav class="flex-1 overflow-y-auto custom-scroll p-3 space-y-1 text-sm font-bold min-h-0">
+
+      <!-- 1. DASHBOARD -->
+      <button id="nav-btn-dashboard" onclick="switchCanteenView('dashboard')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60 text-sm font-bold">
+        <i class="fa-solid fa-chart-pie w-6 text-center text-lg text-indigo-400 shrink-0"></i>
+        <span class="truncate">Dashboard</span>
+      </button>
+
+      <!-- 2. POS CASH MANAGEMENT -->
+      <div class="text-xs font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 px-3 py-2 pt-3">
+        POS Cash Management
+      </div>
+
+      <button id="nav-btn-cashbook" onclick="switchCanteenView('cashbook')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60 text-sm font-bold">
+        <i class="fa-solid fa-wallet w-6 text-center text-lg text-emerald-400 shrink-0"></i>
+        <span class="truncate">POS Cash Book</span>
+      </button>
+
+      <!-- 3. SALES, PURCHASES & INVENTORY -->
+      <div class="text-xs font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 px-3 py-2 pt-3">
+        Sales &amp; Purchases
+      </div>
+
+      <button id="nav-btn-pos" onclick="switchCanteenView('pos')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 bg-emerald-600 text-white shadow-md shadow-emerald-900/30 text-sm font-extrabold">
+        <i class="fa-solid fa-cash-register w-6 text-center text-lg shrink-0"></i>
+        <span class="truncate">Sale Counter</span>
+      </button>
+
+      <button id="nav-btn-sales" onclick="switchCanteenView('sales')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60 text-sm font-bold">
+        <i class="fa-solid fa-receipt w-6 text-center text-lg text-sky-400 shrink-0"></i>
+        <span class="truncate">Sales</span>
+      </button>
+
+      <button id="nav-btn-purchases" onclick="switchCanteenView('purchases')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60 text-sm font-bold">
+        <i class="fa-solid fa-truck-ramp-box w-6 text-center text-lg text-amber-400 shrink-0"></i>
+        <span class="truncate">Purchases</span>
+      </button>
+
+      <button id="nav-btn-stock" onclick="switchCanteenView('stock')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60 text-sm font-bold">
+        <i class="fa-solid fa-boxes-stacked w-6 text-center text-lg text-teal-400 shrink-0"></i>
+        <span class="truncate">Inventory</span>
+      </button>
+
+      <!-- 4. SURPLUS & WASTE -->
+      <div class="text-xs font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 px-3 py-2 pt-3">
+        Surplus &amp; Waste
+      </div>
+
+      <button id="nav-btn-surplus" onclick="switchCanteenView('surplus')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60 text-sm font-bold">
+        <i class="fa-solid fa-layer-group w-6 text-center text-lg text-emerald-400 shrink-0"></i>
+        <span class="truncate">Stock Surplus</span>
+      </button>
+
+      <button id="nav-btn-waste" onclick="switchCanteenView('waste')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60 text-sm font-bold">
+        <i class="fa-solid fa-trash-can w-6 text-center text-lg text-rose-400 shrink-0"></i>
+        <span class="truncate">Waste &amp; Loss</span>
+      </button>
+
+      <!-- 5. CLEARING & CONTROLS -->
+      <div class="text-xs font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 px-3 py-2 pt-3">
+        CLEARING &amp; CONTROLS
+      </div>
+
+      <button id="nav-btn-close-day" onclick="openDayCloseModal()"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-amber-500 dark:hover:text-amber-300 hover:bg-amber-500/10 border border-transparent hover:border-amber-500/20 text-sm font-bold">
+        <i class="fa-solid fa-lock w-6 text-center text-lg text-amber-400 shrink-0"></i>
+        <span class="truncate">Daily Closing</span>
+      </button>
+
+      <button id="nav-btn-settle" onclick="openSettlementModal()"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-amber-500 dark:hover:text-amber-300 hover:bg-amber-500/10 border border-transparent hover:border-amber-500/20 text-sm font-bold">
+        <i class="fa-solid fa-hand-holding-dollar w-6 text-center text-lg text-amber-400 shrink-0"></i>
+        <span class="truncate">Student Settlement</span>
+      </button>
+
+      <div class="text-xs font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 px-3 py-2 pt-3">
+        Orders
+      </div>
+
+      <button id="nav-btn-sales-orders" onclick="switchCanteenView('sales')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-purple-500 dark:hover:text-purple-300 hover:bg-purple-500/10 border border-transparent hover:border-purple-500/20 text-sm font-bold">
+        <i class="fa-solid fa-chart-column w-6 text-center text-lg text-purple-400 shrink-0"></i>
+        <span class="truncate">Sales Orders</span>
+      </button>
+
+      <button id="nav-btn-purchase-orders" onclick="switchCanteenView('purchases')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-sky-500 dark:hover:text-sky-300 hover:bg-sky-500/10 border border-transparent hover:border-sky-500/20 text-sm font-bold">
+        <i class="fa-solid fa-sliders w-6 text-center text-lg text-sky-400 shrink-0"></i>
+        <span class="truncate">Purchase Orders</span>
+      </button>
+
+      <!-- 6. REPORTS & SYSTEM -->
+      <div class="text-xs font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 px-3 py-2 pt-3">
+        Reports &amp; System
+      </div>
+
+      <button id="nav-btn-reports" onclick="switchCanteenView('reports')"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-purple-500 dark:hover:text-purple-300 hover:bg-purple-500/10 border border-transparent hover:border-purple-500/20 text-sm font-bold">
+        <i class="fa-solid fa-chart-column w-6 text-center text-lg text-purple-400 shrink-0"></i>
+        <span class="truncate">Reports</span>
+      </button>
+
+      <button id="btn-side-settings" onclick="openSettingsModal()"
+        class="w-full h-11 px-3.5 rounded-xl transition flex items-center gap-3 text-slate-600 dark:text-slate-300 hover:text-sky-500 dark:hover:text-sky-300 hover:bg-sky-500/10 border border-transparent hover:border-sky-500/20 text-sm font-bold">
+        <i class="fa-solid fa-sliders w-6 text-center text-lg text-sky-400 shrink-0"></i>
+        <span class="truncate">Settings</span>
+      </button>
+
+    </nav>
+  </aside>
+
+  <!-- ============================================================================== -->
+  <!-- 💡 2. MAIN APPLICATION WORKSPACE (EXACT 64px HEADER LOCK)                      -->
+  <!-- ============================================================================== -->
+  <div class="flex-1 flex flex-col h-screen min-w-0 overflow-hidden bg-[var(--bg-base)]">
+
+    <!-- Top Action Bar (Exact ERP Header Style + Dark/Light Toggle) -->
+    <header
+      class="bg-[#0c1322] border-b border-slate-800 h-[64px] px-6 flex items-center justify-between z-40 shrink-0 gap-4">
+      <!-- 1. Left: Dynamic Page Title -->
+      <div class="flex items-center gap-3 shrink-0">
+        <button id="btn-toggle-sidebar" onclick="toggleCanteenSidebar()"
+          class="w-9 h-9 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center text-sm lg:hidden">
+          <i class="fa-solid fa-bars"></i>
+        </button>
+        <h1 id="canteen-view-title" class="text-base md:text-lg font-extrabold text-slate-100 tracking-wide uppercase">
+          SALE COUNTER
+        </h1>
+      </div>
+
+      <!-- 2. Center: Borderless System Message Container -->
+      <div id="header-system-message-container"
+        class="flex-1 flex items-center justify-center min-w-0 px-2 overflow-hidden pointer-events-none">
+        <div id="header-system-message"
+          class="hidden pointer-events-auto items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap truncate shadow-sm transition-all duration-300">
+        </div>
+      </div>
+
+      <!-- 3. Right: Dark/Light Mode Toggle & ERP Status Capsule -->
+      <div class="flex items-center gap-2.5 shrink-0">
+        <!-- Pending Sync Badge (Shows only if offline orders exist) -->
+        <button id="btn-pending-sync" onclick="openPendingSyncModal()"
+          class="hidden px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-400 text-xs font-bold items-center gap-1.5 transition">
+          <i class="fa-solid fa-clock-rotate-left text-xs"></i>
+          <span>Pending (<span id="pending-count" class="font-mono font-black">0</span>)</span>
+        </button>
+
+        <!-- Theme Switcher Button -->
+        <button id="btn-theme-toggle" onclick="toggleCanteenTheme()"
+          class="w-8 h-8 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-amber-400 dark:text-sky-300 flex items-center justify-center text-xs transition"
+          title="Toggle Dark/Light Mode">
+          <i id="theme-toggle-icon" class="fa-solid fa-sun dark:fa-moon"></i>
+        </button>
+
+        <!-- Symmetrical ERP Status Capsule -->
+        <div id="header-status-capsule"
+          class="inline-flex items-center text-xs font-bold px-3.5 py-1.5 rounded-full gap-2.5 transition-colors duration-300 shrink-0"
+          style="background-color: transparent; border: 1px solid rgba(16, 185, 129, 0.3);">
+          <span id="pos-network-status" class="flex items-center justify-center text-emerald-400" title="Online">
+            <i id="network-icon" class="fa-solid fa-wifi text-[11px]"></i>
+          </span>
+          <span id="capsule-divider" style="color: rgba(16, 185, 129, 0.4);">|</span>
+          <div id="pos-today-date" class="text-xs font-bold text-emerald-400 font-mono">
+            FY 2026-2027 | Wed | 12:00 PM | Admin
+          </div>
+        </div>
+
+        <!-- Logout Button -->
+        <button onclick="logoutPos()"
+          class="w-8 h-8 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 flex items-center justify-center text-xs transition"
+          title="Logout">
+          <i class="fa-solid fa-power-off"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Content Workspace Container (Aligned Left Padding px-5 with Header) -->
+    <div class="flex-1 p-4 md:p-5 space-y-4 overflow-y-auto custom-scroll min-h-0 flex flex-col">
+
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <!-- 📊 VIEW 1: DASHBOARD (INJECTED DYNAMICALLY FROM COMPONENTS)                -->
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <section id="view-dashboard" class="hidden"></section>
+
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <!-- 💰 VIEW 1.5: POS CASH BOOK (ERP STANDARD LEDGER)                           -->
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <section id="view-cashbook" class="space-y-2 hidden">
+        <!-- 1. Top 4 KPI Cards (Admin: Jan-Dec Yearly | Others: Daily Only) -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+            <div class="p-3.5 rounded-lg bg-amber-500/10 text-amber-400"><i
+                class="fa-solid fa-building-columns text-xl"></i></div>
+            <div>
+              <p id="pcb-kpi-label-bank" class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Bank
+                Balance</p>
+              <h3 id="pcb-bank-balance" class="text-base font-extrabold text-white mt-1 font-mono">0 MMK</h3>
+            </div>
+          </div>
+          <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+            <div class="p-3.5 rounded-lg bg-emerald-500/10 text-emerald-400"><i
+                class="fa-solid fa-money-bill-wave text-xl"></i></div>
+            <div>
+              <p id="pcb-kpi-label-cash" class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Cash
+                Balance</p>
+              <h3 id="pcb-cash-balance" class="text-base font-extrabold text-white mt-1 font-mono">0 MMK</h3>
+            </div>
+          </div>
+          <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+            <div class="p-3.5 rounded-lg bg-indigo-500/10 text-indigo-400"><i
+                class="fa-solid fa-scale-balanced text-xl"></i></div>
+            <div>
+              <p id="pcb-kpi-label-total" class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total
+                Balance</p>
+              <h3 id="pcb-total-balance" class="text-base font-extrabold text-white mt-1 font-mono">0 MMK</h3>
+            </div>
+          </div>
+          <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+            <div class="p-3.5 rounded-lg bg-sky-500/10 text-sky-400"><i class="fa-solid fa-list-check text-xl"></i>
+            </div>
+            <div>
+              <p id="pcb-kpi-label-entries" class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total
+                Entries</p>
+              <h3 id="pcb-entries-count" class="text-base font-extrabold text-white mt-1 font-mono">0</h3>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. ERP Control Search & Action Bar -->
+        <div
+          class="flex flex-col lg:flex-row justify-between items-center bg-[#0c1322] border border-slate-800 p-4 rounded-xl gap-4">
+          <div class="flex flex-col sm:flex-row items-center gap-2.5 w-full lg:w-auto">
+            <div class="relative w-full sm:w-64">
+              <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-500"><i
+                  class="fa-solid fa-magnifying-glass text-xs"></i></span>
+              <input type="text" id="pcb-search" oninput="onSearchPosCashBookDebounced()"
+                placeholder="Search description, category, REF..."
+                class="w-full pl-9 pr-4 py-2 text-xs rounded-lg bg-[#0f172a] border border-slate-800 text-white focus:outline-none focus:border-indigo-500">
+            </div>
+
+            <!-- Date Filter (Hidden/Locked for non-admin roles who only see Daily) -->
+            <div id="pcb-date-filter-box"
+              class="flex items-center gap-1.5 w-full sm:w-auto bg-[#0f172a] border border-slate-800 p-1 rounded-lg text-xs">
+              <span class="text-[10px] text-slate-400 font-bold px-1.5 uppercase">From:</span>
+              <input type="date" id="pcb-date-from" onchange="loadPosCashBook(1)"
+                class="bg-transparent text-white text-xs outline-none cursor-pointer">
+              <span class="text-[10px] text-slate-400 font-bold px-1.5 uppercase">To:</span>
+              <input type="date" id="pcb-date-to" onchange="loadPosCashBook(1)"
+                class="bg-transparent text-white text-xs outline-none cursor-pointer">
+              <button onclick="clearPosCashBookFilter()" class="p-1 text-slate-400 hover:text-rose-400 transition"
+                title="Clear Date Filter"><i class="fa-solid fa-circle-xmark text-xs"></i></button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2.5 w-full lg:w-auto justify-end">
+            <button onclick="loadPosCashBook(1)"
+              class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-md active:translate-y-0.5 transition-all whitespace-nowrap">
+              <i class="fa-solid fa-rotate text-xs"></i> Refresh
+            </button>
+            <button onclick="exportPosCashBookCSV()"
+              class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-md active:translate-y-0.5 transition-all whitespace-nowrap">
+              <i class="fa-solid fa-file-export text-xs"></i> Export CSV
+            </button>
+            <button onclick="openPosCashBookModal()"
+              class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-black flex items-center gap-1.5 shadow-lg shadow-indigo-600/20 active:translate-y-0.5 transition-all whitespace-nowrap">
+              <i class="fa-solid fa-plus text-xs"></i> Add New Entry
+            </button>
+          </div>
+        </div>
+
+        <!-- 3. POS Cash Book Data Grid Table -->
+        <div
+          class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto rounded-xl">
+          <table class="w-full text-left border-collapse min-w-[1250px]">
+            <thead>
+              <tr class="bg-[#0e172a]" style="height: 52px;">
+                <th class="w-12 text-center text-slate-400 text-xs py-3">NO</th>
+                <th class="w-28 text-slate-400 text-xs py-3">DATE</th>
+                <th class="w-36 text-slate-400 text-xs py-3">CATEGORY</th>
+                <th class="min-w-[260px] text-slate-400 text-xs py-3">DESCRIPTION</th>
+                <th class="w-24 text-slate-400 text-xs py-3">METHOD</th>
+                <th class="w-32 text-right text-emerald-400 text-xs py-3">DEBIT</th>
+                <th class="w-32 text-right text-rose-400 text-xs py-3">CREDIT</th>
+                <th class="w-36 text-right text-indigo-400 text-xs py-3">BALANCE</th>
+                <th class="w-28 text-slate-400 text-xs py-3">REF</th>
+                <th class="w-36 text-right text-amber-400 text-xs py-3">SURPLUS/DEFICIT</th>
+                <th
+                  class="w-20 text-center text-slate-400 text-xs py-3 right-0 sticky bg-[#0c1322] border-l border-slate-800">
+                  ACTION</th>
+              </tr>
+            </thead>
+            <tbody id="pcb-table-body" class="divide-y divide-slate-800/40 text-slate-300 text-xs"></tbody>
+          </table>
+        </div>
+
+        <!-- 4. Pagination Controller -->
+        <div
+          class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
+          <div id="pcb-pagination-info" class="text-xs font-semibold text-slate-400 font-mono">Showing 0 entries</div>
+          <div class="flex items-center gap-2">
+            <button onclick="changePosCashBookPage(-1)" id="pcb-btn-prev"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+              <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+            </button>
+            <button onclick="changePosCashBookPage(1)" id="pcb-btn-next"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+              Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <!-- ⚡ VIEW 2: POS REGISTER (PERFECT SYMMETRICAL ZERO-DELAY INLINE TERMINAL)   -->
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <section id="view-pos" class="h-full flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch min-h-0">
+
+        <!-- Left Panel: Scanner & Cart -->
+        <div class="lg:col-span-7 flex flex-col space-y-2.5 h-full min-h-0">
+          <div class="glass-card p-2.5 rounded-2xl flex items-center gap-2.5 shadow-sm relative z-30 shrink-0">
+            <div
+              class="w-8 h-8 rounded-xl bg-sky-500/10 text-sky-500 flex items-center justify-center shrink-0 border border-sky-500/20">
+              <i class="fa-solid fa-barcode text-sm"></i>
+            </div>
+            <div class="relative flex-1">
+              <input type="text" id="pos-barcode-input"
+                placeholder="Barcode Scan ဖတ်ပါ သို့မဟုတ် ပစ္စည်းအမည် ရိုက်ရှာပါ (Enter)..." autocomplete="off"
+                autofocus onkeydown="handleBarcodeInput(event)"
+                class="w-full bg-[var(--bg-card-inner)] border border-[var(--border-color)] rounded-xl px-3 py-1.5 text-xs placeholder-slate-400 focus:outline-none focus:border-sky-500 transition font-mono font-bold">
+
+              <div id="pos-search-dropdown"
+                class="absolute left-0 right-0 top-full mt-1 bg-[var(--bg-sidebar)] border border-[var(--border-color)] rounded-xl shadow-2xl max-h-56 overflow-y-auto hidden z-50 custom-scroll">
+              </div>
+            </div>
+            <button onclick="searchAndAddItem()"
+              class="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-black shrink-0 transition active:scale-95 shadow flex items-center gap-1">
+              <i class="fa-solid fa-plus text-[10px]"></i> ထည့်မည်
+            </button>
+          </div>
+
+          <!-- Cart Container (flex-1 fill) -->
+          <div
+            class="glass-card rounded-2xl flex-1 flex flex-col justify-between overflow-hidden shadow-sm relative z-10 min-h-0">
+            <div
+              class="px-3.5 py-2 border-b border-[var(--border-color)] bg-[var(--table-header)] flex justify-between items-center shrink-0 h-[38px]">
+              <div class="flex items-center gap-2">
+                <i class="fa-solid fa-cart-shopping text-emerald-500 text-xs"></i>
+                <h3 class="text-xs font-black uppercase tracking-wider">CART ITEMS</h3>
+                <span id="pos-cart-badge"
+                  class="px-2 py-0.2 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 font-mono">0
+                  Items</span>
+              </div>
+              <button onclick="clearCart(true)"
+                class="text-[11px] font-bold text-slate-400 hover:text-rose-500 transition flex items-center gap-1">
+                <i class="fa-solid fa-trash-can text-[10px]"></i> Clear (Esc)
+              </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto custom-scroll p-2 space-y-1.5 min-h-0" id="pos-cart-list">
+              <div id="pos-cart-empty"
+                class="h-full flex flex-col items-center justify-center p-6 text-slate-400 text-center space-y-1.5">
+                <i class="fa-solid fa-basket-shopping text-3xl text-slate-300 dark:text-slate-700"></i>
+                <p class="text-xs font-bold">Cart ထဲတွင် ပစ္စည်း မရှိသေးပါ။</p>
+                <p class="text-[10px] text-slate-400">Barcode Scan ဖတ်၍ ပစ္စည်းများ ထည့်သွင်းပါ။</p>
+              </div>
+            </div>
+
+            <!-- Cart Bottom Pinned Bar (Height: 52px exactly) -->
+            <div
+              class="px-4 bg-[var(--table-header)] border-t border-[var(--border-color)] flex items-center justify-between text-xs font-mono shrink-0 h-[52px]">
+              <span class="text-slate-500 dark:text-slate-400 font-sans">အရေအတွက်ပေါင်း: <strong id="pos-cart-total-qty"
+                  class="text-slate-900 dark:text-white font-mono font-bold text-sm">0</strong> ခု</span>
+              <span class="text-slate-500 dark:text-slate-400 font-sans">ကျသင့်ငွေပေါင်း: <strong id="pos-cart-subtotal"
+                  class="text-emerald-600 dark:text-emerald-400 text-base font-black font-mono">0 MMK</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Panel: Student Radar & Bill Summary -->
+        <div class="lg:col-span-5 flex flex-col space-y-2.5 h-full min-h-0">
+          <div
+            class="grid grid-cols-2 gap-2 bg-[var(--bg-card-inner)] p-1 rounded-2xl border border-[var(--border-color)] shrink-0">
+            <button id="btn-mode-wallet" onclick="setPaymentMode('Student Pocket Money')"
+              class="py-1.5 px-3 rounded-xl text-xs font-black transition flex items-center justify-center gap-1.5 bg-indigo-600 text-white shadow-lg shadow-indigo-600/30">
+              <i class="fa-solid fa-wallet text-xs"></i>
+              <span>မုန့်ဖိုးကတ် (F2)</span>
+            </button>
+            <button id="btn-mode-cash" onclick="setPaymentMode('Cash')"
+              class="py-1.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 text-slate-400 hover:text-[var(--text-main)]">
+              <i class="fa-solid fa-money-bill-wave text-xs"></i>
+              <span>ငွေသား (F4)</span>
+            </button>
+          </div>
+
+          <!-- Student Radar Card -->
+          <div id="pos-student-radar"
+            class="glass-card p-2.5 rounded-2xl border-indigo-500/30 shadow-sm space-y-2 shrink-0">
+            <div class="flex items-center gap-2">
+              <div class="relative flex-1">
+                <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400"><i
+                    class="fa-solid fa-id-card text-xs"></i></span>
+                <input type="text" id="pos-student-input" placeholder="ကျောင်းသား ID / FYID / Barcode (F2)..."
+                  onkeydown="if(event.key==='Enter') lookupStudentRadar()"
+                  class="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-[var(--bg-card-inner)] border border-indigo-500/40 font-mono font-bold focus:outline-none focus:border-indigo-400 transition">
+              </div>
+              <button onclick="lookupStudentRadar()"
+                class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black shrink-0 transition active:scale-95 shadow">
+                Check
+              </button>
+            </div>
+
+            <div id="pos-student-card"
+              class="p-2 bg-slate-100 dark:bg-black/40 rounded-xl border border-[var(--border-color)] space-y-1.5">
+              <div class="flex justify-between items-start">
+                <div>
+                  <h4 id="radar-student-name" class="text-xs font-black">ကျောင်းသား ရွေးချယ်ပါ</h4>
+                  <p id="radar-student-info" class="text-[10px] font-mono text-slate-400">Class: - | ID: -</p>
+                </div>
+                <span id="radar-badge-status"
+                  class="px-2 py-0.5 rounded text-[9px] font-black bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-700 font-mono">STANDBY</span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 pt-1 border-t border-[var(--border-color)] text-xs font-mono">
+                <div>
+                  <span class="text-[9px] text-slate-400 block font-sans">မုန့်ဖိုးလက်ကျန်</span>
+                  <strong id="radar-wallet-bal" class="text-xs font-black text-amber-500">0 MMK</strong>
+                </div>
+                <div class="text-right">
+                  <span class="text-[9px] text-slate-400 block font-sans">ယနေ့ သုံးပြီးငွေ</span>
+                  <strong id="radar-today-spent" class="text-xs font-bold">0 / 10,000</strong>
+                </div>
+              </div>
+
+              <div class="space-y-1">
+                <div class="flex justify-between text-[9px] font-mono text-slate-400 font-bold">
+                  <span id="radar-cap-header">DAILY ALLOWANCE CAP:</span>
+                  <span id="radar-cap-text">ကျန်ခွဲတမ်း: 10,000 MMK</span>
+                </div>
+                <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div id="radar-progress-bar" class="h-full bg-emerald-500 transition-all duration-300"
+                    style="width: 0%;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bill Summary Card & Checkout (Height: 52px exactly) -->
+          <div class="glass-card rounded-2xl flex-1 flex flex-col justify-between overflow-hidden shadow-sm min-h-0">
+            <div class="p-3.5 space-y-2 flex-1 overflow-y-auto custom-scroll">
+              <h3 class="text-xs font-black text-slate-400 uppercase tracking-wider flex items-center justify-between">
+                <span>BILL SUMMARY</span>
+                <span id="pos-items-count-label" class="font-mono text-[10px] text-slate-400">0 items</span>
+              </h3>
+
+              <div class="space-y-1 pt-0.5 text-xs font-mono">
+                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                  <span>Total Items Qty:</span>
+                  <span id="sum-qty" class="font-bold text-slate-900 dark:text-white">0</span>
+                </div>
+                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                  <span>Estimated Cost:</span>
+                  <span id="sum-cost" class="font-bold text-slate-900 dark:text-white">0 MMK</span>
+                </div>
+                <div class="flex justify-between text-slate-500 dark:text-slate-400">
+                  <span>Est. Net Profit:</span>
+                  <span id="sum-profit" class="text-emerald-600 dark:text-emerald-400 font-bold">0 MMK</span>
+                </div>
+              </div>
+
+              <div class="p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-center">
+                <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest block font-sans">TOTAL AMOUNT
+                  TO PAY</span>
+                <h2 id="pos-grand-total"
+                  class="text-xl md:text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono tracking-tight mt-0.5">
+                  0 <span class="text-xs font-bold">MMK</span></h2>
+              </div>
+            </div>
+
+            <!-- Pinned Checkout Button Bar (Height: 52px exactly) -->
+            <div
+              class="p-1.5 bg-[var(--table-header)] border-t border-[var(--border-color)] flex items-center shrink-0 h-[52px]">
+              <button id="btn-checkout" onclick="executeCheckout()"
+                class="w-full h-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl font-black text-xs md:text-sm shadow-md flex items-center justify-center gap-2 active:scale-98 transition disabled:opacity-40 disabled:pointer-events-none">
+                <i class="fa-solid fa-circle-check text-base"></i>
+                <span id="btn-checkout-label">အတည်ပြု ငွေရှင်းမည် (CHECKOUT - F8)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <!-- 🧾 VIEW 3: SALES ORDERS                                                    -->
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <section id="view-sales" class="space-y-3 hidden">
+        <div class="flex flex-col lg:flex-row justify-between items-center glass-card p-3 rounded-2xl gap-3 shadow-sm">
+          <div class="flex flex-col sm:flex-row items-center gap-2 w-full lg:w-auto">
+            <div class="relative w-full sm:w-56">
+              <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400"><i
+                  class="fa-solid fa-magnifying-glass text-xs"></i></span>
+              <input type="text" id="sales-search" oninput="onSearchSalesDebounced()"
+                placeholder="Invoice No၊ Student ID..."
+                class="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl bg-[var(--bg-card-inner)] border border-[var(--border-color)] outline-none focus:border-sky-500">
+            </div>
+
+            <select id="sales-method-filter" onchange="loadSalesOrdersHistory(1)"
+              class="bg-[var(--bg-card-inner)] border border-[var(--border-color)] text-xs rounded-xl px-2.5 py-1.5 outline-none font-bold">
+              <option value="">All Methods (ငွေချေမှုအားလုံး)</option>
+              <option value="Student Pocket Money">Student Pocket Money (မုန့်ဖိုးကတ်)</option>
+              <option value="Cash">Cash (ငွေသား)</option>
+            </select>
+
+            <div
+              class="flex items-center gap-1.5 bg-[var(--bg-card-inner)] border border-[var(--border-color)] p-1 rounded-xl text-xs">
+              <span class="text-[10px] text-slate-400 font-bold px-1 uppercase">From:</span>
+              <input type="date" id="sales-date-from" onchange="loadSalesOrdersHistory(1)"
+                class="bg-transparent text-xs outline-none">
+              <span class="text-[10px] text-slate-400 font-bold px-1 uppercase">To:</span>
+              <input type="date" id="sales-date-to" onchange="loadSalesOrdersHistory(1)"
+                class="bg-transparent text-xs outline-none">
+              <button onclick="clearSalesFilter()" class="p-1 text-slate-400 hover:text-rose-500"><i
+                  class="fa-solid fa-circle-xmark text-xs"></i></button>
+            </div>
+          </div>
+
+          <div class="text-xs font-mono font-bold text-slate-400">
+            Total Sales: <span id="sales-total-amount-badge" class="text-emerald-500 font-black">0 MMK</span>
+          </div>
+        </div>
+
+        <div class="table-container glass-card rounded-2xl overflow-x-auto shadow-sm">
+          <table class="w-full text-left text-xs border-collapse min-w-[950px]">
+            <thead class="bg-[var(--table-header)] text-slate-500 text-[11px] font-bold">
+              <tr>
+                <th class="py-2.5 px-3 w-12 text-center">စဉ်</th>
+                <th class="py-2.5 px-3 w-28">ရက်စွဲ</th>
+                <th class="py-2.5 px-3 w-32">INVOICE NO</th>
+                <th class="py-2.5 px-3 w-24">METHOD</th>
+                <th class="py-2.5 px-3 w-24">STUDENT ID</th>
+                <th class="py-2.5 px-3">ဝယ်ယူစာရင်း (ITEMS SUMMARY)</th>
+                <th class="py-2.5 px-3 text-right w-28">AMOUNT</th>
+                <th class="py-2.5 px-3 text-right w-24 text-teal-500 font-bold">PROFIT</th>
+                <th class="py-2.5 px-3 text-center w-20">SLIP</th>
+              </tr>
+            </thead>
+            <tbody id="sales-table-body" class="divide-y divide-[var(--border-color)]"></tbody>
+          </table>
+        </div>
+
+        <div class="flex justify-between items-center glass-card px-4 py-2.5 rounded-2xl text-xs shadow-sm">
+          <div id="sales-pagination-info" class="text-slate-400 font-mono text-[11px]">Showing 0 entries</div>
+          <div class="flex items-center gap-2">
+            <button onclick="changeSalesPage(-1)" id="sales-btn-prev"
+              class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold transition disabled:opacity-30 disabled:pointer-events-none flex items-center gap-1">
+              <i class="fa-solid fa-chevron-left text-[9px]"></i> Previous
+            </button>
+            <button onclick="changeSalesPage(1)" id="sales-btn-next"
+              class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold transition disabled:opacity-30 disabled:pointer-events-none flex items-center gap-1">
+              Next <i class="fa-solid fa-chevron-right text-[9px]"></i>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <!-- 📦 VIEW 4: STOCK INVENTORY                                                 -->
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <section id="view-stock" class="space-y-3 hidden">
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+          <div class="glass-card p-3 rounded-2xl shadow-sm">
+            <span class="text-[10px] text-slate-400 font-bold uppercase block">ပစ္စည်းအမျိုးအစားပေါင်း</span>
+            <strong id="stock-total-items" class="text-base font-black font-mono mt-0.5 block">0 မျိုး</strong>
+          </div>
+          <div class="glass-card p-3 rounded-2xl shadow-sm">
+            <span class="text-[10px] text-slate-400 font-bold uppercase block">လက်ကျန် စုစုပေါင်းအရေအတွက်</span>
+            <strong id="stock-total-qty" class="text-base font-black font-mono mt-0.5 block">0 ခု</strong>
+          </div>
+          <div
+            class="glass-card p-3 rounded-2xl border-emerald-300 dark:border-emerald-500/20 bg-emerald-50/50 dark:bg-emerald-950/10 shadow-sm">
+            <span class="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase block">လက်ကျန် Stock
+              တန်ဖိုး (ရင်းနှီးငွေ)</span>
+            <strong id="stock-total-val"
+              class="text-base font-black text-emerald-600 dark:text-emerald-400 font-mono mt-0.5 block">0 MMK</strong>
+          </div>
+          <div
+            class="glass-card p-3 rounded-2xl border-rose-300 dark:border-rose-500/20 bg-rose-50/50 dark:bg-rose-950/10 shadow-sm">
+            <span class="text-[10px] text-rose-500 dark:text-rose-400 font-bold uppercase block">လက်ကျန်ပြတ်/နည်းနေသော
+              ပစ္စည်း</span>
+            <strong id="stock-alert-count"
+              class="text-base font-black text-rose-500 dark:text-rose-400 font-mono mt-0.5 block">0 မျိုး</strong>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row justify-between items-center glass-card p-3 rounded-2xl gap-3 shadow-sm">
+          <div class="flex items-center gap-2 w-full sm:w-auto">
+            <div class="relative w-full sm:w-64">
+              <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400"><i
+                  class="fa-solid fa-magnifying-glass text-xs"></i></span>
+              <input type="text" id="stock-search" oninput="onSearchStockDebounced()"
+                placeholder="ပစ္စည်းအမည်၊ Barcode ရှာပါ..."
+                class="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl bg-[var(--bg-card-inner)] border border-[var(--border-color)] outline-none focus:border-teal-500">
+            </div>
+
+            <select id="stock-category-filter" onchange="loadStockInventory(1)"
+              class="bg-[var(--bg-card-inner)] border border-[var(--border-color)] text-xs rounded-xl px-2.5 py-1.5 outline-none font-bold">
+              <option value="">All Categories</option>
+              <option value="Snack">မုန့် (Snack)</option>
+              <option value="Drink">အအေး (Drink)</option>
+              <option value="Meal">ထမင်း (Meal)</option>
+              <option value="Stationery">စာရေးကိရိယာ</option>
+            </select>
+
+            <select id="stock-status-filter" onchange="loadStockInventory(1)"
+              class="bg-[var(--bg-card-inner)] border border-[var(--border-color)] text-xs rounded-xl px-2.5 py-1.5 outline-none font-bold">
+              <option value="all">အားလုံး (All Stock)</option>
+              <option value="low_stock">လက်ကျန်နည်း (&lt; 10)</option>
+              <option value="out_of_stock">လက်ကျန်ပြတ် (0)</option>
+            </select>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button onclick="exportStockInventoryCSV()"
+              class="px-3 py-1.5 bg-slate-200 dark:bg-slate-800 border border-[var(--border-color)] rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm"
+              title="Export to CSV">
+              <i class="fa-solid fa-file-export text-emerald-500 text-xs"></i> Export CSV
+            </button>
+            <button onclick="openItemModal()"
+              class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black transition flex items-center gap-1.5 shadow">
+              <i class="fa-solid fa-plus text-[10px]"></i> အဝယ်/ပစ္စည်းသစ်သွင်း
+            </button>
+          </div>
+        </div>
+
+        <div class="table-container glass-card rounded-2xl overflow-x-auto shadow-sm">
+          <table class="w-full text-left text-xs border-collapse min-w-[850px]">
+            <thead class="bg-[var(--table-header)] text-slate-500 text-[11px] font-bold">
+              <tr>
+                <th class="py-2.5 px-3 w-12 text-center">စဉ်</th>
+                <th class="py-2.5 px-3 w-36 font-mono">BARCODE</th>
+                <th class="py-2.5 px-3">ပစ္စည်းအမည်</th>
+                <th class="py-2.5 px-3 w-24">အမျိုးအစား</th>
+                <th class="py-2.5 px-3 text-right w-24">ဝယ်ဈေး</th>
+                <th class="py-2.5 px-3 text-right w-24 text-emerald-500 font-bold">ရောင်းဈေး</th>
+                <th class="py-2.5 px-3 text-center w-28">လက်ကျန် (STOCK)</th>
+                <th class="py-2.5 px-3 text-center w-24">အခြေအနေ</th>
+                <th class="py-2.5 px-3 text-center w-20">ပြင်ဆင်</th>
+              </tr>
+            </thead>
+            <tbody id="stock-table-body" class="divide-y divide-[var(--border-color)]"></tbody>
+          </table>
+        </div>
+
+        <div class="flex justify-between items-center glass-card px-4 py-2.5 rounded-2xl text-xs shadow-sm">
+          <div id="stock-pagination-info" class="text-slate-400 font-mono text-[11px]">Showing 0 entries</div>
+          <div class="flex items-center gap-2">
+            <button onclick="changeStockPage(-1)" id="stock-btn-prev"
+              class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold transition disabled:opacity-30 disabled:pointer-events-none flex items-center gap-1">
+              <i class="fa-solid fa-chevron-left text-[9px]"></i> Previous
+            </button>
+            <button onclick="changeStockPage(1)" id="stock-btn-next"
+              class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold transition disabled:opacity-30 disabled:pointer-events-none flex items-center gap-1">
+              Next <i class="fa-solid fa-chevron-right text-[9px]"></i>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <!-- 🛒 VIEW 5: PURCHASES (INJECTED DYNAMICALLY FROM COMPONENTS)                -->
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <section id="view-purchases" class="hidden"></section>
+
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <!-- ⚠️ VIEW 6: WASTE & DAMAGE                                                  -->
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <section id="view-waste" class="space-y-3 hidden">
+        <div class="flex flex-col lg:flex-row justify-between items-center glass-card p-3 rounded-2xl gap-3 shadow-sm">
+          <div class="flex flex-col sm:flex-row items-center gap-2 w-full lg:w-auto">
+            <div class="relative w-full sm:w-56">
+              <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400"><i
+                  class="fa-solid fa-magnifying-glass text-xs"></i></span>
+              <input type="text" id="waste-search" oninput="onSearchWasteDebounced()"
+                placeholder="Waste No၊ ပစ္စည်းအမည်..."
+                class="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl bg-[var(--bg-card-inner)] border border-[var(--border-color)] outline-none focus:border-rose-500">
+            </div>
+
+            <select id="waste-reason-filter" onchange="loadWasteHistory(1)"
+              class="bg-[var(--bg-card-inner)] border border-[var(--border-color)] text-xs rounded-xl px-2.5 py-1.5 outline-none font-bold">
+              <option value="">All Reasons (အကြောင်းပြချက်အားလုံး)</option>
+              <option value="သက်တမ်းလွန်">သက်တမ်းလွန် (Expired)</option>
+              <option value="ပျက်စီးကွဲရှ">ပျက်စီးကွဲရှ (Damaged/Broken)</option>
+              <option value="ပျောက်ဆုံး">ပျောက်ဆုံး (Missing/Lost)</option>
+              <option value="အခြား">အခြား (Other)</option>
+            </select>
+
+            <div
+              class="flex items-center gap-1.5 bg-[var(--bg-card-inner)] border border-[var(--border-color)] p-1 rounded-xl text-xs">
+              <span class="text-[10px] text-slate-400 font-bold px-1 uppercase">From:</span>
+              <input type="date" id="waste-date-from" onchange="loadWasteHistory(1)"
+                class="bg-transparent text-xs outline-none">
+              <span class="text-[10px] text-slate-400 font-bold px-1 uppercase">To:</span>
+              <input type="date" id="waste-date-to" onchange="loadWasteHistory(1)"
+                class="bg-transparent text-xs outline-none">
+              <button onclick="clearWasteFilter()" class="p-1 text-slate-400 hover:text-rose-500"><i
+                  class="fa-solid fa-circle-xmark text-xs"></i></button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <div class="text-xs font-mono font-bold text-slate-400">
+              Total Loss: <span id="waste-total-loss-badge" class="text-rose-500 font-black">0 MMK</span>
+            </div>
+            <button onclick="openWasteModal()"
+              class="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-black transition flex items-center gap-1.5 shadow">
+              <i class="fa-solid fa-plus text-[10px]"></i> အပျက်စာရင်းသစ်သွင်း
+            </button>
+          </div>
+        </div>
+
+        <div class="table-container glass-card rounded-2xl overflow-x-auto shadow-sm">
+          <table class="w-full text-left text-xs border-collapse min-w-[950px]">
+            <thead class="bg-[var(--table-header)] text-slate-500 text-[11px] font-bold">
+              <tr>
+                <th class="py-2.5 px-3 w-12 text-center">စဉ်</th>
+                <th class="py-2.5 px-3 w-28">ရက်စွဲ</th>
+                <th class="py-2.5 px-3 w-36">WASTE NO</th>
+                <th class="py-2.5 px-3 w-28 text-center">အကြောင်းပြချက်</th>
+                <th class="py-2.5 px-3">ပျက်စီး/ပျောက်ဆုံးစာရင်း (ITEMS SUMMARY)</th>
+                <th class="py-2.5 px-3 text-center w-20">QTY</th>
+                <th class="py-2.5 px-3 text-right w-28 text-rose-500 font-bold">ဆုံးရှုံးငွေ (COST)</th>
+                <th class="py-2.5 px-3 w-28">စာရင်းသွင်းသူ</th>
+                <th class="py-2.5 px-3">မှတ်ချက်</th>
+                <th
+                  class="py-2.5 px-3 text-center w-16 right-0 sticky bg-[var(--table-header)] border-l border-[var(--border-color)]">
+                  ACTION</th>
+              </tr>
+            </thead>
+            <tbody id="waste-table-body" class="divide-y divide-[var(--border-color)]"></tbody>
+          </table>
+        </div>
+
+        <div class="flex justify-between items-center glass-card px-4 py-2.5 rounded-2xl text-xs shadow-sm">
+          <div id="waste-pagination-info" class="text-slate-400 font-mono text-[11px]">Showing 0 entries</div>
+          <div class="flex items-center gap-2">
+            <button onclick="changeWastePage(-1)" id="waste-btn-prev"
+              class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold transition disabled:opacity-30 disabled:pointer-events-none flex items-center gap-1">
+              <i class="fa-solid fa-chevron-left text-[9px]"></i> Previous
+            </button>
+            <button onclick="changeWastePage(1)" id="waste-btn-next"
+              class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold transition disabled:opacity-30 disabled:pointer-events-none flex items-center gap-1">
+              Next <i class="fa-solid fa-chevron-right text-[9px]"></i>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <!-- 📦 VIEW 7: STOCK SURPLUS                                                   -->
+      <!-- ────────────────────────────────────────────────────────────────────────── -->
+      <section id="view-surplus" class="space-y-3 hidden">
+        <div class="flex flex-col lg:flex-row justify-between items-center glass-card p-3 rounded-2xl gap-3 shadow-sm">
+          <div class="flex flex-col sm:flex-row items-center gap-2 w-full lg:w-auto">
+            <div class="relative w-full sm:w-56">
+              <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400"><i
+                  class="fa-solid fa-magnifying-glass text-xs"></i></span>
+              <input type="text" id="surplus-search" oninput="onSearchSurplusDebounced()"
+                placeholder="Surplus No၊ ပစ္စည်းအမည်..."
+                class="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl bg-[var(--bg-card-inner)] border border-[var(--border-color)] outline-none focus:border-emerald-500">
+            </div>
+
+            <select id="surplus-reason-filter" onchange="loadSurplusHistory(1)"
+              class="bg-[var(--bg-card-inner)] border border-[var(--border-color)] text-xs rounded-xl px-2.5 py-1.5 outline-none font-bold">
+              <option value="">All Reasons (အကြောင်းပြချက်အားလုံး)</option>
+              <option value="ရေတွက်မှုအပို">ရေတွက်မှုအပို (Count Surplus)</option>
+              <option value="လက်ကျန်ပို">လက်ကျန်ပို (Inventory Overage)</option>
+              <option value="အခြား">အခြား (Other)</option>
+            </select>
+
+            <div
+              class="flex items-center gap-1.5 bg-[var(--bg-card-inner)] border border-[var(--border-color)] p-1 rounded-xl text-xs">
+              <span class="text-[10px] text-slate-400 font-bold px-1 uppercase">From:</span>
+              <input type="date" id="surplus-date-from" onchange="loadSurplusHistory(1)"
+                class="bg-transparent text-xs outline-none">
+              <span class="text-[10px] text-slate-400 font-bold px-1 uppercase">To:</span>
+              <input type="date" id="surplus-date-to" onchange="loadSurplusHistory(1)"
+                class

@@ -1,0 +1,266 @@
+<!-- views/bank-cash.html (Main Bank & Cash Books V2.0) -->
+<div class="space-y-2">
+
+  <!-- ၁။ Top KPI Stats Cards Grid (Glassmorphism & Auto-Scale Font Ready) -->
+  <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-emerald-500/10 text-emerald-400">
+        <i class="fa-solid fa-arrow-trend-up text-xl"></i>
+      </div>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Income</p>
+        <h3 id="bck-total-income" class="text-base font-extrabold text-white mt-1">0 MMK</h3>
+      </div>
+    </div>
+
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-rose-500/10 text-rose-400">
+        <i class="fa-solid fa-arrow-trend-down text-xl"></i>
+      </div>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Expense</p>
+        <h3 id="bck-total-expense" class="text-base font-extrabold text-white mt-1">0 MMK</h3>
+      </div>
+    </div>
+
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-indigo-500/10 text-indigo-400">
+        <i class="fa-solid fa-scale-balanced text-xl"></i>
+      </div>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Balances</p>
+        <h3 id="bck-balance" class="text-base font-extrabold text-white mt-1">0 MMK</h3>
+      </div>
+    </div>
+
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-sky-500/10 text-sky-400">
+        <i class="fa-solid fa-list-check text-xl"></i>
+      </div>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Entries</p>
+        <h3 id="bck-entries-count" class="text-base font-extrabold text-white mt-1">0</h3>
+      </div>
+    </div>
+  </div>
+
+  <!-- ၂။ Control Search & Action Bar (Unified Toolbar System from theme.css) -->
+  <div class="g-toolbar">
+    <div class="g-toolbar-left">
+      <!-- 1. Search Box -->
+      <div class="g-search-wrap">
+        <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
+        <input type="text" id="bck-search" oninput="onSearchInputBankCashKit()"
+          placeholder="Search description, category, code..." class="g-search-input">
+      </div>
+
+      <!-- 2. FY Pill Dropdown -->
+      <div class="g-fy-pill">
+        <i class="fa-regular fa-calendar-days" style="color: #818cf8; font-size: 12px;"></i>
+        <select id="bck-filter-fy" onchange="onFyFilterChangeBCK()" class="g-fy-select"></select>
+        <i class="fa-solid fa-chevron-down g-fy-caret"></i>
+      </div>
+
+      <!-- 3. Segmented Quick Date Filter -->
+      <div class="g-qdate-group">
+        <button type="button" id="bck-qdate-all" onclick="setQuickDateBCK('all')" class="g-qdate-btn is-active">All</button>
+        <button type="button" id="bck-qdate-today" onclick="setQuickDateBCK('today')" class="g-qdate-btn">Today</button>
+        <button type="button" id="bck-qdate-month" onclick="setQuickDateBCK('month')" class="g-qdate-btn">This Month</button>
+        <button type="button" id="bck-qdate-custom-btn" onclick="toggleCustomDatePopoverBCK(event)"
+          class="g-qdate-btn" style="padding: 0 8px;" title="Custom Date Range">
+          <i class="fa-regular fa-calendar"></i>
+        </button>
+
+        <!-- Floating Custom Date Popover -->
+        <div id="bck-custom-date-popover" class="g-date-popover" onclick="event.stopPropagation()">
+          <div class="g-date-field">
+            <span>From:</span>
+            <input type="date" id="bck-date-from" onchange="onCustomDateChangeBCK()">
+          </div>
+          <div class="g-date-field">
+            <span>To:</span>
+            <input type="date" id="bck-date-to" onchange="onCustomDateChangeBCK()">
+          </div>
+          <button type="button" onclick="clearDateFilterBCK()" class="g-popover-reset">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Right Action Buttons -->
+    <div class="g-toolbar-right">
+      <button type="button" onclick="loadBankCashKitData(false, true)" class="g-act-btn" title="Refresh Data">
+        <i class="fa-solid fa-rotate" style="font-size: 11px;"></i> Refresh
+      </button>
+      <button type="button" onclick="exportToCSVBankCashKit()" class="g-act-btn">
+        <i class="fa-solid fa-file-export" style="font-size: 11px;"></i> Export CSV
+      </button>
+      <button type="button" onclick="openAddModalBankCashKit()" class="g-add-btn">
+        <i class="fa-solid fa-plus" style="font-size: 11px;"></i> Add New Entry
+      </button>
+    </div>
+  </div>
+
+  <!-- ၃။ Data Grid Table (Schema V2.0: Sub-Category, Account Code & Account Type Columns Added) -->
+  <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
+    <table class="w-full text-left border-collapse min-w-[1700px]">
+      <thead>
+        <tr class="bg-[#0e172a]" style="height: 52px;">
+          <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
+          <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DATE</th>
+          <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CATEGORY</th>
+          <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">SUB CATEGORY</th>
+          <th scope="col" class="min-w-[280px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DESCRIPTION</th>
+          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">METHOD</th>
+          <th scope="col" class="w-32 text-right text-emerald-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+            <div>DEBIT</div>
+            <div class="text-[10px] text-emerald-400/90 font-semibold mt-0.5">(INFLOW)</div>
+          </th>
+          <th scope="col" class="w-32 text-right text-rose-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+            <div>CREDIT</div>
+            <div class="text-[10px] text-rose-400/90 font-semibold mt-0.5">(EXPENSE)</div>
+          </th>
+          <th scope="col" class="w-36 text-right text-slate-400 text-xs px-2 align-middle whitespace-nowrap">BALANCES</th>
+          <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">TRANSFER</th>
+          <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">VR NO</th>
+          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">MY</th>
+          <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FY</th>
+          <th scope="col" class="w-28 text-center text-indigo-300 text-xs px-2 align-middle whitespace-nowrap">ACCOUNT CODE</th>
+          <th scope="col" class="w-28 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ACCOUNT TYPE</th>
+          <th scope="col"
+            class="w-24 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
+            ACTION</th>
+        </tr>
+      </thead>
+      <tbody id="bck-table-body" class="divide-y divide-slate-800/40 text-slate-300">
+        <!-- Dynamic Rows generated by js/bank-cash.js -->
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ၄။ Pagination Controller Tray -->
+  <div
+    class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
+    <div id="bck-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">
+      Showing entries...
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button onclick="changePageBankCashKit(-1)" id="bck-btn-prev"
+        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+        <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+      </button>
+      <button onclick="changePageBankCashKit(1)" id="bck-btn-next"
+        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+        Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<!-- ၅။ DARK THEME ENTRY MODAL (DYNAMIC COA COMBOBOX & META STRIP) -->
+<div id="bck-modal"
+  class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+
+    <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
+      <h3 id="bck-form-title" class="text-sm font-black text-white uppercase tracking-wider">Add Entry</h3>
+      <button onclick="closeBankCashKitModal()" class="text-slate-500 hover:text-white transition">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <form id="bck-form" onsubmit="saveBankCashKitForm(event)" class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+      <input type="hidden" id="bck-uniqueId">
+      <input type="hidden" id="bck-coa-id" value="0">
+
+      <!-- Row 1: DATE & METHOD -->
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Date</label>
+          <input type="date" id="bck-date" required
+            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Method</label>
+          <select id="bck-method" required
+            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+          </select>
+        </div>
+      </div>
+
+      <!-- Row 2: DYNAMIC COA CATEGORY & SUB-CATEGORY (Linked Combobox) -->
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-indigo-400 uppercase tracking-wide flex items-center justify-between">
+            <span>Category (အဓိက ခေါင်းစဉ်)</span>
+            <span class="text-[9px] text-slate-400 font-normal">COA Dynamic</span>
+          </label>
+          <select id="bck-category" required
+            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-bold">
+          </select>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-indigo-400 uppercase tracking-wide flex items-center justify-between">
+            <span>Sub-Category (ခေါင်းစဉ်ခွဲ)</span>
+            <span class="text-[9px] text-slate-400 font-normal">Sub-Account</span>
+          </label>
+          <select id="bck-sub-category"
+            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-semibold">
+          </select>
+        </div>
+      </div>
+
+      <!-- Dynamic COA Auto-Code & Type Meta Strip -->
+      <div class="coa-meta-strip">
+        <div class="flex items-center gap-2">
+          <span class="text-slate-400 font-bold text-[10px] uppercase">Account Code:</span>
+          <span id="bck-account-code" class="font-mono font-bold text-indigo-300 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">AUTO</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-slate-400 font-bold text-[10px] uppercase">Account Type:</span>
+          <span id="bck-account-type"></span>
+        </div>
+      </div>
+
+      <!-- Row 3: TRANSFER TO -->
+      <div class="flex flex-col gap-1">
+        <label class="font-bold text-slate-400 uppercase tracking-wide">Transfer To (ငွေလွှဲပြောင်းမည့် စာအုပ်)</label>
+        <select id="bck-transfer" onchange="onTransferTargetChangeBCK()"
+          class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </select>
+      </div>
+
+      <!-- Row 4: DEBIT & CREDIT -->
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-emerald-400 uppercase tracking-wide">Debit (Inflow / ဝင်ငွေ)</label>
+          <input type="number" step="0.01" id="bck-debit" value="0"
+            class="w-full text-right text-emerald-400 font-bold font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-emerald-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-rose-400 uppercase tracking-wide">Credit (Expense / ထွက်ငွေ)</label>
+          <input type="number" step="0.01" id="bck-credit" value="0"
+            class="w-full text-right text-rose-400 font-bold font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-rose-500">
+        </div>
+      </div>
+
+      <!-- Row 5: DESCRIPTION -->
+      <div class="flex flex-col gap-1">
+        <label class="font-bold text-slate-400 uppercase tracking-wide">Description</label>
+        <textarea id="bck-description" rows="3" required
+          class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 placeholder-slate-500 rounded-lg p-2.5 outline-none focus:border-indigo-500"
+          placeholder="အသေးစိတ် စာရင်းရှင်းလင်းချက် ရေးသွင်းရန်..."></textarea>
+      </div>
+
+      <!-- Footer Action Buttons (Sticky) -->
+      <div class="flex justify-end items-center gap-3 pt-4 border-t border-slate-800">
+        <button type="button" onclick="closeBankCashKitModal()"
+          class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Cancel</button>
+        <button type="submit"
+          class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/10 transition-all">Confirm</button>
+      </div>
+    </form>
+  </div>
+</div>

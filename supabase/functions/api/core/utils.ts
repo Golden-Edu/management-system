@@ -1,0 +1,417 @@
+// @ts-nocheck
+/**
+ * GOLDEN ERP SYSTEM - BACKEND CORE UTILITIES (POSTGRESQL V2.0)
+ * File: supabase/functions/api/core/utils.ts
+ */
+
+export function getMyanmarDateString(inputDate: any = null): string {
+  if (inputDate && typeof inputDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(inputDate.trim())) {
+    return inputDate.trim();
+  }
+  const d = inputDate ? new Date(inputDate) : new Date();
+  const targetMs = isNaN(d.getTime()) ? Date.now() : d.getTime();
+  const mmt = new Date(targetMs + 6.5 * 3600 * 1000);
+  return mmt.toISOString().slice(0, 10);
+}
+
+export function getCurrentAcademicYear(dateInput: any = null): string {
+  const d = dateInput ? new Date(dateInput) : new Date(Date.now() + 6.5 * 3600 * 1000);
+  const validDate = isNaN(d.getTime()) ? new Date() : d;
+  let y = validDate.getFullYear();
+  if (validDate.getMonth() < 2) {
+    y -= 1;
+  }
+  return `${y}-${y + 1}`;
+}
+
+export function calculateAcademicFyFromDate(dateStr: string): string {
+  const cleanDate = getMyanmarDateString(dateStr);
+  const d = new Date(cleanDate);
+  let fyYear = d.getFullYear();
+  if (d.getMonth() < 2) fyYear -= 1;
+  return `FY ${fyYear}-${fyYear + 1}`;
+}
+
+export function getMonthYearLabel(dateStr: string): string {
+  const cleanDate = getMyanmarDateString(dateStr);
+  const d = new Date(cleanDate);
+  if (isNaN(d.getTime())) return "";
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${monthNames[d.getMonth()]}-${d.getFullYear()}`;
+}
+
+export function normalizeFyStr(fy: any, dateInput: any = null): string {
+  let s = fy ? String(fy).trim() : `FY ${getCurrentAcademicYear(dateInput)}`;
+  if (!s) s = `FY ${getCurrentAcademicYear(dateInput)}`;
+  if (!s.toUpperCase().startsWith("FY ")) {
+    s = "FY " + s.replace(/^FY\s*/i, "").trim();
+  }
+  return s;
+}
+
+export function normalizeFyClean(fy: any, dateInput: any = null): string {
+  let s = fy ? String(fy).trim() : getCurrentAcademicYear(dateInput);
+  if (!s) s = getCurrentAcademicYear(dateInput);
+  return s.replace(/^FY\s*/i, "").trim();
+}
+
+export function getFyShortCode(fyStr: any): string {
+  if (fyStr) {
+    const clean = String(fyStr).replace(/^FY\s*/i, "").trim();
+    const parts = clean.split(/[-/]/);
+    if (parts.length >= 2 && parts[0].trim() && parts[1].trim()) {
+      return parts[0].trim().slice(-2) + parts[1].trim().slice(-2);
+    }
+    if (/^\d{4}$/.test(clean)) return clean;
+  }
+  const currentFy = getCurrentAcademicYear();
+  const p = currentFy.split("-");
+  return p[0].slice(-2) + p[1].slice(-2);
+}
+
+export function sanitizeFyidStr(fyidStr: any): string {
+  const s = String(fyidStr || "").trim();
+  if (!s) return s;
+  if (s.indexOf(".0") === -1) return s;
+  const cleaned = s.replace(/\.0/g, "");
+  const parts = cleaned.split("-STU-");
+  if (parts.length === 2) {
+    const numPart = parseInt(parts[1], 10) || 0;
+    return `${parts[0]}-STU-${String(numPart).padStart(4, "0")}`;
+  }
+  return cleaned;
+}
+
+export function parseCleanIntId(val: any): number {
+  if (val === undefined || val === null || val === "") return 0;
+  if (typeof val === "number") return isNaN(val) ? 0 : Math.trunc(val);
+  const n = parseInt(String(val).trim(), 10);
+  return isNaN(n) ? 0 : n;
+}
+
+export function parseAccountingNum(val: any): number {
+  if (val === undefined || val === null || val === "") return 0;
+  if (typeof val === "number") {
+    return isNaN(val) ? 0 : Math.round((val + Number.EPSILON) * 100) / 100;
+  }
+  let s = String(val).trim().replace(/,/g, "");
+  if (s.startsWith("(") && s.endsWith(")")) {
+    s = "-" + s.slice(1, -1).trim();
+  }
+  const n = parseFloat(s);
+  return isNaN(n) ? 0 : Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+export function autoDetectGender(nameStr: any): string {
+  if (!nameStr) return "Male";
+  const clean = String(nameStr).trim();
+
+  if (
+    clean.startsWith("မောင်") || clean.startsWith("ကို") || clean.startsWith("ဦး") ||
+    clean.startsWith("မင်း") || clean.startsWith("စော") || clean.startsWith("ဆရာ") ||
+    /^(Mg|Ko|U|Min|Saw|Saya|Mr)\b/i.test(clean)
+  ) {
+    return "Male";
+  }
+
+  if (
+    clean.startsWith("မေ") || clean.startsWith("ဒေါ်") || clean.startsWith("နန်း") ||
+    clean.startsWith("နော်") || clean.startsWith("ဆရာမ") || clean.startsWith("တီချာ") ||
+    clean.startsWith("ခင်") || clean.startsWith("နှင်း") || clean.startsWith("နွယ်") ||
+    /^(May|Daw|Nang|Naw|Khin|Hnin|Nwe|Miss|Mrs|Teacher|Sayama)\b/i.test(clean)
+  ) {
+    return "Female";
+  }
+
+  if ((clean.startsWith("မ") && !clean.startsWith("မောင်") && !clean.startsWith("မင်း")) || /^(Ma)\b/i.test(clean)) {
+    return "Female";
+  }
+
+  return "Male";
+}
+
+export function generateUniqueId(prefix = "TX"): string {
+  const cleanPrefix = String(prefix || "TX").replace(/[^A-Za-z0-9_]/g, "").toUpperCase();
+  const uuid = crypto.randomUUID().replace(/-/g, "").substring(0, 8);
+  return `${cleanPrefix}_${Date.now()}_${uuid}`;
+}
+
+export async function generateVoucherNo(db: any, tableName: string, prefix: string, entryDate: string): Promise<string> {
+  const cleanDate = getMyanmarDateString(entryDate);
+  const parts = cleanDate.split("-");
+  const ddmmyy = `${parts[2]}${parts[1]}${parts[0].slice(-2)}`;
+
+  const basePrefix = `${prefix}-${ddmmyy}-`;
+  const lastVrRow = await db.prepare(
+    `SELECT vr_no FROM ${tableName}
+     WHERE date = ? AND vr_no LIKE ?
+     ORDER BY vr_no COLLATE "C" DESC
+     LIMIT 1`
+  ).bind(cleanDate, `${basePrefix}%`).first();
+
+  let maxSeq = 0;
+  if (lastVrRow && lastVrRow.vr_no) {
+    const suffix = String(lastVrRow.vr_no).slice(basePrefix.length);
+    const parsed = parseInt(suffix, 10);
+    if (!isNaN(parsed)) maxSeq = parsed;
+  }
+
+  return `${basePrefix}${String(maxSeq + 1).padStart(3, "0")}`;
+}
+
+export async function generateFyNo(db: any, tableName: string, fy: string): Promise<number> {
+  const normFy = normalizeFyStr(fy);
+  const cleanFy = normFy.replace(/^FY\s*/i, "");
+  const targetFy = (tableName === "student_money" || tableName === "student" || tableName === "promotion")
+    ? cleanFy
+    : normFy;
+
+  try {
+    const meta = await db.prepare(
+      `SELECT max_no FROM ledger_meta_stats WHERE table_name = ? AND fy = ?`
+    ).bind(tableName, targetFy).first();
+    if (meta && meta.max_no && parseInt(meta.max_no, 10) > 0) {
+      return parseInt(meta.max_no, 10) + 1;
+    }
+  } catch (e) { }
+
+  const lastNoRow = await db.prepare(
+    `SELECT no FROM ${tableName} WHERE fy = ? ORDER BY no DESC LIMIT 1`
+  ).bind(targetFy).first();
+
+  const maxNo = lastNoRow && lastNoRow.no ? parseInt(lastNoRow.no, 10) : 0;
+  return (isNaN(maxNo) ? 0 : maxNo) + 1;
+}
+
+const ALLOWED_RECALC_TABLES = new Set([
+  "bank", "cash", "office", "kitchen", "payroll",
+  "ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll",
+  "income", "student_money", "pm_cashier_book", "canteen_book", "pos_cash_book"
+]);
+
+export async function recalculateLedgerBalances(db: any, tableName: string, targetFy: any = null, fromDate: any = null, options: any = {}) {
+  if (!tableName || !ALLOWED_RECALC_TABLES.has(tableName)) return;
+  if (tableName === "income") return;
+
+  const explicitStudentId = (options && options.studentId) ? parseInt(options.studentId, 10) : null;
+  const explicitFromNo = (options && options.fromNo) ? parseInt(options.fromNo, 10) : null;
+  const forceFullHeal = Boolean(options && options.forceFullHeal);
+
+  const deltaExpr = (tableName === "canteen_book")
+    ? "CASE WHEN method = 'Cash' THEN 0 ELSE debit END - credit"
+    : "debit - credit";
+
+  try {
+    const normFy = targetFy ? normalizeFyStr(targetFy) : null;
+    const cleanFy = normFy ? normFy.replace(/^FY\s*/i, "") : null;
+    const unifiedFy = (tableName === "student_money") ? cleanFy : normFy;
+
+    // PATH A: INCREMENTAL FAST-PATH
+    if (unifiedFy && (fromDate || explicitFromNo || explicitStudentId) && !forceFullHeal) {
+      let startNo: number | null = null;
+      if (explicitFromNo && !isNaN(explicitFromNo)) {
+        startNo = explicitFromNo;
+      } else if (fromDate) {
+        const startRow = await db.prepare(`
+          SELECT MIN(no) as "minNo"
+          FROM ${tableName}
+          WHERE fy = ? AND date >= ?
+        `).bind(unifiedFy, fromDate).first();
+
+        startNo = (startRow && startRow.minNo !== null && startRow.minNo !== undefined)
+          ? parseInt(startRow.minNo, 10)
+          : null;
+      }
+
+      if (tableName === "student_money") {
+        let affectedStudentIds: number[] = [];
+        if (explicitStudentId && explicitStudentId > 0) {
+          affectedStudentIds = [explicitStudentId];
+        } else if (fromDate) {
+          const stuRes = await db.prepare(`
+            SELECT DISTINCT student_id
+            FROM student_money
+            WHERE fy = ? AND date >= ? AND student_id IS NOT NULL AND student_id > 0
+          `).bind(unifiedFy, fromDate).all();
+
+          affectedStudentIds = (stuRes.results || [])
+            .map((r: any) => parseInt(r.student_id, 10))
+            .filter((id: number) => Number.isInteger(id) && id > 0);
+        }
+
+        if (affectedStudentIds.length === 0) return;
+
+        const CHUNK_SIZE = 50;
+        for (let i = 0; i < affectedStudentIds.length; i += CHUNK_SIZE) {
+          const chunk = affectedStudentIds.slice(i, i + CHUNK_SIZE);
+          const placeholders = chunk.map(() => "?").join(", ");
+
+          await db.prepare(`
+            WITH calculated AS (
+              SELECT id,
+                     SUM(debit - credit) OVER (
+                       PARTITION BY student_id
+                       ORDER BY no ASC, id ASC
+                       ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                     ) as calc_bal
+              FROM student_money
+              WHERE fy = ? AND student_id IN (${placeholders})
+            )
+            UPDATE student_money
+            SET balances = ROUND((calculated.calc_bal)::numeric, 2)
+            FROM calculated
+            WHERE student_money.id = calculated.id
+              AND ROUND((student_money.balances)::numeric, 2) IS DISTINCT FROM ROUND((calculated.calc_bal)::numeric, 2)
+          `).bind(unifiedFy, ...chunk).run();
+        }
+        return;
+      }
+
+      if (!startNo || isNaN(startNo)) return;
+
+      const prevRow = await db.prepare(`
+        SELECT balances
+        FROM ${tableName}
+        WHERE fy = ? AND no < ?
+        ORDER BY no DESC, id DESC
+        LIMIT 1
+      `).bind(unifiedFy, startNo).first();
+
+      const baseBal = prevRow ? parseFloat(prevRow.balances || 0) : 0;
+
+      await db.prepare(`
+        WITH calculated AS (
+          SELECT id,
+                 ?::numeric + SUM(${deltaExpr}) OVER (
+                       ORDER BY no ASC, id ASC
+                       ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                     ) as calc_bal
+          FROM ${tableName}
+          WHERE fy = ? AND no >= ?
+        )
+        UPDATE ${tableName}
+        SET balances = ROUND((calculated.calc_bal)::numeric, 2)
+        FROM calculated
+        WHERE ${tableName}.id = calculated.id
+          AND ROUND((${tableName}.balances)::numeric, 2) IS DISTINCT FROM ROUND((calculated.calc_bal)::numeric, 2)
+      `).bind(baseBal, unifiedFy, startNo).run();
+
+      await syncLedgerMetaLatestStats(db, tableName, unifiedFy);
+      return;
+    }
+
+    // PATH B: SINGLE-FY FULL HEAL
+    if (unifiedFy) {
+      if (tableName === "student_money") {
+        await db.prepare(`
+          WITH calculated AS (
+            SELECT id,
+                   SUM(debit - credit) OVER (
+                     PARTITION BY student_id
+                     ORDER BY no ASC, id ASC
+                     ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                   ) as calc_bal
+            FROM student_money
+            WHERE fy = ? AND student_id IS NOT NULL AND student_id > 0
+          )
+          UPDATE student_money
+          SET balances = ROUND((calculated.calc_bal)::numeric, 2)
+          FROM calculated
+          WHERE student_money.id = calculated.id
+            AND ROUND((student_money.balances)::numeric, 2) IS DISTINCT FROM ROUND((calculated.calc_bal)::numeric, 2)
+        `).bind(unifiedFy).run();
+      } else {
+        await db.prepare(`
+          WITH calculated AS (
+            SELECT id,
+                   SUM(${deltaExpr}) OVER (
+                     ORDER BY no ASC, id ASC
+                     ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                   ) as calc_bal
+            FROM ${tableName}
+            WHERE fy = ?
+          )
+          UPDATE ${tableName}
+          SET balances = ROUND((calculated.calc_bal)::numeric, 2)
+          FROM calculated
+          WHERE ${tableName}.id = calculated.id
+            AND ROUND((${tableName}.balances)::numeric, 2) IS DISTINCT FROM ROUND((calculated.calc_bal)::numeric, 2)
+        `).bind(unifiedFy).run();
+
+        await syncLedgerMetaLatestStats(db, tableName, unifiedFy);
+      }
+      return;
+    }
+
+    // PATH C: ALL-FY GLOBAL FULL HEAL
+    if (tableName === "student_money") {
+      await db.prepare(`
+        WITH calculated AS (
+          SELECT id,
+                 SUM(debit - credit) OVER (
+                   PARTITION BY fy, student_id
+                   ORDER BY no ASC, id ASC
+                   ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                 ) as calc_bal
+          FROM student_money
+          WHERE student_id IS NOT NULL AND student_id > 0
+        )
+        UPDATE student_money
+        SET balances = ROUND((calculated.calc_bal)::numeric, 2)
+        FROM calculated
+        WHERE student_money.id = calculated.id
+          AND ROUND((student_money.balances)::numeric, 2) IS DISTINCT FROM ROUND((calculated.calc_bal)::numeric, 2)
+      `).run();
+    } else {
+      await db.prepare(`
+        WITH calculated AS (
+          SELECT id,
+                 SUM(${deltaExpr}) OVER (
+                   PARTITION BY fy
+                   ORDER BY no ASC, id ASC
+                   ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                 ) as calc_bal
+          FROM ${tableName}
+        )
+        UPDATE ${tableName}
+        SET balances = ROUND((calculated.calc_bal)::numeric, 2)
+        FROM calculated
+        WHERE ${tableName}.id = calculated.id
+          AND ROUND((${tableName}.balances)::numeric, 2) IS DISTINCT FROM ROUND((calculated.calc_bal)::numeric, 2)
+      `).run();
+    }
+  } catch (e: any) {
+    console.warn(`[Utils] Running Balance Recalculation Warning (${tableName}):`, e.message);
+  }
+}
+
+async function syncLedgerMetaLatestStats(db: any, tableName: string, fy: string) {
+  try {
+    const lastRow = await db.prepare(`
+      SELECT balances, no
+      FROM ${tableName}
+      WHERE fy = ?
+      ORDER BY no DESC, id DESC
+      LIMIT 1
+    `).bind(fy).first();
+
+    if (lastRow) {
+      await db.prepare(`
+        UPDATE ledger_meta_stats
+        SET last_balance = ROUND(?::numeric, 2),
+            max_no = GREATEST(COALESCE(max_no, 0), ?),
+            updated_at = NOW()
+        WHERE table_name = ? AND fy = ?
+      `).bind(
+        parseFloat(lastRow.balances || 0),
+        parseInt(lastRow.no || 0, 10),
+        tableName,
+        fy
+      ).run();
+    }
+  } catch (e) { }
+}
+
+export async function recalculateCanteenBookBalances(db: any, fy: string, fromDate: any = null) {
+  return recalculateLedgerBalances(db, "canteen_book", fy, fromDate);
+}

@@ -1,0 +1,203 @@
+// @ts-nocheck
+/**
+ * GOLDEN ERP SYSTEM - USER & ACCESS MANAGEMENT MODULE (V2.0)
+ * File: supabase/functions/api/modules/users.ts
+ */
+
+import { hashPassword, verifyPassword, resetLoginAttempts } from "../core/auth.ts";
+
+export async function changeOwnPassword(db: any, userSession: any, body: any = {}) {
+  try {
+    const username = String(userSession?.username || "").trim();
+    const currentPassword = String(body.currentPassword || "").trim();
+    const newPassword = String(body.newPassword || "").trim();
+
+    if (!username) {
+      return { success: false, message: "အသုံးပြုသူ စစ်မှန်ကြောင်း အတည်မပြုနိုင်ပါ။" };
+    }
+    if (!currentPassword || !newPassword) {
+      return { success: false, message: "လက်ရှိ Password နှင့် Password အသစ် နှစ်ခုလုံး ဖြည့်သွင်းပါ။" };
+    }
+    if (newPassword.length < 6) {
+      return { success: false, message: "Password အသစ်သည် အနည်းဆုံး ၆ လုံး ရှိရပါမည်။" };
+    }
+    if (newPassword.length > 100) {
+      return { success: false, message: "Password သည် စာလုံး ၁၀၀ ထက် မကျော်လွန်ရပါ။" };
+    }
+
+    const userRow = await db.prepare(
+      `SELECT username, password_hash, is_active FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1`
+    ).bind(username).first();
+
+    if (!userRow || Number(userRow.is_active) === 0) {
+      return { success: false, message: "အကောင့် ရှာမတွေ့ပါ သို့မဟုတ် ပိတ်သိမ်းထားပါသည်။" };
+    }
+
+    const { ok } = await verifyPassword(currentPassword, userRow.password_hash);
+    if (!ok) {
+      return { success: false, message: "လက်ရှိ Password (Current Password) မှားယွင်းနေပါသည်။" };
+    }
+
+    const newHash = await hashPassword(newPassword);
+    await db.prepare(
+      `UPDATE users SET password_hash = ?, updated_at = NOW() WHERE LOWER(username) = LOWER(?)`
+    ).bind(newHash, userRow.username).run();
+
+    return {
+      success: true,
+      message: `${userRow.username} ၏ Password အား အောင်မြင်စွာ ပြောင်းလဲပြီးပါပြီ။`
+    };
+  } catch (err: any) {
+    console.error("Error in changeOwnPassword:", err);
+    return { success: false, message: "Password ပြောင်းလဲရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
+  }
+}
+
+export async function getUsersList(db: any) {
+  try {
+    const res = await db.prepare(`
+      SELECT
+        u.id,
+        u.username,
+        u.role,
+        u.name,
+        u.is_active,
+        u.updated_at,
+        u.created_at,
+        COALESCE(la.fail_count, 0) as fail_count,
+        la.locked_until
+      FROM users u
+      LEFT JOIN login_attempts la ON LOWER(u.username) = la.username
+      ORDER BY u.id ASC
+    `).all();
+
+    const nowMs = Date.now();
+    const list = (res.results || []).map((r: any) => {
+      let isLocked = false;
+      if (r.locked_until) {
+        const lockedMs = Date.parse(String(r.locked_until).replace(" ", "T") + "Z");
+        if (!isNaN(lockedMs) && lockedMs > nowMs) {
+          isLocked = true;
+        }
+      }
+      const isDefaultPasswordWarning = false;
+      return {
+        id: r.id,
+        username: r.username,
+        role: r.role,
+        name: r.name || r.username,
+        isActive: Number(r.is_active) === 1,
+        is_active: Number(r.is_active),
+        failCount: Number(r.fail_count || 0),
+        isLocked,
+        lockedUntil: r.locked_until || null,
+        updatedAt: r.updated_at || r.created_at || "",
+        isDefaultPasswordWarning
+      };
+    });
+
+    return { success: true, data: list };
+  } catch (err: any) {
+    console.error("Error in getUsersList:", err);
+    return { success: false, message: "User စာရင်း ရယူရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
+  }
+}
+
+export async function adminResetUserPassword(db: any, userSession: any, body: any = {}) {
+  try {
+    const targetUsername = String(body.username || "").trim();
+    const newPassword = String(body.newPassword || body.password || "").trim();
+
+    if (!targetUsername) {
+      return { success: false, message: "Password ပြောင်းမည့် Username လိုအပ်ပါသည်။" };
+    }
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, message: "Password အသစ်သည် အနည်းဆုံး ၆ လုံး ရှိရပါမည်။" };
+    }
+    if (newPassword.length > 100) {
+      return { success: false, message: "Password သည် စာလုံး ၁၀၀ ထက် မကျော်လွန်ရပါ။" };
+    }
+
+    const existing = await db.prepare(
+      `SELECT username FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1`
+    ).bind(targetUsername).first();
+
+    if (!existing) {
+      return { success: false, message: `Username "${targetUsername}" ရှာမတွေ့ပါ။` };
+    }
+
+    const newHash = await hashPassword(newPassword);
+    await db.prepare(
+      `UPDATE users SET password_hash = ?, updated_at = NOW() WHERE LOWER(username) = LOWER(?)`
+    ).bind(newHash, existing.username).run();
+
+    await resetLoginAttempts(db, existing.username.toLowerCase());
+
+    return {
+      success: true,
+      username: existing.username,
+      message: `${existing.username} ၏ Password အား Reset လုပ်ပြီးပါပြီ။`
+    };
+  } catch (err: any) {
+    console.error("Error in adminResetUserPassword:", err);
+    return { success: false, message: "Password Reset လုပ်ရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
+  }
+}
+
+export async function toggleUserActive(db: any, userSession: any, body: any = {}) {
+  try {
+    const targetUsername = String(body.username || "").trim();
+    if (!targetUsername) {
+      return { success: false, message: "Username လိုအပ်ပါသည်။" };
+    }
+    if (targetUsername.toLowerCase() === String(userSession?.username || "").toLowerCase()) {
+      return { success: false, message: "လက်ရှိ Login ဝင်ထားသော ကိုယ်ပိုင် Admin အကောင့်ကို ပိတ်သိမ်း၍ မရပါ။" };
+    }
+
+    const existing = await db.prepare(
+      `SELECT username, is_active FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1`
+    ).bind(targetUsername).first();
+
+    if (!existing) {
+      return { success: false, message: `Username "${targetUsername}" ရှာမတွေ့ပါ။` };
+    }
+
+    const nextActive = body.isActive !== undefined
+      ? (body.isActive ? 1 : 0)
+      : (Number(existing.is_active) === 1 ? 0 : 1);
+
+    await db.prepare(
+      `UPDATE users SET is_active = ?, updated_at = NOW() WHERE LOWER(username) = LOWER(?)`
+    ).bind(nextActive, existing.username).run();
+
+    return {
+      success: true,
+      username: existing.username,
+      isActive: Boolean(nextActive),
+      message: nextActive
+        ? `${existing.username} အကောင့်အား ပြန်လည်ဖွင့်လှစ်ပြီးပါပြီ။`
+        : `${existing.username} အကောင့်အား ပိတ်သိမ်းပြီးပါပြီ။`
+    };
+  } catch (err: any) {
+    console.error("Error in toggleUserActive:", err);
+    return { success: false, message: "Account status ပြောင်းရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
+  }
+}
+
+export async function unlockUserAccount(db: any, _userSession: any, body: any = {}) {
+  try {
+    const targetUsername = String(body.username || "").trim();
+    if (!targetUsername) {
+      return { success: false, message: "Username လိုအပ်ပါသည်။" };
+    }
+
+    await resetLoginAttempts(db, targetUsername.toLowerCase());
+    return {
+      success: true,
+      username: targetUsername,
+      message: `${targetUsername} ၏ Lockout အား ဖြည်ပေးပြီးပါပြီ။`
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message };
+  }
+}

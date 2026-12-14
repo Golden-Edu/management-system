@@ -1,0 +1,1135 @@
+<!-- ============================================================================== -->
+<!-- GOLDEN ERP SYSTEM - SPMMS & CANTEEN INTEGRATED FINANCE WORKSPACE               -->
+<!-- File: views/student-money.html (V2.0 Theme-Aligned Edition)                    -->
+<!-- ============================================================================== -->
+<div class="w-full max-w-[1920px] mx-auto">
+
+  <!-- ============================================================================== -->
+  <!-- 💡 TAB 1: STUDENT MONEY BOOK (MAIN FINANCE & VIRTUAL WALLETS)                   -->
+  <!-- ============================================================================== -->
+  <div id="stm-main-view" class="space-y-2">
+
+    <!-- 🎯 1. Top 4-KPI Stats Cards Grid -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <!-- 1. Total Deposit -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
+          <i class="fa-solid fa-arrow-trend-up text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Deposit (MMK)</p>
+          <h3 id="stm-total-deposit" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">
+            <span id="stm-total-income">0 MMK</span>
+          </h3>
+        </div>
+      </div>
+
+      <!-- 2. Total Withdraw -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-rose-500/10 text-rose-400 shrink-0">
+          <i class="fa-solid fa-arrow-trend-down text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Withdraw (MMK)</p>
+          <h3 id="stm-total-withdraw" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">
+            <span id="stm-total-expense">0 MMK</span>
+          </h3>
+        </div>
+      </div>
+
+      <!-- 3. Balances -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
+          <i class="fa-solid fa-scale-balanced text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Balances (MMK)</p>
+          <h3 id="stm-balance" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+        </div>
+      </div>
+
+      <!-- 4. Active Depositors -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
+          <i class="fa-solid fa-users text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Active Depositors</p>
+          <h3 id="stm-active-depositors" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">
+            <span id="stm-entries-count">0</span>
+          </h3>
+        </div>
+      </div>
+    </div>
+
+    <!-- 🎯 2. Control Search & Action Bar -->
+    <div class="g-toolbar">
+      <div class="g-toolbar-left">
+        <div class="g-search-wrap max-w-[230px]">
+          <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
+          <input type="text" id="stm-search" oninput="onSearchInputStudentMoney()"
+            placeholder="Search name, FYID, ID..." class="g-search-input">
+        </div>
+
+        <div class="g-fy-pill">
+          <i class="fa-regular fa-calendar-days text-indigo-400 text-xs"></i>
+          <select id="stm-filter-fy" onchange="onFyFilterChangeStudentMoney()" class="g-fy-select"></select>
+          <i class="fa-solid fa-chevron-down g-fy-caret"></i>
+        </div>
+
+        <div class="g-qdate-group">
+          <button type="button" id="stm-qdate-all" onclick="setQuickDateStudentMoney('all')" class="g-qdate-btn is-active">All</button>
+          <button type="button" id="stm-qdate-today" onclick="setQuickDateStudentMoney('today')" class="g-qdate-btn">Today</button>
+          <button type="button" id="stm-qdate-month" onclick="setQuickDateStudentMoney('month')" class="g-qdate-btn">This Month</button>
+          <button type="button" id="stm-qdate-custom-btn" onclick="toggleCustomDatePopoverStudentMoney(event)"
+            class="g-qdate-btn px-2" title="Custom Date Range">
+            <i class="fa-regular fa-calendar"></i>
+          </button>
+
+          <div id="stm-custom-date-popover" class="g-date-popover" onclick="event.stopPropagation()">
+            <div class="g-date-field">
+              <span>From:</span>
+              <input type="date" id="stm-date-from" onchange="onCustomDateChangeStudentMoney()">
+            </div>
+            <div class="g-date-field">
+              <span>To:</span>
+              <input type="date" id="stm-date-to" onchange="onCustomDateChangeStudentMoney()">
+            </div>
+            <button type="button" onclick="clearDateFilterStudentMoney()" class="g-popover-reset">Reset</button>
+          </div>
+        </div>
+
+        <button type="button" onclick="toggleDepositorsViewStudentMoney()" id="stm-btn-depositors"
+          class="g-dep-btn" title="Active Depositors စာရင်း ကြည့်ရန်">
+          <i class="fa-solid fa-users text-[11px] text-sky-400"></i>
+          <span>Depositors</span>
+        </button>
+      </div>
+
+      <div class="g-toolbar-right">
+        <button type="button" onclick="loadStudentMoneyData(false, true)" class="g-act-btn" title="Refresh Data">
+          <i class="fa-solid fa-rotate text-[11px]"></i> Refresh
+        </button>
+        <button type="button" onclick="exportToCSVStudentMoney()" class="g-act-btn">
+          <i class="fa-solid fa-file-export text-[11px]"></i> Export CSV
+        </button>
+        <button type="button" onclick="openAddModalStudentMoney()" id="stm-btn-add" class="g-add-btn">
+          <i class="fa-solid fa-plus text-[11px]"></i> Add New Entry
+        </button>
+      </div>
+    </div>
+
+    <!-- 💡 3. Sub-Tabs Bar -->
+    <div class="bg-[#0c1322] border border-slate-800 p-1.5 rounded-xl shadow-lg overflow-x-auto">
+      <div class="grid grid-cols-4 gap-1.5 w-full min-w-[700px] xl:min-w-0">
+        <button type="button" onclick="switchStudentMoneySubTab('main')" data-stm-tab="main"
+          class="stm-sub-tab-btn ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap text-slate-400 hover:text-white hover:bg-slate-800/30">
+          <i class="fa-solid fa-wallet text-sky-400 text-xs"></i> Student Money
+        </button>
+
+        <button type="button" onclick="switchStudentMoneySubTab('settlement')" data-stm-tab="settlement"
+          class="stm-sub-tab-btn ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap text-slate-400 hover:text-white hover:bg-slate-800/30">
+          <i class="fa-solid fa-coins text-amber-400 text-xs"></i> Evening Settlement
+        </button>
+
+        <button type="button" onclick="switchStudentMoneySubTab('cashier')" data-stm-tab="cashier"
+          class="stm-sub-tab-btn ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap text-slate-400 hover:text-white hover:bg-slate-800/30">
+          <i class="fa-solid fa-cash-register text-emerald-400 text-xs"></i> PM Cashier
+        </button>
+
+        <button type="button" onclick="switchStudentMoneySubTab('reconcile')" data-stm-tab="reconcile"
+          class="stm-sub-tab-btn ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap text-slate-400 hover:text-white hover:bg-slate-800/30">
+          <i class="fa-solid fa-scale-balanced text-teal-400 text-xs"></i> Audit &amp; Reconcile
+        </button>
+      </div>
+    </div>
+
+    <!-- 🎯 4. Student Money Table Grid -->
+    <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
+      <table id="stm-main-table" class="w-full text-left border-collapse min-w-[1450px]">
+        <thead id="stm-table-head">
+          <tr class="bg-[#0e172a] h-[52px]">
+            <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DATE</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FY</th>
+            <th scope="col" class="w-20 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ID</th>
+            <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FYID</th>
+            <th scope="col" class="min-w-[200px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FYID NAME</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CLASS</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">METHOD</th>
+            <th scope="col"
+              class="w-32 text-right text-emerald-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>DEBIT</div>
+              <div class="text-[10px] text-emerald-400/90 font-semibold mt-0.5">(DEPOSIT)</div>
+            </th>
+            <th scope="col"
+              class="w-32 text-right text-rose-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>CREDIT</div>
+              <div class="text-[10px] text-rose-400/90 font-semibold mt-0.5">(WITHDRAW)</div>
+            </th>
+            <th scope="col"
+              class="w-36 text-right text-indigo-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>BALANCES</div>
+              <div class="text-[10px] text-indigo-400/90 font-semibold mt-0.5">(TRUST WALLET)</div>
+            </th>
+            <th scope="col" class="min-w-[200px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">REMARK</th>
+            <th scope="col"
+              class="w-24 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
+              ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="stm-table-body" class="divide-y divide-slate-800/40 text-slate-300"></tbody>
+      </table>
+    </div>
+
+    <!-- 🎯 5. Pagination Controller Tray -->
+    <div
+      class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
+      <div id="stm-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">Showing entries...</div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="changePageStudentMoney(-1)" id="stm-btn-prev"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+        </button>
+        <button type="button" onclick="changePageStudentMoney(1)" id="stm-btn-next"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================================== -->
+  <!-- 💡 TAB 2: EVENING SETTLEMENT (ညနေငွေရှင်းတမ်း)                                  -->
+  <!-- ============================================================================== -->
+  <div id="stm-settlement-view" class="space-y-2 hidden">
+
+    <!-- 🎯 1. Top 4-KPI Stats Cards Grid -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <!-- 1. Gross Sales -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
+          <i class="fa-solid fa-cart-shopping text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Gross Sales (MMK)</p>
+          <h3 id="adm-set-total" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+        </div>
+      </div>
+
+      <!-- 2. Cash Sales -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
+          <i class="fa-solid fa-money-bill-wave text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Cash Sales (MMK)</p>
+          <h3 id="adm-set-cash" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+        </div>
+      </div>
+
+      <!-- 3. Wallet Sales -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
+          <i class="fa-solid fa-wallet text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Wallet Sales (MMK)</p>
+          <h3 id="adm-set-pocket" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+        </div>
+      </div>
+
+      <!-- 4. Settlement Payout -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-amber-500/10 text-amber-400 shrink-0">
+          <i class="fa-solid fa-coins text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Settlement Payout (MMK)</p>
+          <h3 id="adm-set-payout-display" class="text-sm sm:text-base font-extrabold text-amber-400 mt-0.5 truncate">0 MMK</h3>
+          <span id="adm-set-orders" class="hidden">0 စောင်</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 🎯 2. Control Search & Action Bar -->
+    <div class="g-toolbar">
+      <div class="g-toolbar-left">
+        <div class="g-search-wrap">
+          <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
+          <input type="text" id="settle-history-search" oninput="onSearchInputSettlement()"
+            placeholder="Search settlement no, receiver..." class="g-search-input">
+        </div>
+
+        <div class="g-qdate-group">
+          <button type="button" id="settle-qdate-all" onclick="setQuickDateSettlement('all')" class="g-qdate-btn is-active">All</button>
+          <button type="button" id="settle-qdate-today" onclick="setQuickDateSettlement('today')" class="g-qdate-btn">Today</button>
+          <button type="button" id="settle-qdate-month" onclick="setQuickDateSettlement('month')" class="g-qdate-btn">This Month</button>
+          <button type="button" id="settle-qdate-custom-btn" onclick="toggleCustomDatePopoverSettlement(event)"
+            class="g-qdate-btn px-2" title="Custom Date Range">
+            <i class="fa-regular fa-calendar"></i>
+          </button>
+
+          <div id="settle-custom-date-popover" class="g-date-popover" onclick="event.stopPropagation()">
+            <div class="g-date-field">
+              <span>From:</span>
+              <input type="date" id="settle-history-date-from" onchange="onCustomDateChangeSettlement()">
+            </div>
+            <div class="g-date-field">
+              <span>To:</span>
+              <input type="date" id="settle-history-date-to" onchange="onCustomDateChangeSettlement()">
+            </div>
+            <button type="button" onclick="clearDateFilterSettlement()" class="g-popover-reset">Reset</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="g-toolbar-right">
+        <button type="button" onclick="loadAdminSettlementHistory(false, true)" class="g-act-btn" title="Refresh Data">
+          <i class="fa-solid fa-rotate text-[11px]"></i> Refresh
+        </button>
+        <button type="button" onclick="exportToCSVSettlements()" class="g-act-btn">
+          <i class="fa-solid fa-file-export text-[11px]"></i> Export CSV
+        </button>
+        <button type="button" onclick="openSettlementActionModal()" id="settle-btn-add" class="g-add-btn">
+          <i class="fa-solid fa-plus text-[11px]"></i> Add New Entry
+        </button>
+      </div>
+    </div>
+
+    <!-- 🎯 3. Sub-Tabs Bar -->
+    <div class="bg-[#0c1322] border border-slate-800 p-1.5 rounded-xl shadow-lg overflow-x-auto">
+      <div class="grid grid-cols-4 gap-1.5 w-full min-w-[700px] xl:min-w-0">
+        <button type="button" onclick="switchStudentMoneySubTab('main')"
+          class="stm-tab-main ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-wallet text-sky-400 text-xs"></i> Student Money
+        </button>
+        <button type="button" onclick="switchStudentMoneySubTab('settlement')"
+          class="stm-tab-settlement ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-coins text-amber-400 text-xs"></i> Evening Settlement
+        </button>
+        <button type="button" onclick="switchStudentMoneySubTab('cashier')"
+          class="stm-tab-cashier ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-cash-register text-emerald-400 text-xs"></i> PM Cashier
+        </button>
+        <button type="button" onclick="switchStudentMoneySubTab('reconcile')"
+          class="stm-tab-reconcile ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-scale-balanced text-teal-400 text-xs"></i> Audit &amp; Reconcile
+        </button>
+      </div>
+    </div>
+
+    <!-- 🎯 4. Settlement History Table Grid -->
+    <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
+      <table class="w-full text-left border-collapse min-w-[1100px]">
+        <thead>
+          <tr class="bg-[#0e172a] h-[52px]">
+            <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DATE</th>
+            <th scope="col" class="w-44 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">SETTLEMENT NO</th>
+            <th scope="col"
+              class="w-36 text-right text-slate-300 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>GROSS SALES</div>
+              <div class="text-[10px] text-slate-400 font-semibold mt-0.5">(TOTAL)</div>
+            </th>
+            <th scope="col"
+              class="w-32 text-right text-emerald-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>CASH SALES</div>
+              <div class="text-[10px] text-emerald-400/90 font-semibold mt-0.5">(DIRECT)</div>
+            </th>
+            <th scope="col"
+              class="w-36 text-right text-amber-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>WALLET SHARE</div>
+              <div class="text-[10px] text-amber-400/90 font-semibold mt-0.5">(PAYOUT)</div>
+            </th>
+            <th scope="col" class="min-w-[140px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">HANDED OVER BY</th>
+            <th scope="col" class="min-w-[140px] text-slate-300 font-bold text-xs px-2 align-middle whitespace-nowrap">RECEIVED BY</th>
+            <th scope="col"
+              class="w-24 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
+              ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="adm-settle-history-body" class="divide-y divide-slate-800/40 text-slate-300"></tbody>
+      </table>
+    </div>
+
+    <!-- 🎯 5. Pagination Tray -->
+    <div
+      class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
+      <div id="settle-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">Showing entries...</div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="changePageSettlement(-1)" id="settle-btn-prev"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+        </button>
+        <button type="button" onclick="changePageSettlement(1)" id="settle-btn-next"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================================== -->
+  <!-- 💡 TAB 3: PM CASHIER BOOK                                                       -->
+  <!-- ============================================================================== -->
+  <div id="stm-cashier-view" class="space-y-2 hidden">
+
+    <!-- 🎯 1. Top 4-KPI Stats Cards Grid -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <!-- 1. Cashier 1 -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
+          <i class="fa-solid fa-user-tie text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Cashier 1 (MMK)</p>
+          <h3 id="pm-c1-balance" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+          <span id="pm-c1-in" class="hidden">0</span><span id="pm-c1-out" class="hidden">0</span>
+        </div>
+      </div>
+
+      <!-- 2. Cashier 2 -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-purple-500/10 text-purple-400 shrink-0">
+          <i class="fa-solid fa-user-tie text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Cashier 2 (MMK)</p>
+          <h3 id="pm-c2-balance" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+          <span id="pm-c2-in" class="hidden">0</span><span id="pm-c2-out" class="hidden">0</span>
+        </div>
+      </div>
+
+      <!-- 3. Total Hand Cash -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
+          <i class="fa-solid fa-money-bill-wave text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Hand Cash (MMK)</p>
+          <h3 id="pm-total-hand-cash" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+          <span id="pm-total-in" class="hidden">0</span><span id="pm-total-out" class="hidden">0</span>
+        </div>
+      </div>
+
+      <!-- 4. Cashier Entries -->
+      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
+        <div class="p-2.5 rounded-lg bg-amber-500/10 text-amber-400 shrink-0">
+          <i class="fa-solid fa-receipt text-base"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Cashier Entries</p>
+          <h3 id="pm-cashier-entries-count" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0</h3>
+        </div>
+      </div>
+    </div>
+
+    <!-- 🎯 2. Control Search & Action Bar -->
+    <div class="g-toolbar">
+      <div class="g-toolbar-left">
+        <div class="g-search-wrap max-w-[220px]">
+          <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
+          <input type="text" id="pm-cashier-search" oninput="onSearchInputPmCashierBook()"
+            placeholder="Search description, student ID..." class="g-search-input">
+        </div>
+
+        <div class="g-fy-pill">
+          <i class="fa-regular fa-calendar-days text-indigo-400 text-xs"></i>
+          <select id="pm-filter-fy" onchange="onFyFilterChangePmCashier()" class="g-fy-select"></select>
+          <i class="fa-solid fa-chevron-down g-fy-caret"></i>
+        </div>
+
+        <div class="g-qdate-group">
+          <button type="button" id="pm-qdate-all" onclick="setQuickDatePmCashier('all')" class="g-qdate-btn is-active">All</button>
+          <button type="button" id="pm-qdate-today" onclick="setQuickDatePmCashier('today')" class="g-qdate-btn">Today</button>
+          <button type="button" id="pm-qdate-month" onclick="setQuickDatePmCashier('month')" class="g-qdate-btn">This Month</button>
+          <button type="button" id="pm-qdate-custom-btn" onclick="toggleCustomDatePopoverPmCashier(event)"
+            class="g-qdate-btn px-2" title="Custom Date Range">
+            <i class="fa-regular fa-calendar"></i>
+          </button>
+
+          <div id="pm-custom-date-popover" class="g-date-popover" onclick="event.stopPropagation()">
+            <div class="g-date-field">
+              <span>From:</span>
+              <input type="date" id="pm-cashier-date-from" onchange="onCustomDateChangePmCashier()">
+            </div>
+            <div class="g-date-field">
+              <span>To:</span>
+              <input type="date" id="pm-cashier-date-to" onchange="onCustomDateChangePmCashier()">
+            </div>
+            <button type="button" onclick="clearDateFilterPmCashierBook()" class="g-popover-reset">Reset</button>
+          </div>
+        </div>
+
+        <div class="g-fy-pill">
+          <i class="fa-solid fa-user-tie text-sky-400 text-[11px]"></i>
+          <select id="pm-cashier-resp-filter" onchange="onPmCashierFilterChange()" class="g-fy-select">
+            <option value="">All Cashiers</option>
+            <option value="Cashier 1">Cashier 1</option>
+            <option value="Cashier 2">Cashier 2</option>
+          </select>
+          <i class="fa-solid fa-chevron-down g-fy-caret"></i>
+        </div>
+      </div>
+
+      <div class="g-toolbar-right">
+        <button type="button" onclick="loadPmCashierBookData(false, true)" class="g-act-btn" title="Refresh Data">
+          <i class="fa-solid fa-rotate text-[11px]"></i> Refresh
+        </button>
+        <button type="button" onclick="exportToCSVPmCashierBook()" class="g-act-btn">
+          <i class="fa-solid fa-file-export text-[11px]"></i> Export CSV
+        </button>
+        <button type="button" onclick="openAddModalPmCashierBook()" id="pm-btn-add" class="g-add-btn">
+          <i class="fa-solid fa-plus text-[11px]"></i> Add New Entry
+        </button>
+      </div>
+    </div>
+
+    <!-- 🎯 3. Sub-Tabs Bar -->
+    <div class="bg-[#0c1322] border border-slate-800 p-1.5 rounded-xl shadow-lg overflow-x-auto">
+      <div class="grid grid-cols-4 gap-1.5 w-full min-w-[700px] xl:min-w-0">
+        <button type="button" onclick="switchStudentMoneySubTab('main')"
+          class="stm-tab-main ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-wallet text-sky-400 text-xs"></i> Student Money
+        </button>
+        <button type="button" onclick="switchStudentMoneySubTab('settlement')"
+          class="stm-tab-settlement ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-coins text-amber-400 text-xs"></i> Evening Settlement
+        </button>
+        <button type="button" onclick="switchStudentMoneySubTab('cashier')"
+          class="stm-tab-cashier ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-cash-register text-emerald-400 text-xs"></i> PM Cashier
+        </button>
+        <button type="button" onclick="switchStudentMoneySubTab('reconcile')"
+          class="stm-tab-reconcile ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-scale-balanced text-teal-400 text-xs"></i> Audit &amp; Reconcile
+        </button>
+      </div>
+    </div>
+
+    <!-- 🎯 4. PM Cashier Table Grid -->
+    <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
+      <table class="w-full text-left border-collapse min-w-[1400px]">
+        <thead>
+          <tr class="bg-[#0e172a] h-[52px]">
+            <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DATE</th>
+            <th scope="col" class="w-36 text-sky-400 text-xs px-2 align-middle whitespace-nowrap">CASHIER</th>
+            <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CATEGORY</th>
+            <th scope="col" class="min-w-[280px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DESCRIPTION</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">METHOD</th>
+            <th scope="col"
+              class="w-36 text-right text-emerald-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>DEBIT</div>
+              <div class="text-[10px] text-emerald-400/90 font-semibold mt-0.5">(FLOAT IN)</div>
+            </th>
+            <th scope="col"
+              class="w-36 text-right text-rose-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>CREDIT</div>
+              <div class="text-[10px] text-rose-400/90 font-semibold mt-0.5">(WITHDRAW)</div>
+            </th>
+            <th scope="col"
+              class="w-36 text-right text-indigo-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>BALANCES</div>
+              <div class="text-[10px] text-indigo-400/90 font-semibold mt-0.5">(HAND CASH)</div>
+            </th>
+            <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">VR NO</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FY</th>
+            <th scope="col"
+              class="w-20 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
+              ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="pm-cashier-table-body" class="divide-y divide-slate-800/40 text-slate-300"></tbody>
+      </table>
+    </div>
+
+    <!-- 🎯 5. Pagination Tray -->
+    <div
+      class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
+      <div id="pm-cashier-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">Showing entries...</div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="changePagePmCashierBook(-1)" id="pm-cashier-btn-prev"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+        </button>
+        <button type="button" onclick="changePagePmCashierBook(1)" id="pm-cashier-btn-next"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================================== -->
+  <!-- 💡 TAB 4: AUDIT & RECONCILIATION                                                -->
+  <!-- ============================================================================== -->
+  <div id="stm-reconcile-view" class="space-y-2 hidden">
+
+    <!-- 🎯 1. Sub-Tabs Bar -->
+    <div class="bg-[#0c1322] border border-slate-800 p-1.5 rounded-xl shadow-lg overflow-x-auto">
+      <div class="grid grid-cols-4 gap-1.5 w-full min-w-[700px] xl:min-w-0">
+        <button type="button" onclick="switchStudentMoneySubTab('main')"
+          class="stm-tab-main ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-wallet text-sky-400 text-xs"></i> Student Money
+        </button>
+        <button type="button" onclick="switchStudentMoneySubTab('settlement')"
+          class="stm-tab-settlement ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-coins text-amber-400 text-xs"></i> Evening Settlement
+        </button>
+        <button type="button" onclick="switchStudentMoneySubTab('cashier')"
+          class="stm-tab-cashier ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-cash-register text-emerald-400 text-xs"></i> PM Cashier
+        </button>
+        <button type="button" onclick="switchStudentMoneySubTab('reconcile')"
+          class="stm-tab-reconcile ca-sub-tab-btn w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <i class="fa-solid fa-scale-balanced text-teal-400 text-xs"></i> Audit &amp; Reconcile
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. Header Box -->
+    <div
+      class="p-5 bg-[#0c1322] border border-slate-800 rounded-xl flex flex-col md:flex-row items-center justify-between gap-4">
+      <div>
+        <h3 class="text-sm font-black text-white flex items-center gap-2">
+          <i class="fa-solid fa-scale-balanced text-teal-400"></i> SPMMS Automatic Reconciliation Engine
+        </h3>
+        <p class="text-xs text-slate-400 mt-1">
+          Finance Vault Cash + PM Cashiers Cash = Total Student Virtual Wallets (100% Balanced Equation)
+        </p>
+      </div>
+      <button type="button" onclick="loadSpmmsReconciliationData()"
+        class="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-black shadow-lg shadow-teal-600/20 active:translate-y-0.5 transition flex items-center gap-2 shrink-0">
+        <i class="fa-solid fa-arrows-rotate"></i> Recalculate &amp; Verify
+      </button>
+    </div>
+
+    <!-- 3. Reconciliation Formula Equation Cards Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="p-4 bg-[#0c1322] border border-slate-800 rounded-xl space-y-1.5">
+        <div class="flex items-center justify-between text-xs font-bold text-slate-400 uppercase">
+          <span>A. Virtual Wallets</span>
+          <span class="text-amber-400 font-mono text-[10px]">LIABILITY</span>
+        </div>
+        <h3 id="rec-total-virtual" class="text-lg font-black text-white font-mono">0 MMK</h3>
+        <p class="text-[10px] text-slate-500">ကျောင်းသားများ၏ လက်ကျန်ငွေများ စုစုပေါင်း</p>
+      </div>
+
+      <div class="p-4 bg-[#0c1322] border border-slate-800 rounded-xl space-y-1.5">
+        <div class="flex items-center justify-between text-xs font-bold text-slate-400 uppercase">
+          <span>B. Physical Cash</span>
+          <span class="text-emerald-400 font-mono text-[10px]">ACTUAL ASSETS</span>
+        </div>
+        <h3 id="rec-total-physical" class="text-lg font-black text-emerald-400 font-mono">0 MMK</h3>
+        <div class="text-[10px] text-slate-400 space-y-0.5 font-mono">
+          <div class="flex justify-between"><span>Finance Vault:</span><span id="rec-finance-cash" class="font-bold text-slate-300">0 MMK</span></div>
+          <div class="flex justify-between"><span>PM Cashiers:</span><span id="rec-cashier-cash" class="font-bold text-slate-300">0 MMK</span></div>
+        </div>
+      </div>
+
+      <div class="p-4 bg-[#0c1322] border border-slate-800 rounded-xl space-y-1.5">
+        <div class="flex items-center justify-between text-xs font-bold text-slate-400 uppercase">
+          <span>C. Variance</span>
+          <span id="rec-status-badge"
+            class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">MATCHED</span>
+        </div>
+        <h3 id="rec-variance" class="text-lg font-black text-white font-mono">0.00 MMK</h3>
+        <p id="rec-status-desc" class="text-[10px] text-emerald-400">စာရင်းနှင့် လက်ကျန်ငွေသား အတိအကျ ကိုက်ညီနေပါသည်။</p>
+      </div>
+    </div>
+
+    <!-- 4. Visualizer Equation Bar -->
+    <div
+      class="p-4 bg-[#0c1322] border border-slate-800 rounded-xl flex flex-col md:flex-row items-center justify-around gap-4 text-center">
+      <div class="space-y-0.5">
+        <span class="text-[9px] text-slate-500 uppercase font-bold">Total Virtual Wallets</span>
+        <div id="rec-eq-virtual" class="text-xs font-mono font-black text-amber-300">0 MMK</div>
+      </div>
+      <div class="text-sm text-slate-600 font-black">=</div>
+      <div class="space-y-0.5">
+        <span class="text-[9px] text-slate-500 uppercase font-bold">Finance Vault Cash</span>
+        <div id="rec-eq-finance" class="text-xs font-mono font-black text-sky-400">0 MMK</div>
+      </div>
+      <div class="text-sm text-slate-600 font-black">+</div>
+      <div class="space-y-0.5">
+        <span class="text-[9px] text-slate-500 uppercase font-bold">PM Cashiers Cash</span>
+        <div id="rec-eq-cashier" class="text-xs font-mono font-black text-emerald-400">0 MMK</div>
+      </div>
+      <div class="text-sm text-slate-600 font-black">➡</div>
+      <div class="space-y-0.5">
+        <span class="text-[9px] text-slate-500 uppercase font-bold">Status</span>
+        <div id="rec-eq-verdict" class="text-xs font-mono font-black text-emerald-400 uppercase">100% Balanced</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ============================================================================== -->
+<!-- 💡 MODALS SECTION (ALL 5 MODALS & FUNCTIONAL HANDLERS PRESERVED)               -->
+<!-- ============================================================================== -->
+
+<!-- 🎯 MODAL 1: EVENING SETTLEMENT EXECUTION MODAL POPUP -->
+<div id="settlement-action-modal"
+  class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+
+    <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
+      <h3 class="text-sm font-black text-amber-400 uppercase tracking-wider flex items-center gap-2">
+        <i class="fa-solid fa-coins"></i> Canteen Evening Settlement Action
+      </h3>
+      <button type="button" onclick="closeSettlementActionModal()" class="text-slate-500 hover:text-white transition">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <div class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+      <div
+        class="flex flex-col sm:flex-row justify-between items-center bg-[#0f172a] border border-slate-800 p-3 rounded-xl gap-3">
+        <div class="flex items-center gap-2">
+          <span class="text-slate-400 font-bold uppercase text-[11px] flex items-center gap-1.5">
+            <i class="fa-solid fa-calendar-day text-emerald-400"></i> ရက်စွဲ:
+          </span>
+          <input type="date" id="adm-settle-date" onchange="loadAdminSettlementDailyStats(this.value)"
+            class="bg-[#0c1322] border border-slate-700 text-white rounded-lg px-3 py-1.5 font-mono font-bold outline-none focus:border-amber-500 text-xs cursor-pointer">
+          <button type="button" onclick="loadAdminSettlementDailyStats()"
+            class="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs transition"
+            title="Refresh"><i class="fa-solid fa-rotate"></i></button>
+        </div>
+        <div>
+          <span id="adm-set-status-badge"
+            class="px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap bg-rose-500/15 text-rose-400 font-mono border-0">REGISTER NOT CLOSED</span>
+        </div>
+      </div>
+
+      <div class="bg-[#0f172a] border border-slate-800 rounded-xl p-3.5 space-y-2">
+        <div class="grid grid-cols-2 gap-3 text-center">
+          <div>
+            <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">WALLET SALES SHARE</p>
+            <p id="adm-set-pocket-preview" class="text-sm font-extrabold text-sky-400 font-mono mt-0.5">0 MMK</p>
+          </div>
+          <div>
+            <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">DIRECT CASH SALES</p>
+            <p id="adm-set-cash-preview" class="text-sm font-extrabold text-emerald-400 font-mono mt-0.5">0 MMK</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-amber-400 uppercase tracking-wide">
+            Finance မှ Canteen သို့ လက်ရောက်ပေးအပ်ငွေ (MMK)
+          </label>
+          <input type="number" id="adm-set-payout-input"
+            class="w-full bg-[#0f172a] border border-amber-500/40 rounded-xl px-4 py-2.5 text-right font-mono font-black text-amber-400 text-base outline-none focus:border-amber-400 transition">
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">
+            ငွေလက်ခံသူ (Canteen တာဝန်ခံ)
+          </label>
+          <input type="text" id="adm-set-receiver" value="Canteen Manager"
+            class="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-4 py-2.5 text-white font-bold outline-none focus:border-indigo-500 text-xs transition">
+        </div>
+      </div>
+
+      <div class="flex justify-end items-center gap-3 pt-4 border-t border-slate-800">
+        <button type="button" onclick="closeSettlementActionModal()"
+          class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Cancel</button>
+        <button type="button" id="btn-adm-confirm-settle" onclick="submitAdminSettlement()"
+          class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 active:translate-y-0.5 transition-all">Confirm</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 🎯 MODAL 2: STUDENT MONEY & TRANSFER MODAL -->
+<div id="student-money-modal"
+  class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+    <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
+      <h3 id="stm-form-title" class="text-sm font-black text-white uppercase tracking-wider">Add Student Money / Transfer</h3>
+      <button type="button" onclick="closeStudentMoneyModal()" class="text-slate-500 hover:text-white transition">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <form id="student-money-form" onsubmit="saveStudentMoneyForm(event)"
+      class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+      <input type="hidden" id="stm-uniqueId">
+
+      <div class="grid grid-cols-3 gap-3">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Select FY</label>
+          <select id="stm-fy" onchange="onStudentIdOrFYChangeMoney()" required
+            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-mono"></select>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Date</label>
+          <input type="date" id="stm-date" required
+            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-amber-400 uppercase tracking-wide">Action Type</label>
+          <select id="stm-entry-type" onchange="onStudentMoneyEntryTypeChange()" required
+            class="w-full bg-[#0f172a] border border-slate-800 text-amber-300 font-bold rounded-lg p-2.5 outline-none focus:border-amber-500">
+            <option value="Deposit" selected>Student Deposit (ကျောင်းသားငွေသွင်း)</option>
+            <option value="Withdraw">Student Withdraw (ကျောင်းသားငွေထုတ်)</option>
+            <option value="Transfer to PM Cashier">Transfer to PM Cashier (ငွေကိုင်သို့ အရင်းလွှဲခြင်း)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="stm-resp-person-box"
+        class="flex flex-col gap-1 p-3 bg-sky-950/20 border border-sky-500/20 rounded-xl hidden">
+        <label class="font-bold text-sky-400 uppercase tracking-wide">Target Cashier (တာဝန်ခံ ငွေကိုင်ရွေးချယ်ပါ)</label>
+        <select id="stm-responsibility-person"
+          class="w-full bg-[#0f172a] border border-slate-800 text-white rounded-lg p-2.5 outline-none focus:border-sky-500 font-bold">
+          <option value="Cashier 1" selected>Cashier 1 (ငွေကိုင် ၁)</option>
+          <option value="Cashier 2">Cashier 2 (ငွေကိုင် ၂)</option>
+        </select>
+      </div>
+
+      <div id="stm-student-fields" class="space-y-3 p-3 bg-indigo-950/20 border border-indigo-500/20 rounded-xl">
+        <div class="grid grid-cols-3 gap-3">
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-indigo-400 uppercase tracking-wide">Student ID</label>
+            <input type="number" id="stm-id-search" oninput="onStudentIdOrFYChangeMoney()" placeholder="e.g. 1"
+              class="w-full font-mono font-bold text-indigo-300 bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-400 uppercase tracking-wide">FYID</label>
+            <input type="text" id="stm-fyid-show" readonly
+              class="w-full font-mono bg-slate-900/60 border border-slate-800 text-slate-400 rounded-lg p-2.5 outline-none">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-400 uppercase tracking-wide">Class</label>
+            <input type="text" id="stm-class" readonly
+              class="w-full bg-slate-900/60 border border-slate-800 text-slate-400 rounded-lg p-2.5 outline-none">
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Student Name</label>
+          <input type="text" id="stm-fyidname-show" readonly
+            class="w-full font-bold text-white bg-slate-900/60 border border-slate-800 rounded-lg p-2.5 outline-none">
+        </div>
+
+        <div id="stm-wallet-live-badge"
+          class="flex items-center justify-between text-xs pt-1 border-t border-indigo-500/10 hidden">
+          <span class="font-bold text-slate-300">လက်ရှိ မုန့်ဖိုးလက်ကျန်:</span>
+          <span id="stm-wallet-live-amount" class="font-mono font-black text-amber-400 text-sm">0 MMK</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3 items-start">
+        <div class="flex flex-col gap-1.5">
+          <label class="font-bold text-slate-400 uppercase tracking-wide text-[11px] h-5 flex items-center">Payment Method</label>
+          <select id="stm-method" required
+            class="w-full h-10 bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg px-3 outline-none focus:border-indigo-500 text-xs">
+            <option value="Cash" selected>Cash</option>
+            <option value="Bank">Bank</option>
+          </select>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <label
+            class="font-bold text-emerald-400 uppercase tracking-wide text-[11px] h-5 flex items-center justify-between">
+            <span>Deposit (အပ်ငွေ)</span>
+            <span class="text-[9px] font-mono text-emerald-400/80 font-normal">DEBIT</span>
+          </label>
+          <input type="number" id="stm-debit" value="0" oninput="onDebitInputStudentMoney()"
+            class="w-full h-10 text-right font-bold text-emerald-400 font-mono bg-[#0f172a] border border-slate-800 rounded-lg px-3 outline-none focus:border-emerald-500 text-xs">
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <label
+            class="font-bold text-rose-400 uppercase tracking-wide text-[11px] h-5 flex items-center justify-between">
+            <span>Withdraw / Transfer</span>
+            <span class="text-[9px] font-mono text-rose-400/80 font-normal">CREDIT</span>
+          </label>
+          <input type="number" id="stm-credit" value="0" oninput="onCreditInputStudentMoney()"
+            class="w-full h-10 text-right font-bold text-rose-400 font-mono bg-[#0f172a] border border-slate-800 rounded-lg px-3 outline-none focus:border-rose-500 text-xs">
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label class="font-bold text-slate-400 uppercase tracking-wide">Remark / Purpose</label>
+        <textarea id="stm-remark" rows="2" placeholder="အသုံးပြုအကြောင်းပြချက် မှတ်ချက်..."
+          class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500"></textarea>
+      </div>
+
+      <div class="flex justify-end items-center gap-3 pt-4 border-t border-slate-800">
+        <button type="button" onclick="closeStudentMoneyModal()"
+          class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Cancel</button>
+        <button type="submit"
+          class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 active:translate-y-0.5 transition-all">Confirm</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 🎯 MODAL 3: PM CASHIER ACTION MODAL -->
+<div id="pm-cashier-modal"
+  class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+    <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
+      <h3 class="text-sm font-black text-white uppercase tracking-wider">PM Cashier Action</h3>
+      <button type="button" onclick="closePmCashierBookModal()" class="text-slate-500 hover:text-white transition">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <form id="pm-cashier-form" onsubmit="savePmCashierBookForm(event)"
+      class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+      <input type="hidden" id="pm-cashier-uniqueId">
+
+      <div class="grid grid-cols-3 gap-3">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Date</label>
+          <input type="date" id="pm-cashier-date" required
+            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-sky-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-sky-400 uppercase tracking-wide">Action Type</label>
+          <select id="pm-cashier-category" onchange="onPmCashierCategoryChange()" required
+            class="w-full bg-[#0f172a] border border-slate-800 text-sky-300 font-bold rounded-lg p-2.5 outline-none focus:border-sky-500">
+            <option value="PM Withdraw" selected>PM Withdraw (မုန့်ဖိုးထုတ်ပေးငွေ)</option>
+            <option value="Return to Finance">Return to Finance (Finance သို့ ငွေပြန်လွှဲခြင်း)</option>
+          </select>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Cashier (ငွေကိုင်)</label>
+          <select id="pm-cashier-responsibility-person" required
+            class="w-full bg-[#0f172a] border border-slate-800 text-white font-bold rounded-lg p-2.5 outline-none focus:border-sky-500">
+            <option value="Cashier 1" selected>Cashier 1</option>
+            <option value="Cashier 2">Cashier 2</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="pm-student-lookup-container" class="space-y-3 p-3 bg-sky-950/20 border border-sky-500/20 rounded-xl">
+        <div class="grid grid-cols-3 gap-3">
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-sky-400 uppercase tracking-wide">Student ID</label>
+            <input type="number" id="pm-student-id-search" oninput="onPmStudentLookup()" placeholder="e.g. 1"
+              class="w-full font-mono font-bold text-sky-300 bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-sky-500">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-400 uppercase tracking-wide">FYID</label>
+            <input type="text" id="pm-student-fyid" readonly
+              class="w-full font-mono bg-slate-900/60 border border-slate-800 text-slate-400 rounded-lg p-2.5 outline-none">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label class="font-bold text-slate-400 uppercase tracking-wide">Class</label>
+            <input type="text" id="pm-student-class" readonly
+              class="w-full bg-slate-900/60 border border-slate-800 text-slate-400 rounded-lg p-2.5 outline-none">
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Student Name</label>
+          <input type="text" id="pm-student-name" readonly
+            class="w-full font-bold text-white bg-slate-900/60 border border-slate-800 rounded-lg p-2.5 outline-none">
+        </div>
+
+        <div id="pm-student-wallet-badge"
+          class="flex items-center justify-between text-xs pt-1 border-t border-sky-500/10 hidden">
+          <span class="font-bold text-slate-300">ကျောင်းသား လက်ကျန်ငွေ:</span>
+          <span id="pm-student-wallet-bal" class="font-mono font-black text-amber-400 text-sm">0 MMK</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Method</label>
+          <select id="pm-cashier-method"
+            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-sky-500">
+            <option value="Cash" selected>Cash</option>
+            <option value="Bank">Bank</option>
+          </select>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-rose-400 uppercase tracking-wide">Amount (ထုတ်ငွေ / ပြန်လွှဲငွေ CREDIT)</label>
+          <input type="number" id="pm-cashier-credit" value="0" required
+            class="w-full text-right font-bold text-rose-400 font-mono bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-rose-500">
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label class="font-bold text-slate-400 uppercase tracking-wide">Description</label>
+        <textarea id="pm-cashier-description" rows="2" placeholder="အသုံးပြုအကြောင်းပြချက်..."
+          class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-sky-500"></textarea>
+      </div>
+
+      <div class="flex justify-end items-center gap-3 pt-4 border-t border-slate-800">
+        <button type="button" onclick="closePmCashierBookModal()"
+          class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Cancel</button>
+        <button type="submit"
+          class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 active:translate-y-0.5 transition-all">Confirm</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 🎯 MODAL 4: STATEMENT TIMELINE MODAL -->
+<div id="stm-statement-modal"
+  class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-200">
+    <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
+      <div>
+        <h3 id="stm-stmt-student-name" class="text-sm font-black text-white uppercase tracking-wider">Student Pocket Money Statement</h3>
+        <p id="stm-stmt-student-info" class="text-[11px] text-slate-400 mt-0.5 font-mono"></p>
+      </div>
+      <button type="button" onclick="closeStudentStatementModal()" class="text-slate-500 hover:text-white transition">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <div class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+      <div class="grid grid-cols-3 gap-3">
+        <div class="p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-center">
+          <span class="text-[10px] font-bold text-slate-400 uppercase">Period Deposited (ကာလတွင်း အပ်ငွေ)</span>
+          <h4 id="stm-stmt-total-deposit" class="text-sm font-black text-emerald-400 font-mono mt-0.5">0 MMK</h4>
+        </div>
+        <div class="p-3.5 bg-rose-500/10 border border-rose-500/20 rounded-xl text-center">
+          <span class="text-[10px] font-bold text-slate-400 uppercase">Period Withdrawn (ကာလတွင်း ထုတ်ငွေ)</span>
+          <h4 id="stm-stmt-total-withdraw" class="text-sm font-black text-rose-400 font-mono mt-0.5">0 MMK</h4>
+        </div>
+        <div class="p-3.5 bg-amber-500/10 border border-amber-500/20 rounded-xl text-center">
+          <span class="text-[10px] font-bold text-slate-400 uppercase">Current Balance (လက်ရှိ မုန့်ဖိုးလက်ကျန်)</span>
+          <h4 id="stm-stmt-current-balance" class="text-sm font-black text-amber-300 font-mono mt-0.5">0 MMK</h4>
+        </div>
+      </div>
+
+      <div
+        class="flex flex-col sm:flex-row justify-between items-center bg-[#080e1c] border border-slate-800 p-2.5 rounded-xl gap-2">
+        <div class="flex items-center gap-2 w-full sm:w-auto">
+          <span class="text-[11px] font-bold text-slate-400 uppercase flex items-center gap-1.5 pl-1">
+            <i class="fa-solid fa-calendar-days text-indigo-400"></i> Date Filter:
+          </span>
+          <div class="flex items-center gap-1.5 bg-[#0c1322] border border-slate-800 px-2 py-1 rounded-lg text-xs">
+            <span class="text-[10px] text-slate-500 font-bold uppercase">From:</span>
+            <input type="date" id="stm-stmt-date-from" onchange="onStmtDateFilterChange()"
+              class="bg-transparent text-white text-xs outline-none cursor-pointer">
+            <span class="text-[10px] text-slate-500 font-bold uppercase ml-1">To:</span>
+            <input type="date" id="stm-stmt-date-to" onchange="onStmtDateFilterChange()"
+              class="bg-transparent text-white text-xs outline-none cursor-pointer">
+            <button type="button" onclick="clearStmtDateFilter()" class="p-1 text-slate-500 hover:text-rose-400 transition"
+              title="Clear Date Filter"><i class="fa-solid fa-circle-xmark text-xs"></i></button>
+          </div>
+        </div>
+        <div class="text-[11px] font-mono text-slate-500 pr-2 hidden sm:block">
+          Showing 20 records per page
+        </div>
+      </div>
+
+      <div class="table-container bg-[#080e1c] border border-slate-800 rounded-xl overflow-x-auto relative">
+        <table class="w-full text-left text-xs border-collapse min-w-[700px]">
+          <thead class="sticky top-0 bg-[#0e172a] z-10">
+            <tr class="text-slate-400 border-b border-slate-800 text-[11px]">
+              <th class="py-2.5 px-3 w-12 text-center">NO</th>
+              <th class="py-2.5 px-3 w-28">DATE</th>
+              <th class="py-2.5 px-3 w-20">METHOD</th>
+              <th class="py-2.5 px-3 text-right text-emerald-400 w-28">DEPOSIT</th>
+              <th class="py-2.5 px-3 text-right text-rose-400 w-28">WITHDRAW</th>
+              <th class="py-2.5 px-3 text-right text-indigo-400 w-28">BALANCE</th>
+              <th class="py-2.5 px-3">REMARK / PURPOSE</th>
+            </tr>
+          </thead>
+          <tbody id="stm-stmt-table-body" class="divide-y divide-slate-800/40 text-slate-300"></tbody>
+        </table>
+      </div>
+
+      <div class="flex justify-between items-center bg-[#080e1c] border border-slate-800 px-4 py-2 rounded-xl text-xs">
+        <div id="stm-stmt-pagination-info" class="text-slate-400 font-mono text-[11px]">Showing 0 entries</div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="changeStmtPage(-1)" id="stm-stmt-btn-prev"
+            class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold transition disabled:opacity-30 disabled:pointer-events-none text-[11px] flex items-center gap-1">
+            <i class="fa-solid fa-chevron-left text-[9px]"></i> Previous
+          </button>
+          <button type="button" onclick="changeStmtPage(1)" id="stm-stmt-btn-next"
+            class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold transition disabled:opacity-30 disabled:pointer-events-none text-[11px] flex items-center gap-1">
+            Next <i class="fa-solid fa-chevron-right text-[9px]"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="px-6 py-3 border-t border-slate-800 bg-[#0e172a] flex justify-end items-center shrink-0">
+      <button type="button" onclick="closeStudentStatementModal()"
+        class="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-bold transition">Close Statement</button>
+    </div>
+  </div>
+</div>
+
+<!-- 🎯 MODAL 5: PHYSICAL CASH TRANSFER VOUCHER PRINT MODAL -->
+<div id="stm-voucher-modal"
+  class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-white text-slate-900 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+    <div id="stm-voucher-print-area" class="p-8 space-y-5 bg-white text-slate-900">
+      <div class="text-center border-b border-slate-300 pb-4">
+        <h2 class="text-lg font-black tracking-wider uppercase text-slate-900">GOLDEN ERP CASH SYSTEM</h2>
+        <p class="text-xs font-bold text-slate-600 uppercase tracking-widest mt-0.5">INTERNAL CASH TRANSFER VOUCHER (ငွေလွှဲပြေစာ)</p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-4 text-xs font-mono border-b border-slate-200 pb-3">
+        <div>
+          <span class="text-slate-500 font-bold block">VOUCHER NO:</span>
+          <span id="vch-no" class="font-black text-slate-900 text-sm">PMC-202609-001</span>
+        </div>
+        <div class="text-right">
+          <span class="text-slate-500 font-bold block">DATE:</span>
+          <span id="vch-date" class="font-black text-slate-900">2026-09-26</span>
+        </div>
+        <div>
+          <span class="text-slate-500 font-bold block">TRANSFER TYPE:</span>
+          <span id="vch-type" class="font-black text-indigo-700 uppercase">FLOAT TRANSFER</span>
+        </div>
+        <div class="text-right">
+          <span class="text-slate-500 font-bold block">TARGET CASHIER:</span>
+          <span id="vch-cashier" class="font-black text-slate-900">Cashier 1</span>
+        </div>
+      </div>
+
+      <div class="p-4 bg-slate-100 rounded-xl text-center space-y-1">
+        <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">TRANSFER AMOUNT (လွှဲပြောင်းငွေပမာဏ)</span>
+        <h3 id="vch-amount" class="text-2xl font-black text-slate-900 font-mono tracking-tight">0 MMK</h3>
+      </div>
+
+      <div class="text-xs space-y-1">
+        <span class="font-bold text-slate-600">REMARK / PURPOSE:</span>
+        <p id="vch-remark"
+          class="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 italic font-mono text-[11px]">
+          Finance မှ PM Cashier သို့ အရင်းငွေလွှဲပေးခြင်း</p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-8 pt-8 text-center text-xs font-bold text-slate-700">
+        <div>
+          <div class="border-b border-slate-400 pb-8 mb-1.5"></div>
+          <p id="vch-sender-title">လွှဲပြောင်းပေးသူ (Handed Over By)</p>
+          <span class="text-[10px] text-slate-400 font-normal">Finance Department</span>
+        </div>
+        <div>
+          <div class="border-b border-slate-400 pb-8 mb-1.5"></div>
+          <p id="vch-receiver-title">လက်ခံရရှိသူ (Received By)</p>
+          <span id="vch-receiver-sub" class="text-[10px] text-slate-400 font-normal">PM Cashier</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="px-6 py-4 bg-slate-100 border-t border-slate-200 flex justify-between items-center shrink-0">
+      <button type="button" onclick="closeTransferVoucherModal()"
+        class="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">Close</button>
+      <button type="button" onclick="triggerVoucherPrint()"
+        class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg transition flex items-center gap-2">
+        <i class="fa-solid fa-print"></i> Print Voucher (ပြေစာထုတ်မည်)
+      </button>
+    </div>
+  </div>
+</div>
