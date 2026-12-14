@@ -112,6 +112,7 @@
     const thInact = `${thBase} background-color: #2b131d !important; color: #fb7185 !important; text-align: center !important;`;
     const thDark = `${thBase} background-color: #0e172a !important; color: #94a3b8 !important;`;
 
+    // 🎯 ညာဘက်တွင် "← Back to Student List" ခလုတ် ထည့်သွင်းထားသော Banner
     const fyBanner = `
       <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-[#0c1322] border border-slate-800 rounded-xl text-xs">
         <div class="flex flex-wrap items-center gap-4">
@@ -124,11 +125,17 @@
             <span class="w-2.5 h-2.5 rounded-full" style="background-color: #818cf8;"></span>
             Current Year (Auto): <span class="font-mono font-black">FY ${esc(currentFy)}</span>
           </span>
+          ${isSameFy
+            ? '<span class="text-[11px] text-amber-400 font-semibold">(<i class="fa-solid fa-circle-info mr-1"></i>နှစ်တူနေပါသည် — Dropdown မှ ယခင်နှစ် ရွေးချယ်နိုင်ပါသည်)</span>'
+            : ''
+          }
         </div>
-        ${isSameFy
-          ? '<span class="text-[11px] text-amber-400 font-semibold"><i class="fa-solid fa-circle-info mr-1"></i>နှစ်တူညီနေပါသည် — FY Dropdown မှ ယခင်နှစ် (ဥပမာ ' + esc((parseInt(currentFy, 10) - 1) + '-' + parseInt(currentFy, 10)) + ') ကို ရွေးချယ်၍ နှိုင်းယှဉ်ကြည့်နိုင်ပါသည်</span>'
-          : '<span class="text-[11px] text-slate-400">Active (အစိမ်း) နှင့် Inactive (အနီ) ခွဲခြားပြထားပါသည်</span>'
-        }
+
+        <button type="button" onclick="window.StudentReport && window.StudentReport.toggle()"
+          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-bold text-xs transition cursor-pointer shadow-sm">
+          <i class="fa-solid fa-arrow-left text-[10px] text-sky-400"></i>
+          <span>Back to Student List</span>
+        </button>
       </div>
     `;
 
@@ -271,7 +278,6 @@
     const ts = totals.selected, tc = totals.current;
     const lines = [];
 
-    // Table 1
     lines.push([safe('Student information by Category'), '', safe(`FY ${dropdownFy} (Active)`), '', '', '', safe(`FY ${dropdownFy} (Inactive)`), '', '', '', safe(`Current Year ${currentFy} (Active)`), '', '', '', safe(`Current Year ${currentFy} (Inactive)`)].join(','));
     lines.push(['NO', 'CLASS', 'BOARDER', 'SEMI BOARDER', 'DAY STUDENT', 'TOTAL', 'BOARDER', 'SEMI BOARDER', 'DAY STUDENT', 'TOTAL', 'BOARDER', 'SEMI BOARDER', 'DAY STUDENT', 'TOTAL', 'BOARDER', 'SEMI BOARDER', 'DAY STUDENT', 'TOTAL'].map(safe).join(','));
     rows.forEach(r => {
@@ -282,7 +288,6 @@
 
     lines.push('');
 
-    // Table 2
     lines.push([safe('Student information by Class (Gender)'), '', safe(`FY ${dropdownFy} (Active)`), '', '', safe(`FY ${dropdownFy} (Inactive)`), '', '', safe(`Current Year ${currentFy} (Active)`), '', '', safe(`Current Year ${currentFy} (Inactive)`)].join(','));
     lines.push(['NO', 'CLASS', 'MALE', 'FEMALE', 'TOTAL', 'MALE', 'FEMALE', 'TOTAL', 'MALE', 'FEMALE', 'TOTAL', 'MALE', 'FEMALE', 'TOTAL'].map(safe).join(','));
     rows.forEach(r => {
