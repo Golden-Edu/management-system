@@ -16,7 +16,7 @@ import {
   resetLoginAttempts
 } from "./core/auth.ts";
 import { can, forbidden } from "./core/rbac.ts";
-import { validateLedgerInput } from "./core/validation.ts";
+import { validateLedgerInput, normalizeObjectDigits } from "./core/validation.ts";
 import { dispatchAuditLog } from "./core/logger.ts";
 
 import * as UserHandlers from "./modules/users.ts";
@@ -101,6 +101,9 @@ Deno.serve(async (request: Request) => {
     if (!action) {
       action = url.searchParams.get("action") || "";
     }
+
+    // 🌟 Universal Myanmar-to-English Digit Normalization (GET + POST)
+    normalizeObjectDigits(body);
 
     if (request.method !== "GET") {
       const validation = validateLedgerInput(body);
@@ -243,7 +246,6 @@ Deno.serve(async (request: Request) => {
         if (!can(userSession, "ledger_read") && !can(userSession, "cashier_read") && !can(userSession, "report_read")) {
           return forbidden(corsHeaders);
         }
-        // Settings screen alias: show inactive accounts too (status ALL) and paginate server-side.
         const isListAlias = action === "getCoaAccountsList";
         if (isListAlias) {
           const st = String(body.status ?? "ALL").trim().toUpperCase();
@@ -268,7 +270,6 @@ Deno.serve(async (request: Request) => {
         if (!can(userSession, "ledger_write") && !can(userSession, "settings_write")) {
           return forbidden(corsHeaders, "Account အမျိုးအစားအသစ် ထည့်သွင်းခွင့် မရှိပါ။");
         }
-        // Frontend "saveCoaAccount" sends an id when editing an existing account.
         if (action === "saveCoaAccount" && Number(body.id) > 0) {
           result = await CoaHandlers.updateCOAAccount(db, userSession, body);
         } else {
@@ -290,8 +291,6 @@ Deno.serve(async (request: Request) => {
         if (!can(userSession, "settings_write") && !can(userSession, "ledger_write")) {
           return forbidden(corsHeaders, "Account အမျိုးအစား ဖျက်သိမ်း/ပိတ်သိမ်းခွင့် မရှိပါ။");
         }
-        // IMPORTANT: handler decides toggle-vs-delete from body.mode / body.action.
-        // Force toggle mode for every "toggle*" alias so a toggle request can never delete an account.
         if (/^toggle/i.test(action)) body.mode = "toggle";
         result = await CoaHandlers.deleteCOAAccount(db, userSession, body);
         break;
