@@ -1,7 +1,7 @@
 /**
  * ==============================================================================
  * GOLDEN ERP SYSTEM - DYNAMIC CHART OF ACCOUNTS (COA) MODULE (V2.0)
- * File: frontend/js/modules/coa.js
+ * File: frontend/js/modules/coa.js 
  * ==============================================================================
  */
 
