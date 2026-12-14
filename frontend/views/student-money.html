@@ -1,7 +1,4 @@
-<!-- ============================================================================== -->
-<!-- GOLDEN ERP SYSTEM - SPMMS & CANTEEN INTEGRATED FINANCE WORKSPACE               -->
-<!-- File: views/student-money.html (V2.0 Theme-Aligned Edition)                    -->
-<!-- ============================================================================== -->
+<!-- views/student-money.html (Student Money Ledger & Wallet) -->
 <div class="w-full max-w-[1920px] mx-auto">
 
   <!-- ============================================================================== -->
@@ -9,53 +6,53 @@
   <!-- ============================================================================== -->
   <div id="stm-main-view" class="space-y-2">
 
-    <!-- 🎯 1. Top 4-KPI Stats Cards Grid -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+    <!-- 🎯 1. Top 4-KPI Stats Cards Grid (တစ်တန်းတည်း ၄ ခု ချိန်ညှိခြင်း) -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
       <!-- 1. Total Deposit -->
-      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
-        <div class="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
-          <i class="fa-solid fa-arrow-trend-up text-base"></i>
+      <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+        <div class="p-3.5 rounded-lg bg-emerald-500/10 text-emerald-400">
+          <i class="fa-solid fa-arrow-trend-up text-xl"></i>
         </div>
-        <div class="min-w-0">
-          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Deposit (MMK)</p>
-          <h3 id="stm-total-deposit" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">
+        <div>
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Deposit (MMK)</p>
+          <h3 id="stm-total-deposit" class="text-base font-extrabold text-white mt-1">
             <span id="stm-total-income">0 MMK</span>
           </h3>
         </div>
       </div>
 
       <!-- 2. Total Withdraw -->
-      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
-        <div class="p-2.5 rounded-lg bg-rose-500/10 text-rose-400 shrink-0">
-          <i class="fa-solid fa-arrow-trend-down text-base"></i>
+      <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+        <div class="p-3.5 rounded-lg bg-rose-500/10 text-rose-400">
+          <i class="fa-solid fa-arrow-trend-down text-xl"></i>
         </div>
-        <div class="min-w-0">
-          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Withdraw (MMK)</p>
-          <h3 id="stm-total-withdraw" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">
+        <div>
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Withdraw (MMK)</p>
+          <h3 id="stm-total-withdraw" class="text-base font-extrabold text-white mt-1">
             <span id="stm-total-expense">0 MMK</span>
           </h3>
         </div>
       </div>
 
       <!-- 3. Balances -->
-      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
-        <div class="p-2.5 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
-          <i class="fa-solid fa-scale-balanced text-base"></i>
+      <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+        <div class="p-3.5 rounded-lg bg-indigo-500/10 text-indigo-400">
+          <i class="fa-solid fa-scale-balanced text-xl"></i>
         </div>
-        <div class="min-w-0">
-          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Balances (MMK)</p>
-          <h3 id="stm-balance" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+        <div>
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Balances (MMK)</p>
+          <h3 id="stm-balance" class="text-base font-extrabold text-white mt-1">0 MMK</h3>
         </div>
       </div>
 
       <!-- 4. Active Depositors -->
-      <div class="stats-card p-3.5 rounded-xl flex items-center gap-3">
-        <div class="p-2.5 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
-          <i class="fa-solid fa-users text-base"></i>
+      <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+        <div class="p-3.5 rounded-lg bg-sky-500/10 text-sky-400">
+          <i class="fa-solid fa-users text-xl"></i>
         </div>
-        <div class="min-w-0">
-          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Active Depositors</p>
-          <h3 id="stm-active-depositors" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">
+        <div>
+          <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Active Depositors</p>
+          <h3 id="stm-active-depositors" class="text-base font-extrabold text-white mt-1">
             <span id="stm-entries-count">0</span>
           </h3>
         </div>
@@ -64,6 +61,7 @@
 
     <!-- 🎯 2. Control Search & Action Bar -->
     <div class="g-toolbar">
+      
       <div class="g-toolbar-left">
         <div class="g-search-wrap max-w-[230px]">
           <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
