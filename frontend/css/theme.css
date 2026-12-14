@@ -671,13 +671,13 @@ input, select, textarea {
   padding: 0 !important;
 }
 
-/* 🎯 Account Type အရောင်များ သီးသန့်ခွဲခြားခြင်း */
-.coa-type-REVENUE   { color: #34d399 !important; } /* Emerald */
-.coa-type-EXPENSE   { color: #fb7185 !important; } /* Rose */
-.coa-type-ASSET     { color: #38bdf8 !important; } /* Sky Blue (ပိုင်ဆိုင်မှု) */
-.coa-type-LIABILITY { color: #f97316 !important; } /* Orange / Coral (ပေးရန်တာဝန် - Liability ကို Asset နှင့်ွဲရန် အစိမ်း/အဝါ နှင့်မတူသော Orange သုံးထားသည်) */
-.coa-type-EQUITY    { color: #c084fc !important; } /* Purple */
-.coa-type-TRANSFER  { color: #94a3b8 !important; } /* Slate */
+/* 🎯 Account Type များကို ရှင်းလင်းစွာ ကွဲပြားသော အရောင်များ သတ်မှတ်ခြင်း */
+.coa-type-REVENUE   { color: #34d399 !important; } /* Emerald (စိမ်း) */
+.coa-type-EXPENSE   { color: #fb7185 !important; } /* Rose (နီ) */
+.coa-type-ASSET     { color: #38bdf8 !important; } /* Sky Blue / Cyan (ပြာလဲ့လဲ့ - ပိုင်ဆိုင်မှု) */
+.coa-type-LIABILITY { color: #fb923c !important; } /* Vibrant Orange (လိမ္မော်ရောင် - ပေးရန်တာဝန်) */
+.coa-type-EQUITY    { color: #c084fc !important; } /* Purple (ခရမ်း - အရင်းအနှီး) */
+.coa-type-TRANSFER  { color: #94a3b8 !important; } /* Slate (မီးခိုး - စာအုပ်ချင်းလွှဲ) */
 
 /* ==============================================================================
  * 8. ISOLATED DUAL-MODE PRINT ENGINE (INVOICE LANDSCAPE vs PAYSLIP PORTRAIT)
