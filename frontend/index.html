@@ -17,7 +17,6 @@
           .forEach(function (k) { localStorage.removeItem(k); });
       };
 
-      // 🛡️ Session Expired flag ပါလာပါက Storage အဟောင်းအားလုံးကို ရှင်းလင်းပြီး Login ပြသမည်
       if (params.get('session_expired') === '1') {
         clearKeys();
         document.documentElement.className = 'dark not-authed';
@@ -28,7 +27,6 @@
       var role = (localStorage.getItem('golden_user_role') || '').trim().toLowerCase();
       var expAt = Number(localStorage.getItem('golden_token_expires_at') || 0);
 
-      // 🛡️ Local Expiry ကျော်လွန်နေပါက Redirect Loop မဖြစ်စေရန် သန့်ရှင်းမည်
       if (expAt > 0) {
         var expMs = expAt < 10000000000 ? expAt * 1000 : expAt;
         if (Date.now() >= expMs) {
@@ -98,7 +96,6 @@
 
       <form id="login-form" onsubmit="handleLoginSubmit(event)" class="space-y-4 text-xs text-left">
 
-        <!-- 💡 ၁။ SYSTEM TYPE SELECTOR -->
         <div>
           <label class="block font-bold text-[11px] text-slate-300 uppercase tracking-widest mb-1.5">Select System
             Type</label>
@@ -109,17 +106,14 @@
           </select>
         </div>
 
-        <!-- 💡 ၂။ USERNAME / ROLE SELECTOR -->
         <div>
           <label class="block font-bold text-[11px] text-slate-300 uppercase tracking-widest mb-1.5">Select Username /
             Role</label>
           <select id="login-username" required
             class="w-full p-3 bg-[#070a12]/80 border border-slate-700/60 rounded-xl text-xs text-slate-100 font-bold outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 transition">
-            <!-- auth.js မှ ဖြည့်စွက်ပေးမည် -->
           </select>
         </div>
 
-        <!-- 💡 ၃။ PASSWORD INPUT -->
         <div>
           <label class="block font-bold text-[11px] text-slate-300 uppercase tracking-widest mb-1.5">Password</label>
           <input type="password" id="login-password" required placeholder="Type password..."
@@ -142,7 +136,7 @@
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           <span class="font-medium text-slate-400">System Ready</span>
         </div>
-        <span class="font-mono text-slate-500">v2.0 Quota-Shield</span>
+        <span class="font-mono text-slate-500">v2.0 Enterprise</span>
       </div>
 
     </div>
@@ -229,24 +223,19 @@
         </button>
 
         <!-- Group 2: REPORTING & SYSTEM -->
-        <!-- index.html ထဲမှ REPORTING & SYSTEM အပိုင်း -->
-<!-- Group 2: REPORTING & SYSTEM -->
-<p class="text-[9px] font-bold text-slate-500 px-3 uppercase tracking-wider mt-2.5 mb-1">REPORTING &amp; SYSTEM</p>
-<button onclick="switchTab('report-financial')" id="btn-report-financial"
-  class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
-  <i class="fa-solid fa-chart-pie text-emerald-400 w-4 text-center"></i> Financial Reports
-</button>
-
-<!-- 🌟 အသစ်ထည့်သွင်းလိုက်သော Chart of Accounts (COA) Menu Button -->
-<button onclick="switchTab('coa')" id="btn-coa"
-  class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
-  <i class="fa-solid fa-sitemap text-indigo-400 w-4 text-center"></i> Chart of Accounts
-</button>
-
-<button onclick="switchTab('settings')" id="btn-settings"
-  class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
-  <i class="fa-solid fa-gears text-indigo-400 w-4 text-center"></i> System Settings
-</button>
+        <p class="text-[9px] font-bold text-slate-500 px-3 uppercase tracking-wider mt-2.5 mb-1">REPORTING &amp; SYSTEM</p>
+        <button onclick="switchTab('report-financial')" id="btn-report-financial"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-chart-pie text-emerald-400 w-4 text-center"></i> Financial Reports
+        </button>
+        <button onclick="switchTab('coa')" id="btn-coa"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-sitemap text-indigo-400 w-4 text-center"></i> Chart of Accounts
+        </button>
+        <button onclick="switchTab('settings')" id="btn-settings"
+          class="nav-btn w-full text-left px-3.5 py-2 rounded-lg text-slate-300 hover:text-white flex items-center gap-2.5 text-xs font-semibold">
+          <i class="fa-solid fa-gears text-indigo-400 w-4 text-center"></i> System Settings
+        </button>
       </nav>
     </aside>
 
@@ -254,10 +243,8 @@
     <div class="flex-1 flex flex-col overflow-hidden">
       <header
         class="bg-[#0c1322] border-b border-slate-800 h-[64px] px-6 flex items-center justify-between z-10 shrink-0 gap-4">
-        <!-- 1. Left: Dynamic Page Title -->
         <h1 id="page-title" class="text-base md:text-lg font-extrabold text-slate-100 tracking-wide shrink-0">Home Dashboard</h1>
 
-        <!-- 2. Center: All System & Action Messages -->
         <div id="header-system-message-container"
           class="flex-1 flex items-center justify-center min-w-0 px-2 overflow-hidden pointer-events-none">
           <div id="header-system-message"
@@ -266,13 +253,11 @@
           </div>
         </div>
 
-        <!-- 3. Right: Symmetrical Status Capsule -->
         <div class="flex items-center gap-2.5 shrink-0">
           <div id="header-status-capsule"
             class="inline-flex items-center text-xs font-bold px-3.5 py-1.5 rounded-full gap-2.5 transition-colors duration-300 shrink-0"
             style="background-color: transparent; border: 1px solid rgba(16, 185, 129, 0.3);">
 
-            <!-- Real-Time Wifi Status Indicator -->
             <span id="network-status"
               class="flex items-center justify-center transition-colors duration-300 cursor-pointer"
               style="color: #34d399;" title="Internet Connected (Online)">
@@ -281,7 +266,6 @@
 
             <span id="capsule-divider" style="color: rgba(16, 185, 129, 0.4);">|</span>
 
-            <!-- Metadata -->
             <div id="live-metadata" class="text-xs font-bold" style="color: #34d399;">
               FY 2026-2027 | MMT | Admin
             </div>
@@ -317,7 +301,7 @@
           </div>
           <div>
             <h3 class="text-sm font-black text-white uppercase tracking-wider">Pending Offline Transactions</h3>
-            <p class="text-[11px] text-slate-400 mt-0.5">D1 Database သို့ မရောက်ရှိသေးသော အော့ဖ်လိုင်း စာရင်းများ</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Database သို့ မရောက်ရှိသေးသော အော့ဖ်လိုင်း စာရင်းများ</p>
           </div>
         </div>
         <button onclick="closePendingSyncModal()" class="text-slate-500 hover:text-white transition p-1">
@@ -370,7 +354,7 @@
             class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Close</button>
           <button type="button" onclick="syncAllPendingNow()" id="btn-pending-sync-now"
             class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 active:translate-y-0.5 transition flex items-center gap-2 disabled:opacity-40 disabled:pointer-events-none">
-            <i class="fa-solid fa-cloud-arrow-up text-xs"></i> <span>Sync All to D1 Now</span>
+            <i class="fa-solid fa-cloud-arrow-up text-xs"></i> <span>Sync All Now</span>
           </button>
         </div>
       </div>
@@ -385,7 +369,7 @@
       class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
       <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
         <h3 class="text-sm font-black text-amber-400 uppercase tracking-wider flex items-center gap-2">
-          <i class="fa-solid fa-sliders"></i> Edit Salary Grade Matrix Settings (Cloudflare D1 Database)
+          <i class="fa-solid fa-sliders"></i> Edit Salary Grade Matrix Settings
         </h3>
         <button onclick="closeGradeModal()" class="text-slate-500 hover:text-white transition"><i
             class="fa-solid fa-xmark text-sm"></i></button>
@@ -394,8 +378,8 @@
       <form id="grade-form" onsubmit="saveGradeForm(event)" class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
         <div
           class="p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-[11px] text-amber-300 font-semibold mb-2">
-          ⚠️ ဤနေရာတွင် ပြင်ဆင်လိုက်သော Grade နှုန်းထားများ၊ BONUS နှင့် FUND တို့သည် Cloudflare D1 Database ထဲတွင်
-          အလိုအလျောက် သွားရောက် Update ဖြစ်ပြီး စနစ်တစ်ခုလုံးတွင် တိုက်ရိုက် သက်ရောက်သွားပါမည်။
+          ⚠️ ဤနေရာတွင် ပြင်ဆင်လိုက်သော Grade နှုန်းထားများ၊ BONUS နှင့် FUND တို့သည် Database ထဲတွင်
+          အလိုအလျောက် Update ဖြစ်ပြီး စနစ်တစ်ခုလုံးတွင် တိုက်ရိုက် သက်ရောက်သွားပါမည်။
         </div>
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -759,7 +743,6 @@
   </div>
 
   <!-- ==================== 6. CORE ARCHITECTURE & UNIFIED MODULE SCRIPTS ==================== -->
-  <!-- 💡 Core Engine Scripts (Single Source of Truth) -->
   <script src="js/core/config.js?v=2.2" defer></script>
   <script src="js/core/utils.js?v=2.2" defer></script>
   <script src="js/core/ui.js?v=2.2" defer></script>
@@ -767,10 +750,10 @@
   <script src="js/core/auth.js?v=2.2" defer></script>
   <script src="js/core/app.js?v=2.2" defer></script>
 
-  <!-- 💡 Unified Modernized Page Module Controllers -->
   <script src="js/modules/ledger.js?v=2.2" defer></script>
   <script src="js/modules/income.js?v=2.2" defer></script>
   <script src="js/modules/payroll.js?v=2.2" defer></script>
+  <script src="js/modules/hr-report.js?v=2.2" defer></script>
   <script src="js/modules/staff.js?v=2.2" defer></script>
   <script src="js/modules/student.js?v=2.2" defer></script>
   <script src="js/modules/student-report.js?v=2.2" defer></script>
