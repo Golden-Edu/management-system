@@ -148,7 +148,7 @@
 
 </div>
 
-<!-- 💡 ၅။ Add / Edit Student Profile Modal (Strict 4-Column Grid with Single-Line Labels) -->
+<!-- 💡 ၅။ Add / Edit Student Profile Modal (Pure CSS Grid - 100% Guaranteed Width) -->
 <div id="student-modal"
   class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
   <div
@@ -164,45 +164,45 @@
       <input type="hidden" id="stu-id">
 
       <!-- တန်း (၁): Box ၃ ခု (Date | Student Status | Fiscal Year) -->
-      <div class="grid grid-cols-3 gap-3">
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Date</label>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;">
+        <div class="flex flex-col gap-1" style="min-width: 0;">
+          <label class="font-bold text-slate-400 uppercase tracking-wide" style="white-space: nowrap;">Date</label>
           <input type="date" id="stu-date" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
         </div>
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Status</label>
+        <div class="flex flex-col gap-1" style="min-width: 0;">
+          <label class="font-bold text-slate-400 uppercase tracking-wide" style="white-space: nowrap;">Status</label>
           <select id="stu-stustatus" onchange="onStudentStatusChange()" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-bold">
             <option value="New Student">New Student</option>
             <option value="Old Student">Old Student</option>
           </select>
         </div>
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Fiscal Year</label>
+        <div class="flex flex-col gap-1" style="min-width: 0;">
+          <label class="font-bold text-slate-400 uppercase tracking-wide" style="white-space: nowrap;">Fiscal Year</label>
           <select id="stu-fy" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-bold"></select>
         </div>
       </div>
 
-      <!-- တန်း (၂): အသုံးပြုမည့် Grid 4 ကွက်စနစ် (ID = 1 col, Name = 3 cols အပြည့်) -->
-      <div class="grid grid-cols-4 gap-3">
-        <div class="flex flex-col gap-1">
-          <label id="stu-id-label" class="font-bold text-indigo-400 uppercase tracking-wide truncate">Student ID</label>
+      <!-- တန်း (၂): Box ၂ ခု (Student ID [၁ ကွက်စာ] | Student Name [၂ ကွက်စာ အပြည့်ကျယ်]) -->
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;">
+        <div class="flex flex-col gap-1" style="min-width: 0;">
+          <label id="stu-id-label" class="font-bold text-indigo-400 uppercase tracking-wide" style="white-space: nowrap;">Student ID</label>
           <input type="text" id="stu-id-input" oninput="onOldStudentIdLookup()" placeholder="Auto"
             class="w-full font-mono font-bold bg-[#0f172a] border border-slate-800 text-indigo-300 rounded-lg p-2.5 outline-none focus:border-indigo-500">
         </div>
-        <div class="col-span-3 flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Student Name</label>
+        <div class="flex flex-col gap-1" style="grid-column: span 2 / span 2; min-width: 0;">
+          <label class="font-bold text-slate-400 uppercase tracking-wide" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Student Name (ကျောင်းသားအမည်)</label>
           <input type="text" id="stu-name" required placeholder="မောင် / မ xxxx..."
             class="w-full font-bold text-slate-100 bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
         </div>
       </div>
 
       <!-- တန်း (၃): Box ၃ ခု (Class | Category | Promo Plan) -->
-      <div class="grid grid-cols-3 gap-3">
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Class</label>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;">
+        <div class="flex flex-col gap-1" style="min-width: 0;">
+          <label class="font-bold text-slate-400 uppercase tracking-wide" style="white-space: nowrap;">Class</label>
           <select id="stu-class" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-bold">
             <option value="Pre School">Pre School</option>
@@ -221,8 +221,8 @@
             <option value="Grade 12">Grade 12</option>
           </select>
         </div>
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Category</label>
+        <div class="flex flex-col gap-1" style="min-width: 0;">
+          <label class="font-bold text-slate-400 uppercase tracking-wide" style="white-space: nowrap;">Category</label>
           <select id="stu-category" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
             <option value="Boarder">Boarder</option>
@@ -230,8 +230,8 @@
             <option value="Day Student">Day Student</option>
           </select>
         </div>
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Promo Plan</label>
+        <div class="flex flex-col gap-1" style="min-width: 0;">
+          <label class="font-bold text-slate-400 uppercase tracking-wide" style="white-space: nowrap;">Promo Plan</label>
           <select id="stu-promo" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
             <option value="Original price">Original price</option>
@@ -246,15 +246,15 @@
         </div>
       </div>
 
-      <!-- တန်း (၄): အသုံးပြုမည့် Grid 4 ကွက်စနစ် (Transfer Date = 1 col, Parents Name = 3 cols အပြည့်) -->
-      <div class="grid grid-cols-4 gap-3">
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-rose-400 uppercase tracking-wide truncate">Transfer Date</label>
+      <!-- တန်း (၄): Box ၂ ခု (Transfer Date [၁ ကွက်စာ] | Parents Name [၂ ကွက်စာ အပြည့်ကျယ်]) -->
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;">
+        <div class="flex flex-col gap-1" style="min-width: 0;">
+          <label class="font-bold text-rose-400 uppercase tracking-wide" style="white-space: nowrap;">Transfer Date</label>
           <input type="date" id="stu-transferdate" title="Transfer Date"
             class="w-full text-rose-300 bg-rose-500/5 border border-slate-800 rounded-lg p-2.5 outline-none focus:border-rose-500 text-[11px]">
         </div>
-        <div class="col-span-3 flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Parents Name</label>
+        <div class="flex flex-col gap-1" style="grid-column: span 2 / span 2; min-width: 0;">
+          <label class="font-bold text-slate-400 uppercase tracking-wide" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Parents Name (မိဘအမည်)</label>
           <input type="text" id="stu-parents" placeholder="အဘ ဦးxxxx / အမိ ဒေါ်xxxx..."
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
         </div>
