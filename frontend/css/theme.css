@@ -656,74 +656,28 @@ input, select, textarea {
 }
 
 /* ==============================================================================
- * 7. DYNAMIC COA COMBOBOX, AUTO-CODE META & ACCOUNT TYPE BADGES (V2.0)
+ * 7. DYNAMIC COA BORDERLESS TYPOGRAPHY (CLEAN & MODERN)
  * ============================================================================== */
-
-.coa-select-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.coa-select-group > select,
-.coa-select-group > input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.coa-quick-add-btn {
-  flex-shrink: 0;
-  height: 2.5rem;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: rgba(99, 102, 241, 0.14);
-  border: 1px solid rgba(99, 102, 241, 0.35);
-  color: #a5b4fc;
-  font-size: 11px;
-  font-weight: 800;
-  cursor: pointer;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  transition: all 0.15s ease;
-}
-.coa-quick-add-btn:hover {
-  background: rgba(99, 102, 241, 0.28);
-  color: #ffffff;
-  border-color: #818cf8;
-}
-
-.coa-meta-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #080e1c;
-  border: 1px dashed rgba(71, 85, 105, 0.55);
-  font-size: 11px;
-}
 
 .coa-type-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 9999px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
 }
-.coa-type-REVENUE   { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
-.coa-type-EXPENSE   { background: rgba(244, 63, 94, 0.15);  color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.3); }
-.coa-type-ASSET     { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); }
-.coa-type-LIABILITY { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
-.coa-type-EQUITY    { background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3); }
-.coa-type-TRANSFER  { background: rgba(100, 116, 139, 0.2); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.35); }
+
+/* 🎯 Account Type အရောင်များ သီးသန့်ခွဲခြားခြင်း */
+.coa-type-REVENUE   { color: #34d399 !important; } /* Emerald */
+.coa-type-EXPENSE   { color: #fb7185 !important; } /* Rose */
+.coa-type-ASSET     { color: #38bdf8 !important; } /* Sky Blue (ပိုင်ဆိုင်မှု) */
+.coa-type-LIABILITY { color: #f97316 !important; } /* Orange / Coral (ပေးရန်တာဝန် - Liability ကို Asset နှင့်ွဲရန် အစိမ်း/အဝါ နှင့်မတူသော Orange သုံးထားသည်) */
+.coa-type-EQUITY    { color: #c084fc !important; } /* Purple */
+.coa-type-TRANSFER  { color: #94a3b8 !important; } /* Slate */
 
 /* ==============================================================================
  * 8. ISOLATED DUAL-MODE PRINT ENGINE (INVOICE LANDSCAPE vs PAYSLIP PORTRAIT)
