@@ -140,6 +140,7 @@
       'report-in-rep': 'reports',
       'report-student': 'reports',
       'report-staff-fund': 'reports',
+      'coa': 'coa',   
       'settings': 'settings'
     };
 
@@ -162,6 +163,7 @@
       'report-in-rep': 'Monthly Income Report (InRep)',
       'report-student': 'Student Demographics Report',
       'report-staff-fund': 'Staff Bonus & Fund Report',
+      'coa': 'Chart of Accounts (COA)',
       'settings': 'System Settings & Controls'
     };
 
