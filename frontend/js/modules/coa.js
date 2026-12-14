@@ -143,7 +143,7 @@
       const isPl = Number(row.is_pl_impact ?? (row.isPlImpact ? 1 : 0)) === 1;
       const rawType = String(row.account_type || row.accountType || 'EXPENSE').toUpperCase();
 
-      // 🎯 ACCOUNT TYPE များကို ကာလာ အတိအကျ ခွဲခြားခြင်း (ASSET = Sky, LIABILITY = Orange)
+      // 🎯 Account Type အရောင်များ သတ်မှတ်ခြင်း (ASSET နှင့် LIABILITY လုံးဝ မတူတော့ပါ)
       let typeColor = 'text-slate-400';
       if (rawType === 'REVENUE') typeColor = 'text-emerald-400';
       else if (rawType === 'EXPENSE') typeColor = 'text-rose-400';
@@ -162,7 +162,7 @@
         ? '<span class="text-emerald-400 font-extrabold text-xs flex items-center justify-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Active</span>'
         : '<span class="text-slate-500 font-semibold text-xs flex items-center justify-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-slate-600"></span> Disabled</span>';
 
-      // 🎯 CODE တွင် Lock Icon ကို ရွှေအဝါရောင် (text-amber-400) ဖြင့် ပိုမိုထင်ရှားစေခြင်း
+      // 🎯 Lock Icon ကို ရွှေအဝါရောင် (text-amber-400) သို့ ပြောင်းလဲခြင်း
       const lockedIcon = isLocked
         ? '<i class="fa-solid fa-lock text-amber-400 text-xs ml-1.5" title="System Locked Account"></i>'
         : '';
