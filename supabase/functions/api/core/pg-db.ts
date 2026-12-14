@@ -5,7 +5,7 @@ let _sqlClient: any = null;
 
 export function getSqlClient() {
   if (_sqlClient) return _sqlClient;
-  const dbUrl = Deno.env.get("SUPABASE_DB_URL");
+  const dbUrl = Deno.env.get("DATABASE_URL") || Deno.env.get("SUPABASE_DB_URL");
   if (!dbUrl) {
     throw new Error("SUPABASE_DB_URL environment variable is missing.");
   }
