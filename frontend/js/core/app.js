@@ -269,6 +269,15 @@
           if (typeof window.showReportPanel === 'function') window.showReportPanel('panel-report-staff-fund');
           else if (typeof window.loadReportStaffFundData === 'function') await window.loadReportStaffFundData(false);
           break;
+
+        case 'coa':
+  if (window.COAModule && typeof window.COAModule.init === 'function') {
+    await window.COAModule.init();
+  } else if (typeof window.loadCoaData === 'function') {
+    await window.loadCoaData(false);
+  }
+  break;
+          
         case 'settings':
           if (typeof window.switchSettingsSubTab === 'function') window.switchSettingsSubTab('balances');
           if (window.SettingsModule && typeof window.SettingsModule.initSettingsView === 'function') await window.SettingsModule.initSettingsView();
@@ -276,6 +285,7 @@
           break;
         default:
           break;
+        
       }
     } catch (err) {
       console.error(`[ModuleInit Error] Failed to initialize '${tabId}':`, err);
