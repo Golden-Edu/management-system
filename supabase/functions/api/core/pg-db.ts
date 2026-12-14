@@ -1,13 +1,16 @@
 // @ts-nocheck
-import postgres from "postgres";
+import postgres from "https://deno.land/x/postgresjs@v3.4.4/mod.js";
 
 let _sqlClient: any = null;
 
 export function getSqlClient() {
   if (_sqlClient) return _sqlClient;
+  
+  // အရေးကြီး: Cloudflare သို့မဟုတ် Supabase Secrets ထဲမှာ DATABASE_URL ကို အဓိကထားဖတ်ပါ
   const dbUrl = Deno.env.get("DATABASE_URL") || Deno.env.get("SUPABASE_DB_URL");
+  
   if (!dbUrl) {
-    throw new Error("SUPABASE_DB_URL environment variable is missing.");
+    throw new Error("Database URL environment variable is missing.");
   }
 
   _sqlClient = postgres(dbUrl, {
@@ -15,19 +18,9 @@ export function getSqlClient() {
     max: 5,
     idle_timeout: 20,
     connect_timeout: 15,
+    // BigInt & Numeric handling
     types: {
-      bigint: {
-        to: 20,
-        from: [20],
-        serialize: (x: unknown) => String(x),
-        parse: (x: string) => Number(x)
-      },
-      numeric: {
-        to: 1700,
-        from: [1700],
-        serialize: (x: unknown) => String(x),
-        parse: (x: string) => parseFloat(x)
-      }
+      bigint: postgres.BigInt,
     }
   });
   return _sqlClient;
@@ -104,7 +97,7 @@ class PreparedStatement {
     return {
       results: normalized,
       success: true,
-      meta: { changes: rows.count ?? normalized.length }
+      meta: { changes: rows.length }
     };
   }
 
@@ -127,7 +120,7 @@ class PreparedStatement {
       success: true,
       meta: {
         last_row_id: firstId,
-        changes: rows.count ?? normalized.length
+        changes: rows.length
       }
     };
   }
@@ -135,12 +128,10 @@ class PreparedStatement {
 
 export function createPgDb() {
   const sql = getSqlClient();
-
   return {
     prepare(queryText: string) {
       return new PreparedStatement(sql, queryText, []);
     },
-
     async batch(statements: any[]) {
       if (!Array.isArray(statements) || statements.length === 0) return [];
       return await sql.begin(async (tx: any) => {
@@ -152,16 +143,12 @@ export function createPgDb() {
           results.push({
             results: normalized,
             success: true,
-            meta: {
-              last_row_id: normalized[0]?.id ?? null,
-              changes: rows.count ?? normalized.length
-            }
+            meta: { last_row_id: normalized[0]?.id ?? null, changes: rows.length }
           });
         }
         return results;
       });
     },
-
     async raw(pgSql: string, params: any[] = []) {
       const rows = await sql.unsafe(pgSql, sanitizeParams(params));
       return Array.from(rows).map(normalizeRow);
