@@ -33,14 +33,9 @@ import * as SettingsHandlers from "./modules/settings.ts";
 const PUBLIC_ACTIONS = new Set(["checkLogin"]);
 
 function buildCorsHeaders(request: Request): Record<string, string> {
-  const requestOrigin = request.headers.get("Origin") || "";
-  const allowedEnv = Deno.env.get("ALLOWED_ORIGIN") || "*";
-  const allowedList = allowedEnv.split(",").map((s) => s.trim()).filter(Boolean);
-  const isAllowed = allowedList.includes("*") || allowedList.includes(requestOrigin);
-  const resolvedOrigin = isAllowed ? (requestOrigin || allowedList[0] || "*") : allowedList[0];
-
+  const requestOrigin = request.headers.get("Origin") || "*";
   return {
-    "Access-Control-Allow-Origin": resolvedOrigin,
+    "Access-Control-Allow-Origin": requestOrigin,
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With, token, authToken, role, apikey, x-client-info",
     "Access-Control-Max-Age": "86400",
@@ -49,15 +44,12 @@ function buildCorsHeaders(request: Request): Record<string, string> {
   };
 }
 
-function jsonResponse(payload: any, status: number, corsHeaders: Record<string, string>) {
-  return new Response(JSON.stringify(payload), { status, headers: corsHeaders });
-}
-
 Deno.serve(async (request: Request) => {
   const corsHeaders = buildCorsHeaders(request);
 
+  // 🌟 Handle CORS Preflight OPTIONS request instantly with HTTP 200 OK
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: corsHeaders });
+    return new Response(null, { status: 200, headers: corsHeaders });
   }
 
   try {
