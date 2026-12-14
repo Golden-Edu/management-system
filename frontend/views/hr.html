@@ -1,4 +1,4 @@
-<!-- views/hr.html (HR Payroll Expense Book V2.0) -->
+<!-- views/hr.html (HR Payroll Expense Book & Integrated Reports V2.0) -->
 <div class="space-y-2">
 
   <!-- 💡 ၁။ Top KPI Stats Summary Cards Grid -->
@@ -47,16 +47,19 @@
   <!-- 💡 ၂။ Control Search & Action Bar (Unified Toolbar System from theme.css) -->
   <div class="g-toolbar">
     <div class="g-toolbar-left">
-      <div class="g-search-wrap">
+      <div class="g-search-wrap" style="max-width: 190px; min-width: 135px;">
         <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
-        <input type="text" id="hr-payroll-search" oninput="onSearchInputHrPayroll()"
-          placeholder="Search description, category, VR, code..." class="g-search-input">
+        <input type="text" id="hr-payroll-search"
+          oninput="if(window.onSearchInputHrPayroll) window.onSearchInputHrPayroll(); if(window.HrReport && window.HrReport.isActive()) window.HrReport.onSearchDebounced();"
+          placeholder="Search description, staff, VR..." class="g-search-input">
       </div>
 
       <!-- FY Pill Dropdown -->
       <div class="g-fy-pill">
         <i class="fa-regular fa-calendar-days" style="color: #818cf8; font-size: 12px;"></i>
-        <select id="hr-filter-fy" onchange="onFyFilterChangeHrPayroll()" class="g-fy-select"></select>
+        <select id="hr-filter-fy"
+          onchange="if(window.onFyFilterChangeHrPayroll) window.onFyFilterChangeHrPayroll(); if(window.HrReport && window.HrReport.isActive()) window.HrReport.load(true);"
+          class="g-fy-select"></select>
         <i class="fa-solid fa-chevron-down g-fy-caret"></i>
       </div>
 
@@ -82,13 +85,25 @@
           <button type="button" onclick="clearDateFilterHrPayroll()" class="g-popover-reset">Reset</button>
         </div>
       </div>
+
+      <!-- 🌟 Reports Tab Toggle Button (This Month ဘေးတွင်) -->
+      <button type="button" id="hr-btn-reports"
+        onclick="window.HrReport && window.HrReport.toggle()"
+        class="g-dep-btn" title="HR Salary &amp; Bonus/Fund Reports">
+        <i class="fa-solid fa-chart-column" style="font-size: 11px; color: #38bdf8;"></i>
+        <span>Reports</span>
+      </button>
     </div>
 
     <div class="g-toolbar-right">
-      <button type="button" onclick="loadHrPayrollData(false)" class="g-act-btn" title="Refresh Data">
+      <button type="button"
+        onclick="if(window.HrReport && window.HrReport.isActive()) { window.HrReport.load(true); } else if(window.loadHrPayrollData) { window.loadHrPayrollData(false); }"
+        class="g-act-btn" title="Refresh Data">
         <i class="fa-solid fa-rotate" style="font-size: 11px;"></i> Refresh
       </button>
-      <button type="button" onclick="exportToCSVHrPayroll()" class="g-act-btn">
+      <button type="button"
+        onclick="if(window.HrReport && window.HrReport.isActive()) { window.HrReport.exportCsv(); } else if(window.exportToCSVHrPayroll) { window.exportToCSVHrPayroll(); }"
+        class="g-act-btn">
         <i class="fa-solid fa-file-export" style="font-size: 11px;"></i> Export CSV
       </button>
       <button type="button" onclick="openAddModalHrPayroll()" class="g-add-btn">
@@ -97,67 +112,74 @@
     </div>
   </div>
 
-  <!-- 💡 ၃။ Payroll Data Table Grid (Schema V2.0: Sub-Category, Account Code & Account Type Columns Added) -->
-  <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
-    <table class="w-full text-left border-collapse min-w-[1900px]">
-      <thead>
-        <tr class="bg-[#0e172a]" style="height: 52px;">
-          <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
-          <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DATE</th>
-          <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CATEGORY</th>
-          <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">SUB CATEGORY</th>
-          <th scope="col" class="w-28 text-center text-amber-400 text-xs px-2 align-middle whitespace-nowrap">STAFF ID</th>
-          <th scope="col" class="min-w-[260px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DESCRIPTION</th>
-          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">METHOD</th>
-          <th scope="col"
-            class="w-32 text-right text-emerald-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
-            <div>DEBIT</div>
-            <div class="text-[10px] text-emerald-400/90 font-semibold mt-0.5">(INCOME)</div>
-          </th>
-          <th scope="col"
-            class="w-32 text-right text-rose-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
-            <div>CREDIT</div>
-            <div class="text-[10px] text-rose-400/90 font-semibold mt-0.5">(EXPENSE)</div>
-          </th>
-          <th scope="col" class="w-36 text-right text-slate-400 text-xs px-2 align-middle whitespace-nowrap">BALANCES</th>
-          <th scope="col"
-            class="w-32 text-right text-emerald-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
-            <div>UNPAID</div>
-            <div class="text-[10px] text-emerald-400/90 font-semibold mt-0.5">BONUS</div>
-          </th>
-          <th scope="col"
-            class="w-32 text-right text-teal-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
-            <div>UNPAID</div>
-            <div class="text-[10px] text-teal-400/90 font-semibold mt-0.5">FUND</div>
-          </th>
-          <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">VR NO</th>
-          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">MY</th>
-          <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FY</th>
-          <th scope="col" class="w-28 text-center text-indigo-300 text-xs px-2 align-middle whitespace-nowrap">ACCOUNT CODE</th>
-          <th scope="col" class="w-28 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ACCOUNT TYPE</th>
-          <th scope="col"
-            class="w-28 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
-            ACTION</th>
-        </tr>
-      </thead>
-      <tbody id="hr-payroll-table-body" class="divide-y divide-slate-800/40 text-slate-300"></tbody>
-    </table>
+  <!-- 💡 ၃။ HR PAYROLL TABLE VIEW (Default View) -->
+  <div id="hr-list-view-wrap" class="space-y-2">
+    <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
+      <table class="w-full text-left border-collapse min-w-[1900px]">
+        <thead>
+          <tr class="bg-[#0e172a]" style="height: 52px;">
+            <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DATE</th>
+            <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CATEGORY</th>
+            <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">SUB CATEGORY</th>
+            <th scope="col" class="w-28 text-center text-amber-400 text-xs px-2 align-middle whitespace-nowrap">STAFF ID</th>
+            <th scope="col" class="min-w-[260px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DESCRIPTION</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">METHOD</th>
+            <th scope="col"
+              class="w-32 text-right text-emerald-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>DEBIT</div>
+              <div class="text-[10px] text-emerald-400/90 font-semibold mt-0.5">(INCOME)</div>
+            </th>
+            <th scope="col"
+              class="w-32 text-right text-rose-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>CREDIT</div>
+              <div class="text-[10px] text-rose-400/90 font-semibold mt-0.5">(EXPENSE)</div>
+            </th>
+            <th scope="col" class="w-36 text-right text-slate-400 text-xs px-2 align-middle whitespace-nowrap">BALANCES</th>
+            <th scope="col"
+              class="w-32 text-right text-emerald-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>UNPAID</div>
+              <div class="text-[10px] text-emerald-400/90 font-semibold mt-0.5">BONUS</div>
+            </th>
+            <th scope="col"
+              class="w-32 text-right text-teal-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>UNPAID</div>
+              <div class="text-[10px] text-teal-400/90 font-semibold mt-0.5">FUND</div>
+            </th>
+            <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">VR NO</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">MY</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FY</th>
+            <th scope="col" class="w-28 text-center text-indigo-300 text-xs px-2 align-middle whitespace-nowrap">ACCOUNT CODE</th>
+            <th scope="col" class="w-28 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ACCOUNT TYPE</th>
+            <th scope="col"
+              class="w-28 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
+              ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="hr-payroll-table-body" class="divide-y divide-slate-800/40 text-slate-300"></tbody>
+      </table>
+    </div>
+
+    <!-- Pagination Controls -->
+    <div
+      class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
+      <div id="hr-pay-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">Showing entries...</div>
+      <div class="flex items-center gap-2">
+        <button onclick="changePageHrPayroll(-1)" id="hr-pay-btn-prev"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+        </button>
+        <button onclick="changePageHrPayroll(1)" id="hr-pay-btn-next"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+        </button>
+      </div>
+    </div>
   </div>
 
-  <!-- 💡 ၄။ Pagination Controls -->
-  <div
-    class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
-    <div id="hr-pay-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">Showing entries...</div>
-    <div class="flex items-center gap-2">
-      <button onclick="changePageHrPayroll(-1)" id="hr-pay-btn-prev"
-        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
-        <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
-      </button>
-      <button onclick="changePageHrPayroll(1)" id="hr-pay-btn-next"
-        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
-        Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
-      </button>
-    </div>
+  <!-- 💡 ၄။ HR REPORTS VIEW (Salary Report & Bonus/Fund Report) -->
+  <div id="hr-report-view-wrap" class="space-y-4 hidden">
+    <!-- Dynamic Sub-Tabs & Tables populated by js/modules/hr-report.js -->
   </div>
 
 </div>
