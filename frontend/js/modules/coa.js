@@ -2,14 +2,6 @@
  * ==============================================================================
  * GOLDEN ERP SYSTEM - DYNAMIC CHART OF ACCOUNTS (COA) MODULE (V2.0)
  * File: frontend/js/modules/coa.js
- *
- * 💡 Features:
- *   1. Dedicated Left Sidebar Module (Primary Navigation)
- *   2. Top 4 Real-Time KPI Cards (Total Accounts, P&L Impact, Categories, Active Accounts)
- *   3. Filter by Account Type, Book Scope, Active Status & Server-Side Search
- *   4. Full CRUD (Add / Edit / Toggle Status / Safe Archive Delete)
- *   5. On-Demand Chunked Full CSV Export
- *   6. Auto Invalidation of Global COA Caches upon Save/Update/Delete
  * ==============================================================================
  */
 
@@ -20,7 +12,6 @@
   var coaLimit = 20;
   var coaTotalRows = 0;
   var coaActiveData = [];
-  var coaAllRowsCache = [];
   var searchTimeoutCoa = null;
   var isCoaSubmitting = false;
 
@@ -75,7 +66,6 @@
         window.toggleLoading(true);
       }
 
-      // Backend supports 'getCoaAccountsList' or 'getCOAAccounts'
       const res = await window.callApi('getCoaAccountsList', reqPayload, 'POST');
 
       if (res && res.success) {
@@ -100,27 +90,27 @@
   }
 
   // ============================================================================
-  // 2. TOP 4 KPI CARDS & TABLE RENDERING
+  // 2. TOP 4 KPI CARDS & TABLE RENDERING (Clean 2-Icon Action Column)
   // ============================================================================
 
   function renderCoaKPIs(res) {
     const list = res.data || [];
     
-    // Total Accounts Count
+    // 1. Total Accounts Count
     const totalEl = document.getElementById('coa-kpi-total');
     if (totalEl) totalEl.textContent = Number(res.totalRows || list.length).toLocaleString();
 
-    // P&L Accounts (Revenue + Expense)
+    // 2. P&L Accounts (Revenue + Expense)
     const plCount = list.filter(r => Number(r.is_pl_impact ?? r.isPlImpact ?? 1) === 1).length;
     const plEl = document.getElementById('coa-kpi-pl');
     if (plEl) plEl.textContent = Number(plCount).toLocaleString();
 
-    // Unique Categories Count
+    // 3. Unique Categories Count
     const uniqueCats = new Set(list.map(r => String(r.category || '').trim()).filter(Boolean));
     const catEl = document.getElementById('coa-kpi-categories');
     if (catEl) catEl.textContent = Number(uniqueCats.size).toLocaleString();
 
-    // Active Accounts Count
+    // 4. Active Accounts Count
     const activeCount = list.filter(r => Number(r.is_active ?? (r.isActive ? 1 : 0)) === 1).length;
     const actEl = document.getElementById('coa-kpi-active');
     if (actEl) actEl.textContent = Number(activeCount).toLocaleString();
@@ -172,19 +162,17 @@
         ? '<span class="ml-1 text-[10px] text-amber-400" title="System Locked Account"><i class="fa-solid fa-lock"></i></span>'
         : '';
 
+      // 🎯 သန့်ရှင်းသော ၂-Icon Action စနစ် (Edit နှင့် Delete သာ ထားရှိသည်)
       const actionsHtml = canManage
-        ? `<div class="flex items-center justify-center gap-2">
-            <button type="button" onclick="editCoaEntry(${row.id})" class="p-1.5 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 rounded-lg transition" title="Edit">
+        ? `<div class="flex items-center justify-center gap-2.5">
+            <button type="button" onclick="editCoaEntry(${row.id})" class="text-indigo-400 hover:text-indigo-300 transition" title="Edit Account">
               <i class="fa-solid fa-pen-to-square"></i>
             </button>
             ${!isLocked
-              ? `<button type="button" onclick="toggleCoaStatus(${row.id})" class="p-1.5 ${isActive ? 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20' : 'bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'} rounded-lg transition" title="${isActive ? 'Disable Account' : 'Activate Account'}">
-                  <i class="fa-solid ${isActive ? 'fa-pause' : 'fa-play'}"></i>
-                </button>
-                <button type="button" onclick="deleteCoaEntry(${row.id}, '${escAttr(row.account_code || row.accountCode)}')" class="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg transition" title="Delete">
+              ? `<button type="button" onclick="deleteCoaEntry(${row.id}, '${escAttr(row.account_code || row.accountCode)}')" class="text-rose-400 hover:text-rose-300 transition" title="Delete / Archive">
                   <i class="fa-solid fa-trash"></i>
                 </button>`
-              : '<span class="text-slate-600 text-xs" title="System Locked"><i class="fa-solid fa-shield-halved"></i></span>'
+              : `<span class="text-slate-600 text-xs" title="System Locked (Cannot Delete)"><i class="fa-solid fa-shield-halved"></i></span>`
             }
           </div>`
         : '<span class="text-slate-500">-</span>';
@@ -228,23 +216,68 @@
   }
 
   // ============================================================================
-  // 3. ADD / EDIT / DELETE / TOGGLE MODAL CONTROLLER
+  // 3. AUTO P&L ENGINE & MODAL CONTROLLERS
   // ============================================================================
+
+  // 🎯 Account Type ရွေးလိုက်သည်နှင့် P&L Impact အား အလိုအလျောက် သတ်မှတ်ပေးသည့် Function
+  function onCoaModalTypeChange() {
+    const type = document.getElementById('coa-entry-type')?.value || 'EXPENSE';
+    const isPlImpact = (type === 'REVENUE' || type === 'EXPENSE');
+
+    const hiddenPl = document.getElementById('coa-entry-pl');
+    const plText = document.getElementById('coa-pl-status-text');
+    const plIcon = document.getElementById('coa-pl-badge-icon');
+
+    if (hiddenPl) hiddenPl.value = isPlImpact ? '1' : '0';
+
+    if (isPlImpact) {
+      if (plText) {
+        plText.textContent = "Included in P&L (1)";
+        plText.className = "text-xs font-black text-emerald-400";
+      }
+      if (plIcon) {
+        plIcon.className = "w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center font-bold text-xs";
+        plIcon.innerHTML = '<i class="fa-solid fa-check"></i>';
+      }
+    } else {
+      if (plText) {
+        plText.textContent = "Balance Sheet Only (0)";
+        plText.className = "text-xs font-bold text-slate-500";
+      }
+      if (plIcon) {
+        plIcon.className = "w-7 h-7 rounded-lg bg-slate-800 text-slate-500 flex items-center justify-center font-bold text-xs";
+        plIcon.innerHTML = '<i class="fa-solid fa-minus"></i>';
+      }
+    }
+  }
+
+  function onCoaActiveToggleChange(checkbox) {
+    const textEl = document.getElementById('coa-active-status-text');
+    if (!textEl) return;
+    if (checkbox.checked) {
+      textEl.textContent = "Active (ဖွင့်ထားသည်)";
+      textEl.className = "text-xs font-black text-sky-400";
+    } else {
+      textEl.textContent = "Disabled (ပိတ်ထားသည်)";
+      textEl.className = "text-xs font-bold text-slate-500";
+    }
+  }
 
   function openAddModalCOA() {
     const form = document.getElementById('coa-page-form');
     if (form) form.reset();
 
     document.getElementById('coa-entry-id').value = '';
-    document.getElementById('coa-entry-code').value = '';
-    document.getElementById('coa-entry-code').readOnly = false;
+    document.getElementById('coa-entry-code').value = 'AUTO (စနစ်မှ အလိုအလျောက် ထုတ်ပေးမည်)';
     document.getElementById('coa-entry-type').value = 'EXPENSE';
     document.getElementById('coa-entry-category').value = '';
     document.getElementById('coa-entry-subcategory').value = '';
     document.getElementById('coa-entry-scope').value = 'GLOBAL';
     document.getElementById('coa-entry-reportgroup').value = '';
-    document.getElementById('coa-entry-pl').checked = true;
     document.getElementById('coa-entry-active').checked = true;
+
+    onCoaModalTypeChange();
+    onCoaActiveToggleChange({ checked: true });
 
     const titleEl = document.getElementById('coa-page-form-title');
     if (titleEl) titleEl.textContent = 'Add Chart of Account Entry';
@@ -258,14 +291,20 @@
 
     document.getElementById('coa-entry-id').value = row.id;
     document.getElementById('coa-entry-code').value = row.account_code || row.accountCode || '';
-    document.getElementById('coa-entry-code').readOnly = Number(row.is_system_locked ?? (row.isSystemLocked ? 1 : 0)) === 1;
     document.getElementById('coa-entry-type').value = row.account_type || row.accountType || 'EXPENSE';
     document.getElementById('coa-entry-category').value = row.category || '';
     document.getElementById('coa-entry-subcategory').value = row.sub_category || row.subCategory || '';
     document.getElementById('coa-entry-scope').value = row.book_scope || row.bookScope || 'GLOBAL';
     document.getElementById('coa-entry-reportgroup').value = row.report_group || row.reportGroup || '';
-    document.getElementById('coa-entry-pl').checked = Number(row.is_pl_impact ?? (row.isPlImpact ? 1 : 0)) === 1;
-    document.getElementById('coa-entry-active').checked = Number(row.is_active ?? (row.isActive ? 1 : 0)) === 1;
+    
+    const isActive = Number(row.is_active ?? (row.isActive ? 1 : 0)) === 1;
+    const activeCb = document.getElementById('coa-entry-active');
+    if (activeCb) {
+      activeCb.checked = isActive;
+      onCoaActiveToggleChange(activeCb);
+    }
+
+    onCoaModalTypeChange();
 
     const titleEl = document.getElementById('coa-page-form-title');
     if (titleEl) titleEl.textContent = 'Edit Chart of Account Entry';
@@ -283,13 +322,14 @@
     isCoaSubmitting = true;
 
     const id = document.getElementById('coa-entry-id')?.value;
-    const accountCode = document.getElementById('coa-entry-code')?.value.trim();
+    const rawCode = document.getElementById('coa-entry-code')?.value.trim();
+    const accountCode = rawCode.startsWith('AUTO') ? '' : rawCode;
     const accountType = document.getElementById('coa-entry-type')?.value || 'EXPENSE';
     const category = document.getElementById('coa-entry-category')?.value.trim();
     const subCategory = document.getElementById('coa-entry-subcategory')?.value.trim();
     const bookScope = document.getElementById('coa-entry-scope')?.value || 'GLOBAL';
     const reportGroup = document.getElementById('coa-entry-reportgroup')?.value.trim();
-    const isPlImpact = document.getElementById('coa-entry-pl')?.checked ? 1 : 0;
+    const isPlImpact = parseInt(document.getElementById('coa-entry-pl')?.value || '1', 10);
     const isActive = document.getElementById('coa-entry-active')?.checked ? 1 : 0;
 
     if (!category || !subCategory) {
@@ -335,27 +375,8 @@
     }
   }
 
-  async function toggleCoaStatus(id) {
-    try {
-      if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
-      const res = await window.callApi('toggleCOAAccount', { id: Number(id), mode: 'toggle' }, 'POST');
-      if (res && res.success) {
-        if (typeof window.showToast === 'function') window.showToast('SUCCESS', res.message || 'Account status updated.');
-        if (window.COAUI?.invalidateCOACache) window.COAUI.invalidateCOACache();
-        if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
-        await loadCoaData(false, true);
-      } else {
-        throw new Error(res?.message || 'Status ပြောင်းလဲမှု မအောင်မြင်ပါ။');
-      }
-    } catch (err) {
-      if (typeof window.showToast === 'function') window.showToast('ERROR', err.message);
-    } finally {
-      if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
-    }
-  }
-
   async function deleteCoaEntry(id, accountCode) {
-    if (!confirm(`Account (${accountCode}) ကို ဖျက်သိမ်းမည်မှာ သေချာပါသလား?\n\nသတိပြုရန်: စာရင်းဟောင်းများတွင် သုံးစွဲထားပြီးဖြစ်ပါက မှတ်တမ်းမပျက်စေရန် အလိုအလျောက် Archive (Disabled) ပြုလုပ်ပေးပါမည်။`)) {
+    if (!confirm(`Account (${accountCode}) ကို ဖျက်သိမ်းမည်မှာ သေချာပါသလား?\n\nသတိပြုရန်: စာရင်းဟောင်းများတွင် သုံးစွဲထားပြီးဖြစ်ပါက စာရင်းမပျက်စေရန် အလိုအလျောက် Archive (Disabled) အဖြစ် သိမ်းဆည်းပေးပါမည်။`)) {
       return;
     }
 
@@ -377,24 +398,15 @@
     }
   }
 
-  // ============================================================================
-  // 4. ON-DEMAND CHUNKED CSV EXPORT
-  // ============================================================================
-
   async function exportToCSVCOA() {
     try {
       if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
 
-      const searchVal = (document.getElementById('coa-search')?.value || '').trim();
-      const accountType = document.getElementById('coa-type-filter')?.value || 'ALL';
-      const bookScope = document.getElementById('coa-scope-filter')?.value || 'ALL';
-      const status = document.getElementById('coa-status-filter')?.value || 'ALL';
-
       const res = await window.callApi('getCOAAccounts', {
-        searchVal,
-        accountType,
-        bookScope,
-        status,
+        searchVal: (document.getElementById('coa-search')?.value || '').trim(),
+        accountType: document.getElementById('coa-type-filter')?.value || 'ALL',
+        bookScope: document.getElementById('coa-scope-filter')?.value || 'ALL',
+        status: document.getElementById('coa-status-filter')?.value || 'ALL',
         includeInactive: true,
         forceRefresh: true
       }, 'GET');
@@ -430,20 +442,10 @@
     }
   }
 
-  // ============================================================================
-  // 🌐 GLOBAL EXPORTS
-  // ============================================================================
-
+  // Window Exports
   window.COAModule = {
-    init,
-    loadCoaData,
-    openAddModalCOA,
-    editCoaEntry,
-    closeCoaModal,
-    saveCoaForm,
-    toggleCoaStatus,
-    deleteCoaEntry,
-    exportToCSVCOA
+    init, loadCoaData, openAddModalCOA, editCoaEntry, closeCoaModal,
+    saveCoaForm, deleteCoaEntry, exportToCSVCOA, onCoaModalTypeChange, onCoaActiveToggleChange
   };
 
   window.loadCoaData = loadCoaData;
@@ -454,8 +456,9 @@
   window.editCoaEntry = editCoaEntry;
   window.closeCoaModal = closeCoaModal;
   window.saveCoaForm = saveCoaForm;
-  window.toggleCoaStatus = toggleCoaStatus;
   window.deleteCoaEntry = deleteCoaEntry;
   window.exportToCSVCOA = exportToCSVCOA;
+  window.onCoaModalTypeChange = onCoaModalTypeChange;
+  window.onCoaActiveToggleChange = onCoaActiveToggleChange;
 
 })(window);
