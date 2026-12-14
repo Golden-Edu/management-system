@@ -331,7 +331,10 @@
     const isActualMutation = /^(save|create|update|delete|toggle|recalculate|close|checkout)/i.test(action);
 
     const forceRefresh = isAuthAction || payload.forceRefresh === true;
-    const { forceRefresh: _, ...serverPayload } = payload;
+    const { forceRefresh: _, ...rawServerPayload } = payload;
+    const serverPayload = (window.Utils?.normalizeObjectDigits)
+      ? window.Utils.normalizeObjectDigits(rawServerPayload)
+      : rawServerPayload;
     const cacheKey = isAuthAction ? '' : `${action}_${JSON.stringify(serverPayload)}`;
 
     try {
