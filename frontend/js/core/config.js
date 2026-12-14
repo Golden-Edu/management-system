@@ -81,7 +81,7 @@ window.COA_BOOK_SCOPE_MAP = {
 };
 
 // Backend = Supabase Edge Function "api" (project ref: pikdntdxrewyuxamcjky)
-const SUPABASE_API_URL = 'https://<YOUR-NEW-PROJECT-REF>.supabase.co/functions/v1/api';
+const SUPABASE_API_URL = 'https://uapgzjzjbrjupfwnrrnq.supabase.co/functions/v1/api';
 
 function getApiUrl() {
   const hostname = window.location.hostname;
