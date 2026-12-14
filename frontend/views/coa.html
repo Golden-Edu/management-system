@@ -1,0 +1,265 @@
+<!-- views/coa.html (Chart of Accounts Master Hub V2.0) -->
+<div class="space-y-2">
+
+  <!-- 💡 ၁။ Top 4 KPI Stats Cards Grid (Bank Book စတိုင် Glassmorphism ကတ်များ) -->
+  <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+    <!-- 1. Total Accounts -->
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-indigo-500/10 text-indigo-400">
+        <i class="fa-solid fa-sitemap text-xl"></i>
+      </div>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Accounts</p>
+        <h3 id="coa-kpi-total" class="text-base font-extrabold text-white mt-1">0</h3>
+      </div>
+    </div>
+
+    <!-- 2. Revenue & Expense (P&L Impact) -->
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-emerald-500/10 text-emerald-400">
+        <i class="fa-solid fa-file-invoice-dollar text-xl"></i>
+      </div>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">P&amp;L Accounts</p>
+        <h3 id="coa-kpi-pl" class="text-base font-extrabold text-white mt-1">0</h3>
+      </div>
+    </div>
+
+    <!-- 3. Categories Count -->
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-sky-500/10 text-sky-400">
+        <i class="fa-solid fa-layer-group text-xl"></i>
+      </div>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Categories</p>
+        <h3 id="coa-kpi-categories" class="text-base font-extrabold text-white mt-1">0</h3>
+      </div>
+    </div>
+
+    <!-- 4. Active Status -->
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-teal-500/10 text-teal-400">
+        <i class="fa-solid fa-circle-check text-xl"></i>
+      </div>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Active Status</p>
+        <h3 id="coa-kpi-active" class="text-base font-extrabold text-white mt-1">0</h3>
+      </div>
+    </div>
+  </div>
+
+  <!-- 💡 ၂။ Control Search, Filters & Action Bar (Unified .g-toolbar) -->
+  <div class="g-toolbar">
+    <div class="g-toolbar-left">
+      <!-- Search Input -->
+      <div class="g-search-wrap">
+        <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
+        <input type="text" id="coa-search" oninput="onSearchInputCOA()"
+          placeholder="Search code, category, sub-category..." class="g-search-input">
+      </div>
+
+      <!-- Type Filter Pill -->
+      <div class="g-fy-pill">
+        <i class="fa-solid fa-tags" style="color: #818cf8; font-size: 11px;"></i>
+        <select id="coa-type-filter" onchange="onCoaFilterChange()" class="g-fy-select">
+          <option value="ALL">All Account Types</option>
+          <option value="REVENUE">REVENUE (ဝင်ငွေ)</option>
+          <option value="EXPENSE">EXPENSE (အသုံးစရိတ်)</option>
+          <option value="ASSET">ASSET (ရပိုင်ခွင့်)</option>
+          <option value="LIABILITY">LIABILITY (ပေးရန်တာဝန်)</option>
+          <option value="EQUITY">EQUITY (အရင်း/ထုတ်ယူငွေ)</option>
+          <option value="TRANSFER">TRANSFER (စာအုပ်ချင်းလွှဲ)</option>
+        </select>
+        <i class="fa-solid fa-chevron-down g-fy-caret"></i>
+      </div>
+
+      <!-- Scope Filter Pill -->
+      <div class="g-fy-pill">
+        <i class="fa-solid fa-book-bookmark" style="color: #38bdf8; font-size: 11px;"></i>
+        <select id="coa-scope-filter" onchange="onCoaFilterChange()" class="g-fy-select">
+          <option value="ALL">All Book Scopes</option>
+          <option value="GLOBAL">GLOBAL / ALL</option>
+          <option value="BANK">BANK</option>
+          <option value="CASH">CASH</option>
+          <option value="OFFICE">OFFICE</option>
+          <option value="KITCHEN">KITCHEN</option>
+          <option value="INCOME">INCOME</option>
+          <option value="PAYROLL">PAYROLL</option>
+          <option value="CASHIER">CASHIER</option>
+        </select>
+        <i class="fa-solid fa-chevron-down g-fy-caret"></i>
+      </div>
+
+      <!-- Status Filter Pill -->
+      <div class="g-fy-pill">
+        <i class="fa-solid fa-toggle-on" style="color: #34d399; font-size: 11px;"></i>
+        <select id="coa-status-filter" onchange="onCoaFilterChange()" class="g-fy-select">
+          <option value="ALL">All Status</option>
+          <option value="1" selected>Active Only</option>
+          <option value="0">Disabled Only</option>
+        </select>
+        <i class="fa-solid fa-chevron-down g-fy-caret"></i>
+      </div>
+    </div>
+
+    <!-- Right Actions -->
+    <div class="g-toolbar-right">
+      <button type="button" onclick="loadCoaData(false, true)" class="g-act-btn" title="Refresh COA">
+        <i class="fa-solid fa-rotate" style="font-size: 11px;"></i> Refresh
+      </button>
+      <button type="button" onclick="exportToCSVCOA()" class="g-act-btn">
+        <i class="fa-solid fa-file-export" style="font-size: 11px;"></i> Export CSV
+      </button>
+      <button type="button" onclick="openAddModalCOA()" class="g-add-btn">
+        <i class="fa-solid fa-plus" style="font-size: 11px;"></i> Add New Entry
+      </button>
+    </div>
+  </div>
+
+  <!-- 💡 ၃။ COA Data Grid Table -->
+  <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
+    <table class="w-full text-left border-collapse min-w-[1300px]">
+      <thead>
+        <tr class="bg-[#0e172a]" style="height: 52px;">
+          <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
+          <th scope="col" class="w-28 text-slate-400 text-xs px-3 align-middle whitespace-nowrap">CODE</th>
+          <th scope="col" class="w-32 text-slate-400 text-xs px-3 align-middle whitespace-nowrap">ACCOUNT TYPE</th>
+          <th scope="col" class="w-48 text-slate-300 text-xs px-3 align-middle whitespace-nowrap">CATEGORY (ခေါင်းစဉ်)</th>
+          <th scope="col" class="min-w-[260px] text-slate-200 text-xs px-3 align-middle whitespace-nowrap">SUB-CATEGORY (ခေါင်းစဉ်ခွဲ)</th>
+          <th scope="col" class="w-32 text-slate-400 text-xs px-3 align-middle whitespace-nowrap">BOOK SCOPE</th>
+          <th scope="col" class="w-32 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">P&amp;L IMPACT</th>
+          <th scope="col" class="w-28 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">STATUS</th>
+          <th scope="col"
+            class="w-24 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
+            ACTION</th>
+        </tr>
+      </thead>
+      <tbody id="coa-page-table-body" class="divide-y divide-slate-800/40 text-slate-300">
+        <!-- Dynamic Rows generated by js/modules/coa.js -->
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 💡 ၄။ Pagination Controller Tray -->
+  <div
+    class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
+    <div id="coa-page-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">
+      Showing entries...
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button onclick="changePageCOA(-1)" id="coa-btn-prev"
+        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+        <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+      </button>
+      <button onclick="changePageCOA(1)" id="coa-btn-next"
+        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+        Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<!-- 💡 ၅။ PURE TAILWIND ENTRY MODAL (Add / Edit COA Account) -->
+<div id="coa-page-modal"
+  class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+
+    <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
+      <h3 id="coa-page-form-title" class="text-sm font-black text-white uppercase tracking-wider">
+        Add Chart of Account Entry
+      </h3>
+      <button type="button" onclick="closeCoaModal()" class="text-slate-500 hover:text-white transition">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <form id="coa-page-form" onsubmit="saveCoaForm(event)" class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+      <input type="hidden" id="coa-entry-id" value="">
+
+      <!-- Row 1: Account Code & Account Type -->
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">
+            Account Code <span class="text-slate-500 font-normal lowercase">(Auto if blank)</span>
+          </label>
+          <input type="text" id="coa-entry-code" placeholder="e.g. 5105"
+            class="w-full font-mono font-bold bg-[#0f172a] border border-slate-800 text-indigo-300 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-indigo-400 uppercase tracking-wide">Account Type</label>
+          <select id="coa-entry-type" required
+            class="w-full font-bold bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+            <option value="EXPENSE" selected>EXPENSE (အသုံးစရိတ်)</option>
+            <option value="REVENUE">REVENUE (ဝင်ငွေ)</option>
+            <option value="ASSET">ASSET (ရပိုင်ခွင့်/စတော့)</option>
+            <option value="LIABILITY">LIABILITY (ပေးရန်တာဝန်/ချေးငွေ)</option>
+            <option value="EQUITY">EQUITY (အရင်း/ထုတ်ယူငွေ)</option>
+            <option value="TRANSFER">TRANSFER (စာအုပ်ချင်းလွှဲ)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Row 2: Category & Sub-Category -->
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Category (အဓိက ခေါင်းစဉ်)</label>
+          <input type="text" id="coa-entry-category" required placeholder="e.g. Admin Exp, Lab Fees..."
+            class="w-full font-bold bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Sub-Category (ခေါင်းစဉ်ခွဲ)</label>
+          <input type="text" id="coa-entry-subcategory" required placeholder="e.g. Internet & Wifi, General..."
+            class="w-full font-bold bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+      </div>
+
+      <!-- Row 3: Book Scope & Report Group -->
+      <div class="grid grid-cols-2 gap-4">
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Book Scope</label>
+          <select id="coa-entry-scope"
+            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-bold">
+            <option value="GLOBAL">GLOBAL (စာအုပ်အားလုံး)</option>
+            <option value="BANK">BANK (ဘဏ်စာအုပ်)</option>
+            <option value="CASH">CASH (ငွေသားစာအုပ်)</option>
+            <option value="OFFICE">OFFICE (ရုံးသုံးစာအုပ်)</option>
+            <option value="KITCHEN">KITCHEN (မီးဖိုချောင်စာအုပ်)</option>
+            <option value="INCOME">INCOME (ဝင်ငွေစာအုပ်)</option>
+            <option value="PAYROLL">PAYROLL (လစာစာအုပ်)</option>
+            <option value="CASHIER">CASHIER (ငွေကိုင်စာအုပ်များ)</option>
+          </select>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Report Group (Optional)</label>
+          <input type="text" id="coa-entry-reportgroup" placeholder="e.g. OFFICE_ADMIN, CUSTOM_EXPENSE"
+            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        </div>
+      </div>
+
+      <!-- Row 4: P&L Impact & Active Status -->
+      <div class="grid grid-cols-2 gap-4 pt-1">
+        <label class="flex items-center gap-2 p-3 bg-[#0f172a] border border-slate-800 rounded-xl cursor-pointer">
+          <input type="checkbox" id="coa-entry-pl" checked class="h-4 w-4 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500">
+          <span class="font-bold text-emerald-400">Impact P&amp;L Statement</span>
+        </label>
+        <label class="flex items-center gap-2 p-3 bg-[#0f172a] border border-slate-800 rounded-xl cursor-pointer">
+          <input type="checkbox" id="coa-entry-active" checked class="h-4 w-4 rounded border-slate-700 text-sky-600 focus:ring-sky-500">
+          <span class="font-bold text-sky-400">Active Status</span>
+        </label>
+      </div>
+
+      <!-- Sticky Footer -->
+      <div class="flex justify-end items-center gap-3 pt-4 border-t border-slate-800">
+        <button type="button" onclick="closeCoaModal()"
+          class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Cancel</button>
+        <button type="submit"
+          class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 transition-all">
+          Save Account
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
