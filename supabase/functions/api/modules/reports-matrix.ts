@@ -499,51 +499,134 @@ export async function getMonthlyIncomeReportData(db: any, body: any = {}) {
 
 export async function getStudentReportDetails(db: any, body: any = {}) {
   try {
-    const activeFy = normalizeFyClean(body.fy || getCurrentAcademicYear());
+    const currentFy = normalizeFyClean(getCurrentAcademicYear());
+    const startY = parseInt(currentFy.split("-")[0], 10) || new Date().getFullYear();
+    const defaultPrevFy = `${startY - 1}-${startY}`;
+
+    const rawRequestedFy = String(body.compareFy || body.fy || "").trim();
+    const selectedFy = (!rawRequestedFy || rawRequestedFy.toLowerCase() === "all")
+      ? defaultPrevFy
+      : normalizeFyClean(rawRequestedFy);
+
+    const fyCandidates = Array.from(new Set([
+      selectedFy, `FY ${selectedFy}`,
+      currentFy, `FY ${currentFy}`
+    ]));
+    const ph = fyCandidates.map(() => "?").join(", ");
+
+    const activeCond = `(LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active' AND COALESCE(TRIM(transfer_date), '') = '')`;
 
     const rowsRes = await db.prepare(`
       SELECT
+        TRIM(COALESCE(fy, '')) as raw_fy,
         TRIM(COALESCE(class, '')) as cls,
-        COALESCE(SUM(CASE WHEN LOWER(COALESCE(category, '')) LIKE '%semi%' THEN 1 ELSE 0 END), 0) as sb,
-        COALESCE(SUM(CASE WHEN LOWER(COALESCE(category, '')) LIKE '%boarder%' AND LOWER(COALESCE(category, '')) NOT LIKE '%semi%' THEN 1 ELSE 0 END), 0) as b,
-        COALESCE(SUM(CASE WHEN LOWER(COALESCE(category, '')) NOT LIKE '%semi%' AND LOWER(COALESCE(category, '')) NOT LIKE '%boarder%' THEN 1 ELSE 0 END), 0) as ds,
-        COALESCE(SUM(CASE WHEN LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active' THEN 1 ELSE 0 END), 0) as act,
-        COALESCE(SUM(CASE WHEN LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) != 'active' THEN 1 ELSE 0 END), 0) as inact,
-        COALESCE(SUM(CASE WHEN LOWER(COALESCE(NULLIF(TRIM(gender), ''), 'male')) LIKE '%f%' OR COALESCE(gender, '') LIKE '%မ%' THEN 1 ELSE 0 END), 0) as f,
-        COALESCE(SUM(CASE WHEN NOT (LOWER(COALESCE(NULLIF(TRIM(gender), ''), 'male')) LIKE '%f%' OR COALESCE(gender, '') LIKE '%မ%') THEN 1 ELSE 0 END), 0) as m
+        COALESCE(SUM(CASE WHEN ${activeCond} AND LOWER(COALESCE(category, '')) LIKE '%semi%' THEN 1 ELSE 0 END), 0) as act_sb,
+        COALESCE(SUM(CASE WHEN ${activeCond} AND LOWER(COALESCE(category, '')) LIKE '%boarder%' AND LOWER(COALESCE(category, '')) NOT LIKE '%semi%' THEN 1 ELSE 0 END), 0) as act_b,
+        COALESCE(SUM(CASE WHEN ${activeCond} AND LOWER(COALESCE(category, '')) NOT LIKE '%semi%' AND LOWER(COALESCE(category, '')) NOT LIKE '%boarder%' THEN 1 ELSE 0 END), 0) as act_ds,
+
+        COALESCE(SUM(CASE WHEN NOT ${activeCond} AND LOWER(COALESCE(category, '')) LIKE '%semi%' THEN 1 ELSE 0 END), 0) as inact_sb,
+        COALESCE(SUM(CASE WHEN NOT ${activeCond} AND LOWER(COALESCE(category, '')) LIKE '%boarder%' AND LOWER(COALESCE(category, '')) NOT LIKE '%semi%' THEN 1 ELSE 0 END), 0) as inact_b,
+        COALESCE(SUM(CASE WHEN NOT ${activeCond} AND LOWER(COALESCE(category, '')) NOT LIKE '%semi%' AND LOWER(COALESCE(category, '')) NOT LIKE '%boarder%' THEN 1 ELSE 0 END), 0) as inact_ds,
+
+        COALESCE(SUM(CASE WHEN ${activeCond} AND (LOWER(COALESCE(gender, '')) LIKE '%f%' OR COALESCE(gender, '') LIKE '%မ%') THEN 1 ELSE 0 END), 0) as act_f,
+        COALESCE(SUM(CASE WHEN ${activeCond} AND NOT (LOWER(COALESCE(gender, '')) LIKE '%f%' OR COALESCE(gender, '') LIKE '%မ%') THEN 1 ELSE 0 END), 0) as act_m,
+
+        COALESCE(SUM(CASE WHEN NOT ${activeCond} AND (LOWER(COALESCE(gender, '')) LIKE '%f%' OR COALESCE(gender, '') LIKE '%မ%') THEN 1 ELSE 0 END), 0) as inact_f,
+        COALESCE(SUM(CASE WHEN NOT ${activeCond} AND NOT (LOWER(COALESCE(gender, '')) LIKE '%f%' OR COALESCE(gender, '') LIKE '%မ%') THEN 1 ELSE 0 END), 0) as inact_m
       FROM student
-      WHERE fy = ?
-      GROUP BY TRIM(COALESCE(class, ''))
-    `).bind(activeFy).all();
+      WHERE fy IN (${ph})
+      GROUP BY TRIM(COALESCE(fy, '')), TRIM(COALESCE(class, ''))
+    `).bind(...fyCandidates).all();
 
-    const byClass = new Map((rowsRes.results || []).map((r: any) => [r.cls, r]));
-    const headers = ["NO", "FY", "CLASS", "BOARDER", "SEMI BOARDER", "DAY STUDENT", "TOTAL ACTIVE", "INACTIVE", "MALE", "FEMALE"];
-    const classes = ["Pre School", "KG Student", "Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"];
-
-    let totB = 0, totSB = 0, totDS = 0, totAct = 0, totInact = 0, totM = 0, totF = 0;
-
-    const t1Data = classes.map((cls, i) => {
-      const r: any = byClass.get(cls) || {};
-      const b = parseInt(r.b || 0, 10);
-      const sb = parseInt(r.sb || 0, 10);
-      const ds = parseInt(r.ds || 0, 10);
-      const act = parseInt(r.act || 0, 10);
-      const inact = parseInt(r.inact || 0, 10);
-      const m = parseInt(r.m || 0, 10);
-      const f = parseInt(r.f || 0, 10);
-
-      totB += b; totSB += sb; totDS += ds; totAct += act; totInact += inact; totM += m; totF += f;
-      return [i + 1, activeFy, cls, b, sb, ds, act, inact, m, f];
+    const dataMap = new Map<string, any>();
+    (rowsRes.results || []).forEach((r: any) => {
+      const cleanFy = normalizeFyClean(r.raw_fy);
+      const key = `${cleanFy}|${r.cls}`;
+      const prev = dataMap.get(key) || {
+        act_b: 0, act_sb: 0, act_ds: 0,
+        inact_b: 0, inact_sb: 0, inact_ds: 0,
+        act_m: 0, act_f: 0, inact_m: 0, inact_f: 0
+      };
+      dataMap.set(key, {
+        act_b: prev.act_b + parseInt(r.act_b || 0, 10),
+        act_sb: prev.act_sb + parseInt(r.act_sb || 0, 10),
+        act_ds: prev.act_ds + parseInt(r.act_ds || 0, 10),
+        inact_b: prev.inact_b + parseInt(r.inact_b || 0, 10),
+        inact_sb: prev.inact_sb + parseInt(r.inact_sb || 0, 10),
+        inact_ds: prev.inact_ds + parseInt(r.inact_ds || 0, 10),
+        act_m: prev.act_m + parseInt(r.act_m || 0, 10),
+        act_f: prev.act_f + parseInt(r.act_f || 0, 10),
+        inact_m: prev.inact_m + parseInt(r.inact_m || 0, 10),
+        inact_f: prev.inact_f + parseInt(r.inact_f || 0, 10)
+      });
     });
 
-    const totalRow = ["Total", "", "", totB, totSB, totDS, totAct, totInact, totM, totF];
+    const classes = [
+      "Pre School", "KG Student", "Grade 1", "Grade 2", "Grade 3", "Grade 4",
+      "Grade 5", "Grade 6", "Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"
+    ];
+
+    const emptyStats = () => ({
+      act_b: 0, act_sb: 0, act_ds: 0, act_cat_tot: 0,
+      inact_b: 0, inact_sb: 0, inact_ds: 0, inact_cat_tot: 0,
+      act_m: 0, act_f: 0, act_gen_tot: 0,
+      inact_m: 0, inact_f: 0, inact_gen_tot: 0
+    });
+
+    const pickClassStats = (fy: string, cls: string) => {
+      const d = dataMap.get(`${fy}|${cls}`) || emptyStats();
+      const act_cat_tot = d.act_b + d.act_sb + d.act_ds;
+      const inact_cat_tot = d.inact_b + d.inact_sb + d.inact_ds;
+      const act_gen_tot = d.act_m + d.act_f;
+      const inact_gen_tot = d.inact_m + d.inact_f;
+      return { ...d, act_cat_tot, inact_cat_tot, act_gen_tot, inact_gen_tot };
+    };
+
+    const addTotals = (acc: any, row: any) => {
+      Object.keys(acc).forEach((k) => { acc[k] += (row[k] || 0); });
+    };
+
+    const selectedTotals = emptyStats();
+    const currentTotals = emptyStats();
+
+    const comparisonRows = classes.map((cls, i) => {
+      const sel = pickClassStats(selectedFy, cls);
+      const cur = pickClassStats(currentFy, cls);
+      addTotals(selectedTotals, sel);
+      addTotals(currentTotals, cur);
+      return { no: i + 1, className: cls, selected: sel, current: cur };
+    });
+
+    // Backward-compatible table1 for reports.js Demographics tab
+    const headers = ["NO", "FY", "CLASS", "BOARDER", "SEMI BOARDER", "DAY STUDENT", "TOTAL ACTIVE", "INACTIVE", "MALE", "FEMALE"];
+    const t1Data = comparisonRows.map((r) => [
+      r.no, selectedFy, r.className,
+      r.selected.act_b, r.selected.act_sb, r.selected.act_ds,
+      r.selected.act_cat_tot, r.selected.inact_cat_tot,
+      r.selected.act_m + r.selected.inact_m,
+      r.selected.act_f + r.selected.inact_f
+    ]);
+    const totalRow = [
+      "Total", "", "",
+      selectedTotals.act_b, selectedTotals.act_sb, selectedTotals.act_ds,
+      selectedTotals.act_cat_tot, selectedTotals.inact_cat_tot,
+      selectedTotals.act_m + selectedTotals.inact_m,
+      selectedTotals.act_f + selectedTotals.inact_f
+    ];
+
     return {
       success: true,
       table1: {
-        title: `Current FY (${activeFy}) Student Demographics Report`,
+        title: `Current FY (${selectedFy}) Student Demographics Report`,
         headers,
         data: t1Data,
         total: totalRow
+      },
+      comparison: {
+        dropdownFy: selectedFy,
+        currentFy,
+        rows: comparisonRows,
+        totals: { selected: selectedTotals, current: currentTotals }
       }
     };
   } catch (err: any) {
