@@ -90,27 +90,23 @@
   }
 
   // ============================================================================
-  // 2. TOP 4 KPI CARDS & TABLE RENDERING (Clean 2-Icon Action Column)
+  // 2. TOP 4 KPI CARDS & BORDERLESS TABLE RENDERING
   // ============================================================================
 
   function renderCoaKPIs(res) {
     const list = res.data || [];
     
-    // 1. Total Accounts Count
     const totalEl = document.getElementById('coa-kpi-total');
     if (totalEl) totalEl.textContent = Number(res.totalRows || list.length).toLocaleString();
 
-    // 2. P&L Accounts (Revenue + Expense)
     const plCount = list.filter(r => Number(r.is_pl_impact ?? r.isPlImpact ?? 1) === 1).length;
     const plEl = document.getElementById('coa-kpi-pl');
     if (plEl) plEl.textContent = Number(plCount).toLocaleString();
 
-    // 3. Unique Categories Count
     const uniqueCats = new Set(list.map(r => String(r.category || '').trim()).filter(Boolean));
     const catEl = document.getElementById('coa-kpi-categories');
     if (catEl) catEl.textContent = Number(uniqueCats.size).toLocaleString();
 
-    // 4. Active Accounts Count
     const activeCount = list.filter(r => Number(r.is_active ?? (r.isActive ? 1 : 0)) === 1).length;
     const actEl = document.getElementById('coa-kpi-active');
     if (actEl) actEl.textContent = Number(activeCount).toLocaleString();
@@ -145,26 +141,36 @@
       const isLocked = Number(row.is_system_locked ?? (row.isSystemLocked ? 1 : 0)) === 1;
       const isActive = Number(row.is_active ?? (row.isActive ? 1 : 0)) === 1;
       const isPl = Number(row.is_pl_impact ?? (row.isPlImpact ? 1 : 0)) === 1;
+      const rawType = String(row.account_type || row.accountType || 'EXPENSE').toUpperCase();
 
-      const typeBadge = typeof window.formatAccountTypeBadgeHtml === 'function'
-        ? window.formatAccountTypeBadgeHtml(row.account_type || row.accountType, '')
-        : `<span class="coa-type-badge coa-type-${esc(row.account_type || 'EXPENSE')}">${esc(row.account_type || '-')}</span>`;
+      // 🎯 ၁။ ACCOUNT TYPE - ဘောင်လုံးဝမပါ၊ စာလုံး ကာလာသန့်သန့်
+      let typeColor = 'text-slate-400';
+      if (rawType === 'REVENUE') typeColor = 'text-emerald-400';
+      else if (rawType === 'EXPENSE') typeColor = 'text-rose-400';
+      else if (rawType === 'ASSET') typeColor = 'text-sky-400';
+      else if (rawType === 'LIABILITY') typeColor = 'text-amber-400';
+      else if (rawType === 'EQUITY') typeColor = 'text-purple-400';
+      else if (rawType === 'TRANSFER') typeColor = 'text-slate-400';
 
-      const plBadge = isPl
-        ? '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"><i class="fa-solid fa-circle-check text-[9px]"></i> P&amp;L (1)</span>'
-        : '<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-500">Excluded (0)</span>';
+      const typeHtml = `<span class="font-extrabold text-xs tracking-wider ${typeColor}">${esc(rawType)}</span>`;
 
-      const statusBadge = isActive
-        ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Active</span>'
-        : '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-500 border border-slate-700">Disabled</span>';
+      // 🎯 ၂။ P&L IMPACT - ဘောင်မခတ်ဘဲ စာလုံးကာလာသန့်သန့်
+      const plHtml = isPl
+        ? '<span class="text-emerald-400 font-extrabold text-xs flex items-center justify-center gap-1.5"><i class="fa-solid fa-circle-check text-[11px]"></i> P&amp;L (1)</span>'
+        : '<span class="text-slate-500 font-semibold text-xs">Excluded (0)</span>';
 
-      const lockedBadge = isLocked
-        ? '<span class="ml-1 text-[10px] text-amber-400" title="System Locked Account"><i class="fa-solid fa-lock"></i></span>'
+      // 🎯 ၃။ STATUS - ဘောင်မခတ်ဘဲ စာလုံးကာလာသန့်သန့်
+      const statusHtml = isActive
+        ? '<span class="text-emerald-400 font-extrabold text-xs flex items-center justify-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Active</span>'
+        : '<span class="text-slate-500 font-semibold text-xs flex items-center justify-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-slate-600"></span> Disabled</span>';
+
+      // 🎯 ၄။ CODE - Lock icon ကို Amber / Gold ကာလာ ထည့်သွင်းခြင်း
+      const lockedIcon = isLocked
+        ? '<i class="fa-solid fa-lock text-amber-400 text-[10px] ml-1.5" title="System Locked Account"></i>'
         : '';
 
-      // 🎯 သန့်ရှင်းသော ၂-Icon Action စနစ် (Edit နှင့် Delete သာ ထားရှိသည်)
       const actionsHtml = canManage
-        ? `<div class="flex items-center justify-center gap-2.5">
+        ? `<div class="flex items-center justify-center gap-3">
             <button type="button" onclick="editCoaEntry(${row.id})" class="text-indigo-400 hover:text-indigo-300 transition" title="Edit Account">
               <i class="fa-solid fa-pen-to-square"></i>
             </button>
@@ -178,16 +184,16 @@
         : '<span class="text-slate-500">-</span>';
 
       html += `
-        <tr class="hover:bg-slate-800/30 text-slate-300 text-xs border-b border-slate-800/40 ${!isActive ? 'opacity-60' : ''}">
-          <td class="text-center font-semibold text-slate-500 py-3 px-2">${displayNo}</td>
-          <td class="font-mono font-bold text-indigo-300 py-3 px-3">${esc(row.account_code || row.accountCode)} ${lockedBadge}</td>
-          <td class="py-3 px-3">${typeBadge}</td>
-          <td class="font-bold text-slate-100 py-3 px-3 whitespace-nowrap">${esc(row.category)}</td>
-          <td class="font-semibold text-slate-200 py-3 px-3">${esc(row.sub_category || row.subCategory)}</td>
-          <td class="py-3 px-3 font-mono text-[11px] text-sky-400">${esc(row.book_scope || row.bookScope || 'GLOBAL')}</td>
-          <td class="text-center py-3 px-2">${plBadge}</td>
-          <td class="text-center py-3 px-2">${statusBadge}</td>
-          <td class="right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg text-center py-3 px-2">${actionsHtml}</td>
+        <tr class="hover:bg-slate-800/30 text-slate-300 text-xs border-b border-slate-800/40 ${!isActive ? 'opacity-50' : ''}">
+          <td class="text-center font-semibold text-slate-500 py-3.5 px-2">${displayNo}</td>
+          <td class="font-mono font-bold text-slate-100 py-3.5 px-3 whitespace-nowrap">${esc(row.account_code || row.accountCode)} ${lockedIcon}</td>
+          <td class="py-3.5 px-3 whitespace-nowrap">${typeHtml}</td>
+          <td class="font-bold text-slate-100 py-3.5 px-3 whitespace-nowrap">${esc(row.category)}</td>
+          <td class="font-semibold text-slate-200 py-3.5 px-3">${esc(row.sub_category || row.subCategory)}</td>
+          <td class="py-3.5 px-3 font-mono text-[11px] text-sky-400 whitespace-nowrap">${esc(row.book_scope || row.bookScope || 'GLOBAL')}</td>
+          <td class="text-center py-3.5 px-2 whitespace-nowrap">${plHtml}</td>
+          <td class="text-center py-3.5 px-2 whitespace-nowrap">${statusHtml}</td>
+          <td class="right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg text-center py-3.5 px-2 whitespace-nowrap">${actionsHtml}</td>
         </tr>
       `;
     });
@@ -219,7 +225,6 @@
   // 3. AUTO P&L ENGINE & MODAL CONTROLLERS
   // ============================================================================
 
-  // 🎯 Account Type ရွေးလိုက်သည်နှင့် P&L Impact အား အလိုအလျောက် သတ်မှတ်ပေးသည့် Function
   function onCoaModalTypeChange() {
     const type = document.getElementById('coa-entry-type')?.value || 'EXPENSE';
     const isPlImpact = (type === 'REVENUE' || type === 'EXPENSE');
@@ -256,7 +261,7 @@
     if (!textEl) return;
     if (checkbox.checked) {
       textEl.textContent = "Active (ဖွင့်ထားသည်)";
-      textEl.className = "text-xs font-black text-sky-400";
+      textEl.className = "text-xs font-black text-emerald-400";
     } else {
       textEl.textContent = "Disabled (ပိတ်ထားသည်)";
       textEl.className = "text-xs font-bold text-slate-500";
@@ -274,10 +279,14 @@
     document.getElementById('coa-entry-subcategory').value = '';
     document.getElementById('coa-entry-scope').value = 'GLOBAL';
     document.getElementById('coa-entry-reportgroup').value = '';
-    document.getElementById('coa-entry-active').checked = true;
+
+    const activeCb = document.getElementById('coa-entry-active');
+    if (activeCb) {
+      activeCb.checked = true;
+      onCoaActiveToggleChange(activeCb);
+    }
 
     onCoaModalTypeChange();
-    onCoaActiveToggleChange({ checked: true });
 
     const titleEl = document.getElementById('coa-page-form-title');
     if (titleEl) titleEl.textContent = 'Add Chart of Account Entry';
