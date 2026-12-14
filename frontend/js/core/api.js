@@ -17,11 +17,11 @@
   'use strict';
 
   function getApiWorkerUrl() {
-    if (window.CONFIG?.API_URL) return window.CONFIG.API_URL;
-    if (window.CONFIG?.API_BASE_URL) return window.CONFIG.API_BASE_URL;
-    if (window.API_BASE_URL) return window.API_BASE_URL;
-    return 'https://<YOUR-NEW-PROJECT-REF>.supabase.co/functions/v1/api';
-  }
+  if (window.CONFIG?.API_URL) return window.CONFIG.API_URL;
+  if (window.CONFIG?.API_BASE_URL) return window.CONFIG.API_BASE_URL;
+  if (window.API_BASE_URL) return window.API_BASE_URL;
+  return 'https://uapgzjzjbrjupfwnrrnq.supabase.co/functions/v1/api';
+}
 
   const API_WORKER_URL = getApiWorkerUrl();
   window.API_WORKER_URL = API_WORKER_URL;
