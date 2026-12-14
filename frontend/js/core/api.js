@@ -4,12 +4,12 @@
  * File: js/core/api.js (Location: frontend/js/core/api.js)
  *
  * 💡 Features:
- *   1. Clean D1 API Fetch Bridge (`callApi`) with Bearer JWT + Fail-Closed 401 Handler
+ *   1. Clean API Fetch Bridge (`callApi`) with Bearer JWT + Fail-Closed 401 Handler
  *   2. Quota-Safe In-Memory & LocalStorage Cache (`getApiCache`, `setApiCache`, `clearAllApiCache`)
  *   3. COA-Aware Mutation Cache Invalidation (`save`, `create`, `update`, `delete`, `toggle`, `recalculate`, `close`, `checkout`)
  *   4. Offline Outbox Queue (`window.OfflineSync`) & Safe Error Logger (`window.ErrorLogger`)
- *   5. Quota-Shield Background Prefetch (`prefetchCoreModules`, `prefetchOfflineMasterData`)
- *   *(Pure utilities & UI toasts are cleanly delegated to `js/core/utils.js` & `js/core/ui.js`)*
+ *   5. Universal Myanmar-to-English Digit Normalization on All API Payloads
+ *   6. Quota-Shield Background Prefetch (`prefetchCoreModules`, `prefetchOfflineMasterData`)
  * ==============================================================================
  */
 
@@ -17,11 +17,11 @@
   'use strict';
 
   function getApiWorkerUrl() {
-  if (window.CONFIG?.API_URL) return window.CONFIG.API_URL;
-  if (window.CONFIG?.API_BASE_URL) return window.CONFIG.API_BASE_URL;
-  if (window.API_BASE_URL) return window.API_BASE_URL;
-  return 'https://uapgzjzjbrjupfwnrrnq.supabase.co/functions/v1/api';
-}
+    if (window.CONFIG?.API_URL) return window.CONFIG.API_URL;
+    if (window.CONFIG?.API_BASE_URL) return window.CONFIG.API_BASE_URL;
+    if (window.API_BASE_URL) return window.API_BASE_URL;
+    return 'https://uapgzjzjbrjupfwnrrnq.supabase.co/functions/v1/api';
+  }
 
   const API_WORKER_URL = getApiWorkerUrl();
   window.API_WORKER_URL = API_WORKER_URL;
@@ -95,6 +95,9 @@
     },
 
     async enqueue(action, payload = {}, method = 'POST') {
+      if (window.Utils?.normalizeObjectDigits) {
+        payload = window.Utils.normalizeObjectDigits(payload);
+      }
       const queue = this.getQueue();
       const rawAction = String(action || '');
       const rawBook = String(payload.bookName || payload.book || '').trim();
@@ -317,7 +320,7 @@
   }
 
   // ============================================================================
-  // 4. CENTRAL D1 API FETCH ENGINE
+  // 4. CENTRAL API FETCH ENGINE
   // ============================================================================
 
   async function callApi(action, payload = {}, method = 'POST') {
@@ -332,7 +335,7 @@
 
     const forceRefresh = isAuthAction || payload.forceRefresh === true;
     const { forceRefresh: _, ...rawServerPayload } = payload;
-    const serverPayload = (window.Utils?.normalizeObjectDigits)
+    const serverPayload = (!isAuthAction && window.Utils?.normalizeObjectDigits)
       ? window.Utils.normalizeObjectDigits(rawServerPayload)
       : rawServerPayload;
     const cacheKey = isAuthAction ? '' : `${action}_${JSON.stringify(serverPayload)}`;
@@ -488,7 +491,7 @@
     window.viewCache = window.viewCache || {};
     const views = [
       'dashboard', 'bank-cash', 'income', 'office-kit', 'hr', 'staff',
-      'cashier', 'student', 'student-money', 'uniform', 'promotion', 'reports', 'settings'
+      'cashier', 'student', 'student-money', 'uniform', 'promotion', 'reports', 'coa', 'settings'
     ];
     views.forEach(v => {
       if (!window.viewCache[v]) {
