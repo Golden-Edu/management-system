@@ -9,6 +9,7 @@
  *   3. Strict Myanmar Standard Time (MMT UTC+06:30) & Academic Fiscal Year Engine
  *   4. Accounting & Currency Formatters / Parsers (Parentheses & 2-Decimal Safe)
  *   5. Myanmar & English Gender Auto-Detector (100% Parity with Backend Core)
+ *   6. Global I18n Myanmar-to-English Digit Auto-Normalizer (၀-၉ -> 0-9)
  * ==============================================================================
  */
 
@@ -73,13 +74,114 @@
   }
 
   // ============================================================================
+  // 1.5. MYANMAR-TO-ENGLISH DIGIT NORMALIZER (I18N STANDARD)
+  // ============================================================================
+
+  const MYANMAR_DIGIT_REGEX = /[\u1040-\u1049]/g;
+
+  // ဂဏန်း '၀-၉' (\u1040-\u1049) ကိုသာ '0-9' ပြောင်းပေးသည် (ဝလုံး '\u101D' ကို မထိပါ)
+  function toEnglishDigits(val) {
+    if (val === null || val === undefined) return '';
+    const str = String(val);
+    if (!/[\u1040-\u1049]/.test(str)) return str;
+    return str.replace(MYANMAR_DIGIT_REGEX, (ch) => String(ch.charCodeAt(0) - 0x1040));
+  }
+
+  // ဂဏန်းသီးသန့် (Debit, Credit, Amount, ID) အတွက် မှားရိုက်မိသော 'ဝ' ကိုပါ '0' ပြောင်းပေးသည်
+  function toEnglishNumericDigits(val) {
+    if (val === null || val === undefined) return '';
+    return toEnglishDigits(val).replace(/\u101D/g, '0');
+  }
+
+  function normalizeObjectDigits(obj, depth = 0) {
+    if (!obj || typeof obj !== 'object' || depth > 6) return obj;
+    const EXEMPT = new Set([
+      'password', 'currentPassword', 'newPassword', 'password_hash',
+      'token', 'authToken', 'excelBase64', 'uniqueId', 'uniqueid', 'action'
+    ]);
+
+    if (Array.isArray(obj)) {
+      return obj.map((item) => (typeof item === 'string' ? toEnglishDigits(item) : normalizeObjectDigits(item, depth + 1)));
+    }
+
+    const out = { ...obj };
+    for (const key of Object.keys(out)) {
+      if (EXEMPT.has(key)) continue;
+      if (typeof out[key] === 'string') {
+        out[key] = toEnglishDigits(out[key]);
+      } else if (typeof out[key] === 'object' && out[key] !== null) {
+        out[key] = normalizeObjectDigits(out[key], depth + 1);
+      }
+    }
+    return out;
+  }
+
+  function initGlobalDigitNormalizer() {
+    if (window._globalDigitNormalizerBound || typeof document === 'undefined') return;
+    window._globalDigitNormalizerBound = true;
+
+    const handleConvert = (el) => {
+      if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+      const type = String(el.type || '').toLowerCase();
+      if (['password', 'file', 'date', 'datetime-local', 'checkbox', 'radio', 'hidden'].includes(type)) return;
+
+      const raw = el.value;
+      if (!raw || !/[\u1040-\u1049]/.test(raw)) return;
+
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      el.value = toEnglishDigits(raw);
+
+      if (typeof start === 'number' && typeof end === 'number') {
+        try { el.setSelectionRange(start, end); } catch (e) { }
+      }
+    };
+
+    document.addEventListener('input', (e) => {
+      if (e.isComposing) return;
+      handleConvert(e.target);
+    }, true);
+
+    document.addEventListener('change', (e) => {
+      handleConvert(e.target);
+    }, true);
+
+    document.addEventListener('beforeinput', (e) => {
+      const el = e.target;
+      if (!el || el.tagName !== 'INPUT' || el.type !== 'number') return;
+      if (e.data && /[\u1040-\u1049]/.test(e.data)) {
+        e.preventDefault();
+        const converted = toEnglishDigits(e.data);
+        let inserted = false;
+        try {
+          inserted = document.execCommand('insertText', false, converted);
+        } catch (err) {
+          inserted = false;
+        }
+        if (!inserted) {
+          el.value = String(el.value || '') + converted;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+    }, true);
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initGlobalDigitNormalizer);
+    } else {
+      initGlobalDigitNormalizer();
+    }
+  }
+
+  // ============================================================================
   // 2. NUMBER & ACCOUNTING PARSERS / FORMATTERS
   // ============================================================================
 
   function parseCleanNum(val) {
     if (val === undefined || val === null || val === '') return 0;
     if (typeof val === 'number') return isNaN(val) ? 0 : val;
-    const str = String(val).replace(/,/g, '').trim();
+    const str = toEnglishNumericDigits(val).replace(/,/g, '').trim();
     const num = parseFloat(str);
     return isNaN(num) ? 0 : num;
   }
@@ -87,7 +189,7 @@
   function parseCleanIntId(val) {
     if (val === undefined || val === null || val === '') return 0;
     if (typeof val === 'number') return isNaN(val) ? 0 : Math.trunc(val);
-    const n = parseInt(String(val).trim(), 10);
+    const n = parseInt(toEnglishNumericDigits(val).trim(), 10);
     return isNaN(n) ? 0 : n;
   }
 
@@ -96,7 +198,7 @@
     if (typeof val === 'number') {
       return isNaN(val) ? 0 : Math.round((val + Number.EPSILON) * 100) / 100;
     }
-    let s = String(val).trim().replace(/,/g, '');
+    let s = toEnglishNumericDigits(val).trim().replace(/,/g, '');
     if (s.startsWith('(') && s.endsWith(')')) {
       s = '-' + s.slice(1, -1).trim();
     }
@@ -106,7 +208,7 @@
 
   function cleanNumber(val) {
     if (val === undefined || val === null || val === '') return 0;
-    const strVal = String(val).trim();
+    const strVal = toEnglishNumericDigits(val).trim();
     const isNegative = (strVal.includes('(') && strVal.includes(')')) || strVal.indexOf('-') === 0;
     const cleaned = strVal.replace(/[^0-9.]/g, '');
     const num = parseFloat(cleaned);
@@ -116,7 +218,7 @@
 
   function cleanIntegerStr(val) {
     if (val === null || val === undefined || val === '') return '-';
-    return String(val).trim().replace(/\.0+$/, '');
+    return toEnglishDigits(val).trim().replace(/\.0+$/, '');
   }
 
   function formatMoney(val, decimals = 0) {
@@ -139,8 +241,8 @@
   // ============================================================================
 
   function getMMTDateString(dInput = null) {
-    if (dInput && typeof dInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dInput.trim())) {
-      return dInput.trim();
+    if (dInput && typeof dInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(toEnglishDigits(dInput).trim())) {
+      return toEnglishDigits(dInput).trim();
     }
     const d = dInput ? new Date(dInput) : new Date();
     const targetMs = isNaN(d.getTime()) ? Date.now() : d.getTime();
@@ -185,7 +287,7 @@
 
   function getFyShortCode(fyStr) {
     if (fyStr) {
-      const clean = String(fyStr).replace(/^FY\s*/i, '').trim();
+      const clean = toEnglishDigits(fyStr).replace(/^FY\s*/i, '').trim();
       const parts = clean.split(/[-/]/);
       if (parts.length >= 2 && parts[0].trim() && parts[1].trim()) {
         return parts[0].trim().slice(-2) + parts[1].trim().slice(-2);
@@ -197,7 +299,7 @@
   }
 
   function sanitizeFyidStr(fyidStr) {
-    const s = String(fyidStr || '').trim();
+    const s = toEnglishDigits(fyidStr || '').trim();
     if (!s) return s;
     if (s.indexOf('.0') === -1) return s;
     const cleaned = s.replace(/\.0/g, '');
@@ -211,7 +313,7 @@
 
   function parseIsoDate(dStr) {
     if (!dStr) return null;
-    const str = String(dStr).split('T')[0].trim();
+    const str = toEnglishDigits(dStr).split('T')[0].trim();
     if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(str)) {
       const parts = str.split(/[-/]/);
       return new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
@@ -243,7 +345,7 @@
 
   function formatDisplayDate(dateStr) {
     if (!dateStr) return '-';
-    const clean = String(dateStr).split('T')[0].trim();
+    const clean = toEnglishDigits(dateStr).split('T')[0].trim();
     const parts = clean.split('-');
     if (parts.length === 3 && parts[0].length === 4) {
       return `${parts[2]}-${parts[1]}-${parts[0]}`;
@@ -308,6 +410,10 @@
     escapeJsAttr,
     safeCsvCell,
     downloadCsvFile,
+    toEnglishDigits,
+    toEnglishNumericDigits,
+    normalizeObjectDigits,
+    initGlobalDigitNormalizer,
     parseCleanNum,
     parseCleanIntId,
     parseAccountingNum,
