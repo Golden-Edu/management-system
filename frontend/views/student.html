@@ -150,7 +150,7 @@
 
 </div>
 
-<!-- 💡 ၅။ Add / Edit Student Profile Modal -->
+<!-- 💡 ၅။ Add / Edit Student Profile Modal (Refined Responsive Grid) -->
 <div id="student-modal"
   class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
   <div
@@ -187,7 +187,7 @@
         </div>
       </div>
 
-      <!-- Row 2: Student ID | Student Name -->
+      <!-- Row 2: Student ID (1 col) | Student Name (2 cols အပြည့်ချဲ့ထားသည်) -->
       <div class="grid grid-cols-3 gap-4">
         <div class="flex flex-col gap-1">
           <label id="stu-id-label" class="font-bold text-indigo-400 uppercase tracking-wide">Student ID</label>
@@ -201,8 +201,8 @@
         </div>
       </div>
 
-      <!-- Row 3: Class | Category | Promo Plan -->
-      <div class="grid grid-cols-3 gap-4">
+      <!-- Row 3: Class | Category | Promo Plan | Transfer Date (Grid 4 ခု သို့မဟုတ် Grid 3 ခု ညီညာစေရန်) -->
+      <div class="grid grid-cols-4 gap-3">
         <div class="flex flex-col gap-1">
           <label class="font-bold text-slate-400 uppercase tracking-wide">Class (အတန်း)</label>
           <select id="stu-class" required
@@ -224,7 +224,7 @@
           </select>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Category (နေထိုင်မှု)</label>
+          <label class="font-bold text-slate-400 uppercase tracking-wide">Category</label>
           <select id="stu-category" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
             <option value="Boarder">Boarder</option>
@@ -246,16 +246,16 @@
             <option value="Full scholar">Full scholar</option>
           </select>
         </div>
+        <div class="flex flex-col gap-1">
+          <label class="font-bold text-rose-400 uppercase tracking-wide">Transfer Date</label>
+          <input type="date" id="stu-transferdate" title="Transfer Date"
+            class="w-full text-rose-300 bg-rose-500/5 border border-slate-800 rounded-lg p-2.5 outline-none focus:border-rose-500 text-[11px]">
+        </div>
       </div>
 
-      <!-- Row 4: Transfer Date | Parents Name -->
-      <div class="grid grid-cols-2 gap-4">
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-rose-400 uppercase tracking-wide">Transfer Date (နုတ်ထွက်ရက်)</label>
-          <input type="date" id="stu-transferdate"
-            class="w-full text-rose-400 bg-rose-500/5 border border-slate-800 rounded-lg p-2.5 outline-none focus:border-rose-500">
-        </div>
-        <div class="flex flex-col gap-1">
+      <!-- Row 4: Parents Name (2 cols အပြည့်ချဲ့ထားသည်) -->
+      <div class="grid grid-cols-3 gap-4">
+        <div class="col-span-3 flex flex-col gap-1">
           <label class="font-bold text-slate-400 uppercase tracking-wide">Parents Name (မိဘအမည်)</label>
           <input type="text" id="stu-parents" placeholder="အဘ ဦးxxxx / အမိ ဒေါ်xxxx..."
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
@@ -280,7 +280,7 @@
         <button type="button" onclick="closeStudentModal()"
           class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Cancel</button>
         <button type="submit"
-          class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/10 transition-all">Confirm</button>
+          class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 transition-all">Confirm</button>
       </div>
     </form>
   </div>
