@@ -449,13 +449,23 @@
     }
   }
 
-  // Window Exports
+  // ============================================================================
+  // 🌐 GLOBAL EXPORTS
+  // ============================================================================
+
   window.COAModule = {
-    init, loadCoaData, openAddModalCOA, editCoaEntry, closeCoaModal,
-    saveCoaForm, deleteCoaEntry, exportToCSVCOA, onCoaModalTypeChange, onCoaActiveToggleChange
+    init,
+    loadCoaData,
+    openAddModalCOA,
+    editCoaEntry,
+    closeCoaModal,
+    saveCoaForm,
+    deleteCoaEntry,
+    exportToCSVCOA,
+    onCoaModalTypeChange,
+    onCoaActiveToggleChange
   };
 
-  window.loadColData = loadCoaData; // typo safety
   window.loadCoaData = loadCoaData;
   window.onSearchInputCOA = onSearchInputCOA;
   window.onCoaFilterChange = onCoaFilterChange;
@@ -466,7 +476,7 @@
   window.saveCoaForm = saveCoaForm;
   window.deleteCoaEntry = deleteCoaEntry;
   window.exportToCSVCOA = exportToCSVCOA;
-  window.onCoaModalType`change` = onCoaModalTypeChange;
+  window.onCoaModalTypeChange = onCoaModalTypeChange;
   window.onCoaActiveToggleChange = onCoaActiveToggleChange;
 
 })(window);
