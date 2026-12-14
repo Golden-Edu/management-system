@@ -1,4 +1,4 @@
-<!-- views/student.html (Student Directory & Auto-Promotion V2.0 - Strict Row-by-Row Layout) -->
+<!-- views/student.html (Student Directory & Auto-Promotion V2.0 - Perfect Single-Line Labels & Full-Width Box) -->
 <div class="space-y-2 max-w-[1920px] mx-auto">
 
   <!-- 💡 ၁။ Top KPI Stats Cards Grid -->
@@ -148,7 +148,7 @@
 
 </div>
 
-<!-- 💡 ၅။ Add / Edit Student Profile Modal (Strict Row-by-Row Layout) -->
+<!-- 💡 ၅။ Add / Edit Student Profile Modal (Strict 4-Column Grid with Single-Line Labels) -->
 <div id="student-modal"
   class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
   <div
@@ -166,34 +166,34 @@
       <!-- တန်း (၁): Box ၃ ခု (Date | Student Status | Fiscal Year) -->
       <div class="grid grid-cols-3 gap-3">
         <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Date</label>
+          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Date</label>
           <input type="date" id="stu-date" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
         </div>
         <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Student Status</label>
+          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Status</label>
           <select id="stu-stustatus" onchange="onStudentStatusChange()" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-bold">
-            <option value="New Student">New Student (ကျောင်းသားသစ်)</option>
-            <option value="Old Student">Old Student (ကျောင်းသားဟောင်း)</option>
+            <option value="New Student">New Student</option>
+            <option value="Old Student">Old Student</option>
           </select>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Fiscal Year</label>
+          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Fiscal Year</label>
           <select id="stu-fy" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-bold"></select>
         </div>
       </div>
 
-      <!-- တန်း (၂): Box ၂ ခု (Student ID [သေး] | Student Name [၂ ကွက်စာ အပြည့်ကျယ်]) -->
-      <div class="grid grid-cols-3 gap-3">
+      <!-- တန်း (၂): အသုံးပြုမည့် Grid 4 ကွက်စနစ် (ID = 1 col, Name = 3 cols အပြည့်) -->
+      <div class="grid grid-cols-4 gap-3">
         <div class="flex flex-col gap-1">
-          <label id="stu-id-label" class="font-bold text-indigo-400 uppercase tracking-wide">Student ID</label>
-          <input type="text" id="stu-id-input" oninput="onOldStudentIdLookup()" placeholder="Auto Generated"
+          <label id="stu-id-label" class="font-bold text-indigo-400 uppercase tracking-wide truncate">Student ID</label>
+          <input type="text" id="stu-id-input" oninput="onOldStudentIdLookup()" placeholder="Auto"
             class="w-full font-mono font-bold bg-[#0f172a] border border-slate-800 text-indigo-300 rounded-lg p-2.5 outline-none focus:border-indigo-500">
         </div>
-        <div class="col-span-2 flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Student Name (ကျောင်းသားအမည်)</label>
+        <div class="col-span-3 flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Student Name</label>
           <input type="text" id="stu-name" required placeholder="မောင် / မ xxxx..."
             class="w-full font-bold text-slate-100 bg-[#0f172a] border border-slate-800 rounded-lg p-2.5 outline-none focus:border-indigo-500">
         </div>
@@ -202,7 +202,7 @@
       <!-- တန်း (၃): Box ၃ ခု (Class | Category | Promo Plan) -->
       <div class="grid grid-cols-3 gap-3">
         <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Class (အတန်း)</label>
+          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Class</label>
           <select id="stu-class" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-bold">
             <option value="Pre School">Pre School</option>
@@ -222,7 +222,7 @@
           </select>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Category</label>
+          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Category</label>
           <select id="stu-category" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
             <option value="Boarder">Boarder</option>
@@ -231,7 +231,7 @@
           </select>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Promo Plan</label>
+          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Promo Plan</label>
           <select id="stu-promo" required
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
             <option value="Original price">Original price</option>
@@ -246,15 +246,15 @@
         </div>
       </div>
 
-      <!-- တန်း (၄): Box ၂ ခု (Transfer Date [၁ ကွက်စာ] | Parents Name [၂ ကွက်စာ အပြည့်ကျယ်]) -->
-      <div class="grid grid-cols-3 gap-3">
+      <!-- တန်း (၄): အသုံးပြုမည့် Grid 4 ကွက်စနစ် (Transfer Date = 1 col, Parents Name = 3 cols အပြည့်) -->
+      <div class="grid grid-cols-4 gap-3">
         <div class="flex flex-col gap-1">
-          <label class="font-bold text-rose-400 uppercase tracking-wide">Transfer Date</label>
+          <label class="font-bold text-rose-400 uppercase tracking-wide truncate">Transfer Date</label>
           <input type="date" id="stu-transferdate" title="Transfer Date"
             class="w-full text-rose-300 bg-rose-500/5 border border-slate-800 rounded-lg p-2.5 outline-none focus:border-rose-500 text-[11px]">
         </div>
-        <div class="col-span-2 flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Parents Name (မိဘအမည်)</label>
+        <div class="col-span-3 flex flex-col gap-1">
+          <label class="font-bold text-slate-400 uppercase tracking-wide truncate">Parents Name</label>
           <input type="text" id="stu-parents" placeholder="အဘ ဦးxxxx / အမိ ဒေါ်xxxx..."
             class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
         </div>
