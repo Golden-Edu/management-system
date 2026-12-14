@@ -1,55 +1,56 @@
 <!-- views/uniform.html (Uniform Inventory Ledger V2.0) -->
 <div class="space-y-2 max-w-[1920px] mx-auto">
 
-  <!-- 💡 ၁။ Top KPI Stats Cards Grid -->
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+  <!-- 💡 ၁။ Top KPI Stats Cards Grid (တစ်တန်းတည်း ၄ ခု ချိန်ညှိခြင်း) -->
+  <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
     <!-- Selling Unit -->
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
-      <div class="p-3 rounded-lg bg-teal-500/10 text-teal-400 shrink-0">
-        <i class="fa-solid fa-shirt text-lg"></i>
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-teal-500/10 text-teal-400">
+        <i class="fa-solid fa-shirt text-xl"></i>
       </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Selling Unit</p>
-        <h3 id="uni-selling-unit" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0</h3>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Selling Unit</p>
+        <h3 id="uni-selling-unit" class="text-base font-extrabold text-white mt-1">0</h3>
       </div>
     </div>
 
     <!-- Current Qty -->
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
-      <div class="p-3 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
-        <i class="fa-solid fa-boxes-stacked text-lg"></i>
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-emerald-500/10 text-emerald-400">
+        <i class="fa-solid fa-boxes-stacked text-xl"></i>
       </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Current Qty</p>
-        <h3 id="uni-current-qty" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0</h3>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Current Qty</p>
+        <h3 id="uni-current-qty" class="text-base font-extrabold text-white mt-1">0</h3>
       </div>
     </div>
 
     <!-- Total Stock Value -->
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
-      <div class="p-3 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
-        <i class="fa-solid fa-piggy-bank text-lg"></i>
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-indigo-500/10 text-indigo-400">
+        <i class="fa-solid fa-piggy-bank text-xl"></i>
       </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Stock Value</p>
-        <h3 id="uni-stock-value" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0 MMK</h3>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Stock Value</p>
+        <h3 id="uni-stock-value" class="text-base font-extrabold text-white mt-1">0 MMK</h3>
       </div>
     </div>
 
     <!-- Total Products -->
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3.5">
-      <div class="p-3 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
-        <i class="fa-solid fa-list-check text-lg"></i>
+    <div class="stats-card p-5 rounded-xl flex items-start gap-4">
+      <div class="p-3.5 rounded-lg bg-sky-500/10 text-sky-400">
+        <i class="fa-solid fa-list-check text-xl"></i>
       </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Products</p>
-        <h3 id="uni-total-products" class="text-sm sm:text-base font-extrabold text-white mt-0.5 truncate">0</h3>
+      <div>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Total Products</p>
+        <h3 id="uni-total-products" class="text-base font-extrabold text-white mt-1">0</h3>
       </div>
     </div>
   </div>
 
-  <!-- 💡 ၂။ Control Search & Action Bar (Unified Toolbar System from theme.css) -->
+  <!-- 💡 ၂။ Control Search & Action Bar -->
   <div class="g-toolbar">
+    
     <div class="g-toolbar-left">
       <div class="g-search-wrap">
         <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
