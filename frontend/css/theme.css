@@ -761,3 +761,62 @@ input, select, textarea {
     background-color: transparent !important;
   }
 }
+
+/* ==============================================================================
+ * 9. STUDENT REPORT COMPARISON TABLES (.stu-rep-table)
+ * ============================================================================== */
+
+.stu-rep-table thead th {
+  position: static !important;
+  padding: 8px 10px !important;
+  font-size: 10.5px !important;
+  border: 1px solid rgba(51, 65, 85, 0.45) !important;
+  text-align: center !important;
+}
+
+.stu-rep-table thead th.rep-col-left {
+  text-align: left !important;
+}
+
+/* Selected / Dropdown FY Theme (Sky Blue) */
+.stu-rep-table thead th.rep-fy-sel {
+  background-color: #0f253a !important;
+  color: #38bdf8 !important;
+}
+
+/* Current Auto FY Theme (Indigo) */
+.stu-rep-table thead th.rep-fy-cur {
+  background-color: #181f42 !important;
+  color: #a5b4fc !important;
+}
+
+/* Active Sub-Header (Emerald) */
+.stu-rep-table thead th.rep-sub-act {
+  background-color: #0b2922 !important;
+  color: #34d399 !important;
+}
+
+/* Inactive Sub-Header (Rose) */
+.stu-rep-table thead th.rep-sub-inact {
+  background-color: #2b131d !important;
+  color: #fb7185 !important;
+}
+
+/* Table Body & Total Footer */
+.stu-rep-table tbody td {
+  padding: 7px 10px !important;
+  border: 1px solid rgba(30, 41, 59, 0.4) !important;
+  font-size: 12px !important;
+}
+
+.stu-rep-table tbody td.rep-cell-cur {
+  background-color: rgba(99, 102, 241, 0.04) !important;
+}
+
+.stu-rep-table tfoot td {
+  padding: 9px 10px !important;
+  border: 1px solid rgba(51, 65, 85, 0.6) !important;
+  background-color: #0e172a !important;
+  font-weight: 800 !important;
+  font-size: 12px !important;
+}
