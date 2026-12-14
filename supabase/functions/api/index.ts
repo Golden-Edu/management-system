@@ -102,7 +102,6 @@ Deno.serve(async (request: Request) => {
       action = url.searchParams.get("action") || "";
     }
 
-    // 🌟 Universal Myanmar-to-English Digit Normalization (GET + POST)
     normalizeObjectDigits(body);
 
     if (request.method !== "GET") {
@@ -712,6 +711,10 @@ Deno.serve(async (request: Request) => {
       // ==========================================================
       // 📈 FINANCIAL & DEMOGRAPHIC REPORTS
       // ==========================================================
+      case "getHrSalaryReportData":
+        if (!can(userSession, "payroll_read")) return forbidden(corsHeaders, "HR Salary Report ကြည့်ရှုခွင့် မရှိပါ။");
+        result = await ReportHandlers.getHrSalaryReportData(db, body);
+        break;
       case "getFundReportData":
         if (!can(userSession, "payroll_read")) return forbidden(corsHeaders, "Staff Fund Report ကြည့်ရှုခွင့် မရှိပါ။");
         result = await ReportHandlers.getFundReportData(db, body);
