@@ -78,7 +78,8 @@ async function queryTableForExport(db: any, tDef: any, fyFilter: string, canSeeS
     const res = await db.prepare(q).bind(...params).all();
     rows = (res && res.results) ? res.results : [];
   } catch (e) {
-    rows = [];
+    console.error(`Backup export failed for table ${tDef.key}:`, e);
+    throw new Error(`Backup မပြည့်စုံပါ။ ${tDef.key} table ကို ဖတ်မရပါ။`);
   }
 
   const isStaffTable = (tDef.key === "staff_fulltime" || tDef.key === "staff_parttime");
@@ -118,7 +119,8 @@ async function queryGenericPosTable(db: any, tblKey: string, title: string, shee
     const res = await db.prepare(`SELECT * FROM ${tblKey} ORDER BY 1 ASC`).all();
     rows = res?.results || [];
   } catch (e) {
-    rows = [];
+    console.error(`Backup export failed for table ${tblKey}:`, e);
+    throw new Error(`Backup မပြည့်စုံပါ။ ${tblKey} table ကို ဖတ်မရပါ။`);
   }
 
   if (fyFilter && rows.length > 0) {
@@ -449,9 +451,10 @@ export async function exportBackupPackage(db: any, body: any = {}, userSession: 
 
     if (pkg === "cashier" || pkg === "cashier_wallet") {
       packageTitle = "Package 2 — Cashier Cash Books & Student Money";
-      const tableSheets = await Promise.all(
-        CASHIER_WALLET_DEFS.map((tDef) => queryTableForExport(db, tDef, fyFilter, canSeeSensitive))
-      );
+      const tableSheets = [];
+      for (const tDef of CASHIER_WALLET_DEFS) {
+        tableSheets.push(await queryTableForExport(db, tDef, fyFilter, canSeeSensitive));
+      }
       const settleSheet = await queryGenericPosTable(db, "canteen_settlements", "EVENING CANTEEN SETTLEMENTS", "Evening Settlement", fyFilter);
       sheets = [...tableSheets, settleSheet];
     } else if (pkg === "pos" || pkg === "canteen_pos") {
@@ -466,9 +469,10 @@ export async function exportBackupPackage(db: any, body: any = {}, userSession: 
         { key: "pos_suppliers", title: "POS SUPPLIERS", sheet: "POS Suppliers" },
         { key: "canteen_day_closures", title: "CANTEEN DAY CLOSURES", sheet: "POS Day Closures" }
       ];
-      sheets = await Promise.all(
-        posTables.map((t) => queryGenericPosTable(db, t.key, t.title, t.sheet, fyFilter))
-      );
+      sheets = [];
+      for (const t of posTables) {
+        sheets.push(await queryGenericPosTable(db, t.key, t.title, t.sheet, fyFilter));
+      }
     } else {
       packageTitle = "Package 1 — Finance, Lists, COA & All Reports";
       const repFyArg = { fy: fyFilter || "all" };
@@ -483,7 +487,11 @@ export async function exportBackupPackage(db: any, body: any = {}, userSession: 
         sumRes,
         stuIncRes
       ] = await Promise.all([
-        Promise.all(MAIN_FINANCE_DEFS.map((tDef) => queryTableForExport(db, tDef, fyFilter, canSeeSensitive))),
+        (async () => {
+          const out = [];
+          for (const tDef of MAIN_FINANCE_DEFS) out.push(await queryTableForExport(db, tDef, fyFilter, canSeeSensitive));
+          return out;
+        })(),
         getDashboardData(db, repFyArg),
         getFinancialReportData(db, repFyArg),
         getIncomeReportData(db, repFyArg),
@@ -820,13 +828,12 @@ export async function exportFullSystemBackup(db: any, _body: any = {}, userSessi
       "pos_waste_records", "pos_surplus_records", "pos_settings"
     ];
 
-    const results = await db.batch(
-      backupTables.map((tbl) => db.prepare(`SELECT * FROM ${tbl} ORDER BY 1 ASC`))
-    );
-
     const tables: Record<string, any[]> = {};
-    backupTables.forEach((tbl, idx) => {
-      let rows = results[idx]?.results || [];
+    // Sequential table reads reduce peak database work. Do not turn a failed
+    // query into an empty table: that would create a deceptively valid backup.
+    for (const tbl of backupTables) {
+      const result = await db.prepare(`SELECT * FROM ${tbl} ORDER BY 1 ASC`).all();
+      let rows = result?.results || [];
       if ((tbl === "staff_fulltime" || tbl === "staff_parttime") && !canSeeSensitive) {
         rows = rows.map((r: any) => ({
           ...r, basic_amt: 0, extra_amt: 0, total_salary: 0, bonus: 0, fund: 0,
@@ -834,7 +841,7 @@ export async function exportFullSystemBackup(db: any, _body: any = {}, userSessi
         }));
       }
       tables[tbl] = rows;
-    });
+    }
 
     return { success: true, data: { tables } };
   } catch (err: any) {
@@ -881,8 +888,8 @@ export async function restoreSystemBackup(db: any, _userSession: any, body: any 
             ON CONFLICT (${conflictTarget}) DO NOTHING
           `).bind(...vals);
         });
-        await db.batch(stmts);
-        restoredCount += chunk.length;
+        const batchResults = await db.batch(stmts);
+        restoredCount += batchResults.reduce((sum: number, item: any) => sum + Number(item?.meta?.changes || 0), 0);
       }
     }
 
