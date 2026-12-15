@@ -1,10 +1,11 @@
 /* ==============================================================================
- * GOLDEN ERP SYSTEM - UNIFIED DESIGN SYSTEM & THEME STYLESHEET (V2.2)
+ * GOLDEN ERP SYSTEM - UNIFIED DESIGN SYSTEM & THEME STYLESHEET (V2.3)
  * File: css/theme.css (Location: cashbook-frontend/css/theme.css)
  *
  * 💡 Single Source of Truth:
  *   1. Anti-Shake Viewport & Scrollbar Stability (`scrollbar-gutter: stable`)
  *   2. Unified Page Shell, 4-Column KPI Grid, Toolbar & Sub-Tabs Bar Geometry
+ *      (Strictly guarded with :not(.hidden):not(.fixed):not([id$="-modal"]))
  *   3. Global Unified Compact Table Spacing (Controlled from :root)
  *   4. Enterprise Modal Scrollable Form + Sticky Footer Action Buttons
  *   5. Dynamic COA Borderless Typography & Dual-Mode Print Engine
@@ -136,8 +137,8 @@ div#erp-workspace header {
   margin-bottom: 0.5rem !important;
 }
 
-/* Unified Page Wrapper across all Operational Modules (keeps Settings independent) */
-#view-container > div:not(:has(#panel-settings-balances)) {
+/* Unified Page Wrapper across all Operational Modules (Excludes Modals, Fixed & Settings) */
+#view-container > div:not(.hidden):not(.fixed):not([id$="-modal"]):not(:has(#panel-settings-balances)) {
   width: 100% !important;
   max-width: var(--page-max-width) !important;
   margin-left: auto !important;
@@ -162,7 +163,7 @@ div#erp-workspace header {
   gap: var(--page-section-gap) !important;
 }
 
-#view-container > div:not(:has(#panel-settings-balances)) > *,
+#view-container > div:not(.hidden):not(.fixed):not([id$="-modal"]):not(:has(#panel-settings-balances)) > *,
 #stm-main-view > *,
 #stm-settlement-view > *,
 #stm-cashier-view > *,
@@ -181,7 +182,7 @@ div#erp-workspace header {
  * 3. UNIFIED 4-COLUMN GLASSMORPHISM KPI CARDS
  * ============================================================================== */
 
-div:has(> .stats-card) {
+div:not(.hidden):has(> .stats-card) {
   display: grid !important;
   grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   gap: var(--kpi-gap) !important;
@@ -189,13 +190,13 @@ div:has(> .stats-card) {
 }
 
 @media (max-width: 768px) {
-  div:has(> .stats-card) {
+  div:not(.hidden):has(> .stats-card) {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
 
 @media (max-width: 480px) {
-  div:has(> .stats-card) {
+  div:not(.hidden):has(> .stats-card) {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 }
@@ -271,7 +272,7 @@ div:has(> .stats-card) {
  * 4. UNIFIED SAAS TOOLBAR (.g-toolbar) & UNIFIED 3-ROW SUB-TABS BAR
  * ============================================================================== */
 
-.g-toolbar {
+.g-toolbar:not(.hidden) {
   display: flex !important;
   flex-wrap: wrap;
   align-items: center !important;
