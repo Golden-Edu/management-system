@@ -591,7 +591,7 @@
       typeDisplayId,
       defaultCategory = '',
       defaultSubCategory = '',
-      allowQuickCreate = true,
+      allowQuickCreate = false,
       onChange = null
     } = cfg;
 
