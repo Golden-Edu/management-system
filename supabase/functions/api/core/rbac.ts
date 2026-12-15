@@ -1,10 +1,38 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - ROLE-BASED ACCESS CONTROL (RBAC) & MUTATION POLICY ENGINE
- * File: supabase/functions/api/core/rbac.ts  
+ * GOLDEN ERP SYSTEM - ROLE-BASED ACCESS CONTROL (RBAC) & DYNAMIC PAGE PERMISSIONS (V2.1)
+ * File: supabase/functions/api/core/rbac.ts
  */
 
-import { getMyanmarDateString } from "./utils.ts"; 
+import { getMyanmarDateString } from "./utils.ts";
+
+export const ERP_PAGE_DEFS = [
+  { key: "dashboard",        label: "Home Dashboard",       group: "Overview" },
+  { key: "bank",             label: "Main Bank Book",       group: "Main Books" },
+  { key: "cash",             label: "Main Cash Book",       group: "Main Books" },
+  { key: "income",           label: "Main Income Book",     group: "Main Books" },
+  { key: "office",           label: "Office Exp Book",      group: "Expense Books" },
+  { key: "kitchen",          label: "Kitchen Exp Book",     group: "Expense Books" },
+  { key: "hr",               label: "HR Payroll Book",      group: "Expense Books" },
+  { key: "student",          label: "Student List",         group: "List & Inventory" },
+  { key: "staff",            label: "Staff List",           group: "List & Inventory" },
+  { key: "uniform",          label: "Uniform Ledger",       group: "List & Inventory" },
+  { key: "promotion",        label: "Promotion List",       group: "List & Inventory" },
+  { key: "cashier",          label: "Cashier Cash Book",    group: "Cashier & Wallet" },
+  { key: "student-money",    label: "Student Money",        group: "Cashier & Wallet" },
+  { key: "report-financial", label: "Financial Reports",    group: "Reporting & System" },
+  { key: "coa",              label: "Chart of Accounts",    group: "Reporting & System" }
+];
+
+export const CONFIGURABLE_ROLES = [
+  "Owner",
+  "Finance",
+  "HR",
+  "Accountant",
+  "Cashier",
+  "Staff",
+  "Viewer"
+];
 
 export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
   Owner: {
@@ -55,7 +83,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     ledger_read: true, ledger_write: true, cashier_read: true, cashier_write: true,
     student_read: true, student_write: true, staff_read: true, staff_write: true,
     payroll_read: true, payroll_write: true, uniform_read: true, uniform_write: true,
-    promo_read: true, promo_write: true, report_read: true, settings_write: true,
+    promo_read: true, promo_write: true, report_read: true, settings_write: false,
     grade_matrix: true, backup_dispatch: true, pos_read: true, pos_write: true,
     pos_sell: true, pos_admin: true, pos_purchase: true, pos_waste_read: true,
     pos_waste_write: true, pos_waste_admin: true, pos_surplus_read: true,
@@ -66,7 +94,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     ledger_read: true, ledger_write: true, cashier_read: true, cashier_write: true,
     student_read: true, student_write: true, staff_read: true, staff_write: true,
     payroll_read: true, payroll_write: true, uniform_read: true, uniform_write: true,
-    promo_read: true, promo_write: true, report_read: true, settings_write: true,
+    promo_read: true, promo_write: true, report_read: true, settings_write: false,
     grade_matrix: true, backup_dispatch: true, pos_read: true, pos_write: true,
     pos_sell: true, pos_admin: true, pos_purchase: true, pos_waste_read: true,
     pos_waste_write: true, pos_waste_admin: true, pos_surplus_read: true,
@@ -187,6 +215,257 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     grade_matrix: false, backup_dispatch: false, user_manage: false, coa_write: false
   }
 };
+
+export function normalizeRoleKey(rawRole: any): string {
+  const clean = String(rawRole || "Viewer").trim();
+  const norm = clean.toLowerCase().replace(/[\s_-]/g, "");
+  const matched = Object.keys(ROLE_PERMISSIONS).find(
+    (k) => k.toLowerCase().replace(/[\s_-]/g, "") === norm
+  );
+  return matched || clean;
+}
+
+export function buildDefaultPagePolicyForRole(rawRole: any) {
+  const roleKey = normalizeRoleKey(rawRole);
+  const norm = roleKey.toLowerCase().replace(/[\s_-]/g, "");
+  const perms = ROLE_PERMISSIONS[roleKey] || ROLE_PERMISSIONS.Viewer;
+  const isHrBlocked = ["accountant", "cashier", "maincashier", "staff"].includes(norm);
+  const isReadOnly = ["owner", "viewer"].includes(norm);
+
+  const pages: Record<string, boolean> = {};
+  ERP_PAGE_DEFS.forEach((p) => {
+    if (norm === "admin") {
+      pages[p.key] = true;
+    } else if (p.key === "hr" || p.key === "staff") {
+      pages[p.key] = !isHrBlocked && Boolean(perms.payroll_read || perms.staff_read);
+    } else if (p.key === "cashier") {
+      pages[p.key] = Boolean(perms.cashier_read);
+    } else if (p.key === "report-financial") {
+      pages[p.key] = Boolean(perms.report_read);
+    } else if (p.key === "coa") {
+      pages[p.key] = Boolean(perms.coa_write || perms.ledger_read);
+    } else if (p.key === "student") {
+      pages[p.key] = Boolean(perms.student_read);
+    } else if (p.key === "uniform") {
+      pages[p.key] = Boolean(perms.uniform_read);
+    } else if (p.key === "promotion") {
+      pages[p.key] = Boolean(perms.promo_read);
+    } else {
+      pages[p.key] = Boolean(perms.ledger_read);
+    }
+  });
+
+  return {
+    role: roleKey,
+    pages,
+    canEdit: norm === "admin" ? true : !isReadOnly,
+    canDelete: norm === "admin" ? true : !isReadOnly,
+    canExport: norm === "admin" ? true : true
+  };
+}
+
+export async function ensureRolePermissionsTable(db: any) {
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS app_role_permissions (
+      role_key TEXT PRIMARY KEY,
+      pages_json TEXT NOT NULL,
+      can_edit INTEGER NOT NULL DEFAULT 1,
+      can_delete INTEGER NOT NULL DEFAULT 1,
+      can_export INTEGER NOT NULL DEFAULT 1,
+      updated_by TEXT DEFAULT 'Admin',
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `).run();
+}
+
+export async function getEffectiveRolePolicy(db: any, rawRole: any) {
+  const roleKey = normalizeRoleKey(rawRole);
+  const norm = roleKey.toLowerCase().replace(/[\s_-]/g, "");
+  const def = buildDefaultPagePolicyForRole(roleKey);
+
+  // Admin always has unrestricted full ERP access
+  if (norm === "admin") {
+    return { ...def, settingsAccess: true };
+  }
+
+  try {
+    await ensureRolePermissionsTable(db);
+    const row = await db.prepare(
+      `SELECT pages_json, can_edit, can_delete, can_export FROM app_role_permissions WHERE LOWER(role_key) = LOWER(?) LIMIT 1`
+    ).bind(roleKey).first();
+
+    if (row) {
+      let parsedPages: Record<string, boolean> = {};
+      try {
+        parsedPages = JSON.parse(row.pages_json || "{}");
+      } catch (e) { }
+      const mergedPages = { ...def.pages };
+      ERP_PAGE_DEFS.forEach((p) => {
+        if (typeof parsedPages[p.key] === "boolean") {
+          mergedPages[p.key] = parsedPages[p.key];
+        }
+      });
+      return {
+        role: roleKey,
+        pages: mergedPages,
+        canEdit: Number(row.can_edit ?? 1) === 1,
+        canDelete: Number(row.can_delete ?? 1) === 1,
+        canExport: Number(row.can_export ?? 1) === 1,
+        settingsAccess: false
+      };
+    }
+  } catch (e) { }
+
+  return { ...def, settingsAccess: false };
+}
+
+export async function getAllRolePolicies(db: any) {
+  await ensureRolePermissionsTable(db);
+  const res = await db.prepare(`SELECT role_key, pages_json, can_edit, can_delete, can_export, updated_at FROM app_role_permissions`).all();
+  const dbMap = new Map<string, any>();
+  (res?.results || []).forEach((r: any) => {
+    dbMap.set(String(r.role_key || "").toLowerCase(), r);
+  });
+
+  const policies = CONFIGURABLE_ROLES.map((roleName) => {
+    const def = buildDefaultPagePolicyForRole(roleName);
+    const saved = dbMap.get(roleName.toLowerCase());
+    if (!saved) return def;
+
+    let parsedPages: Record<string, boolean> = {};
+    try { parsedPages = JSON.parse(saved.pages_json || "{}"); } catch (e) { }
+    const mergedPages = { ...def.pages };
+    ERP_PAGE_DEFS.forEach((p) => {
+      if (typeof parsedPages[p.key] === "boolean") {
+        mergedPages[p.key] = parsedPages[p.key];
+      }
+    });
+
+    return {
+      role: roleName,
+      pages: mergedPages,
+      canEdit: Number(saved.can_edit ?? 1) === 1,
+      canDelete: Number(saved.can_delete ?? 1) === 1,
+      canExport: Number(saved.can_export ?? 1) === 1,
+      updatedAt: saved.updated_at || ""
+    };
+  });
+
+  return {
+    success: true,
+    pages: ERP_PAGE_DEFS,
+    roles: CONFIGURABLE_ROLES,
+    policies
+  };
+}
+
+export async function saveRolePolicies(db: any, userSession: any, body: any = {}) {
+  await ensureRolePermissionsTable(db);
+  const updatedBy = userSession?.name || userSession?.username || "Admin";
+  const incoming = Array.isArray(body.policies)
+    ? body.policies
+    : (body.role ? [body] : []);
+
+  if (incoming.length === 0) {
+    return { success: false, message: "သိမ်းဆည်းမည့် Permission အချက်အလက် မပါဝင်ပါ။" };
+  }
+
+  const stmts: any[] = [];
+  for (const item of incoming) {
+    const roleKey = normalizeRoleKey(item.role);
+    if (!roleKey || roleKey.toLowerCase() === "admin") continue;
+
+    const cleanPages: Record<string, boolean> = {};
+    ERP_PAGE_DEFS.forEach((p) => {
+      cleanPages[p.key] = Boolean(item.pages && item.pages[p.key]);
+    });
+
+    const canEdit = item.canEdit ? 1 : 0;
+    const canDelete = item.canDelete ? 1 : 0;
+    const canExport = item.canExport !== false ? 1 : 0;
+
+    stmts.push(
+      db.prepare(`
+        INSERT INTO app_role_permissions (role_key, pages_json, can_edit, can_delete, can_export, updated_by, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, NOW())
+        ON CONFLICT (role_key) DO UPDATE SET
+          pages_json = EXCLUDED.pages_json,
+          can_edit = EXCLUDED.can_edit,
+          can_delete = EXCLUDED.can_delete,
+          can_export = EXCLUDED.can_export,
+          updated_by = EXCLUDED.updated_by,
+          updated_at = NOW()
+      `).bind(roleKey, JSON.stringify(cleanPages), canEdit, canDelete, canExport, updatedBy)
+    );
+  }
+
+  if (stmts.length > 0) {
+    await db.batch(stmts);
+  }
+
+  return {
+    success: true,
+    message: "Page Permissions များကို အောင်မြင်စွာ သိမ်းဆည်းပြီးပါပြီ။"
+  };
+}
+
+export function isActionAllowedByPolicy(action: string, policy: any): { allowed: boolean; message?: string } {
+  if (!policy || String(policy.role || "").toLowerCase() === "admin") {
+    return { allowed: true };
+  }
+
+  const p = policy.pages || {};
+
+  // Delete guard
+  if (/^delete/i.test(action) && !policy.canDelete) {
+    return { allowed: false, message: "ဤ Role အတွက် စာရင်းဖျက်သိမ်းခွင့် (Delete) ပိတ်ထားပါသည်။" };
+  }
+
+  // Save/Update/Create guard
+  if (/^(save|update|create)/i.test(action) && !/^saveRolePolicies/i.test(action) && !policy.canEdit) {
+    return { allowed: false, message: "ဤ Role အတွက် ပြင်ဆင်/ထည့်သွင်းခွင့် (Add/Edit) ပိတ်ထားပါသည်။" };
+  }
+
+  // Page-level API guards
+  if (action === "getDashboardData" && p.dashboard === false) {
+    return { allowed: false, message: "Home Dashboard ကြည့်ရှုခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/BankCash/.test(action) && p.bank === false && p.cash === false) {
+    return { allowed: false, message: "Main Bank/Cash Book ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/Income(Entry|Data)/.test(action) && p.income === false) {
+    return { allowed: false, message: "Main Income Book ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/(Payroll|HrSalaryReport|FundReport)/.test(action) && p.hr === false) {
+    return { allowed: false, message: "HR Payroll Book ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/Staff/.test(action) && p.staff === false) {
+    return { allowed: false, message: "Staff List ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/Student(Entry|Data|ReportDetails)/.test(action) && !/StudentMoney/.test(action) && p.student === false) {
+    return { allowed: false, message: "Student List ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/Uniform/.test(action) && p.uniform === false) {
+    return { allowed: false, message: "Uniform Ledger ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/Promotion/.test(action) && p.promotion === false) {
+    return { allowed: false, message: "Promotion List ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/(Cashier|TodayIncomeForCashier)/.test(action) && !/PmCashier/.test(action) && p.cashier === false) {
+    return { allowed: false, message: "Cashier Cash Book ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/(StudentMoney|CanteenBook|PmCashier|SpmmsReconciliation)/.test(action) && p["student-money"] === false) {
+    return { allowed: false, message: "Student Money ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/(FinancialReportData|IncomeReportData|ExpenseReportData|CashFlowReportData)/.test(action) && p["report-financial"] === false) {
+    return { allowed: false, message: "Financial Reports ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+  if (/(save|create|update|delete|toggle)COA/i.test(action) && p.coa === false) {
+    return { allowed: false, message: "Chart of Accounts ပြင်ဆင်ခွင့် ပိတ်ထားပါသည်။" };
+  }
+
+  return { allowed: true };
+}
 
 export function can(session: any, permissionName: string): boolean {
   const rawRole = String(session?.role || "Viewer").trim();
