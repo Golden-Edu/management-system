@@ -1,32 +1,15 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - SETTINGS, POSTGRES QUOTA MONITOR & SUMMARY REBUILD (V2.0)
+ * GOLDEN ERP SYSTEM - SYSTEM SETTINGS, SUPABASE 500MB MONITOR & HEALTH (V2.1)
  * File: supabase/functions/api/modules/settings.ts
  */
 
 import {
-  getCurrentAcademicYear,
   normalizeFyClean,
   recalculateLedgerBalances
 } from "../core/utils.ts";
 
 export * from "./settings-backup.ts";
-
-async function safeSumBal(db: any, tableName: string, activeFyFilter: any = null): Promise<number> {
-  try {
-    let query = `SELECT COALESCE(SUM(debit - credit), 0) as bal FROM ${tableName}`;
-    const params: any[] = [];
-    if (activeFyFilter) {
-      const fyClean = normalizeFyClean(activeFyFilter);
-      query += ` WHERE fy = ?`;
-      params.push(`FY ${fyClean}`);
-    }
-    const res = await db.prepare(query).bind(...params).first("bal");
-    return parseFloat(res || 0);
-  } catch (e) {
-    return 0;
-  }
-}
 
 async function safeCountTable(db: any, tbl: string): Promise<number> {
   try {
@@ -86,6 +69,9 @@ async function getAvailableFysFromDb(db: any): Promise<string[]> {
   return Array.from(fys).sort().reverse();
 }
 
+/**
+ * Supabase Free Plan (500 MB Postgres Limit) Real-time Monitor & Billing Status
+ */
 export async function getPgDatabaseUsage(db: any) {
   try {
     let exactBytes = 0;
@@ -96,23 +82,24 @@ export async function getPgDatabaseUsage(db: any) {
 
     const tablesTracked = [
       { name: "Income Book", key: "income" },
-      { name: "Cashier Cash Book", key: "ca_cash" },
       { name: "Main Cash Book", key: "cash" },
+      { name: "Main Bank Book", key: "bank" },
       { name: "Office Expense", key: "office" },
+      { name: "Kitchen Expense", key: "kitchen" },
+      { name: "HR Payroll Book", key: "payroll" },
       { name: "Student Directory", key: "student" },
+      { name: "Student Money Ledger", key: "student_money" },
+      { name: "Cashier Cash Book", key: "ca_cash" },
       { name: "Cashier Bank Book", key: "ca_bank" },
       { name: "Cashier Office Book", key: "ca_office" },
-      { name: "Kitchen Expense", key: "kitchen" },
-      { name: "Main Bank Book", key: "bank" },
-      { name: "HR Payroll Book", key: "payroll" },
       { name: "Cashier Kitchen Book", key: "ca_kitchen" },
+      { name: "Cashier Payroll Book", key: "ca_payroll" },
       { name: "Promotion List", key: "promotion" },
+      { name: "Uniform Ledger", key: "uniform_ledger" },
       { name: "Full-Time Staff", key: "staff_fulltime" },
       { name: "Part-Time Staff", key: "staff_parttime" },
-      { name: "Uniform Ledger", key: "uniform_ledger" },
-      { name: "Cashier Payroll Book", key: "ca_payroll" },
-      { name: "Student Money Ledger", key: "student_money" },
       { name: "Chart of Accounts (COA)", key: "coa_accounts" },
+      { name: "Role Page Permissions", key: "app_role_permissions" },
       { name: "Salary Grade Matrix", key: "salary_grade_matrix" },
       { name: "User Accounts", key: "users" },
       { name: "Login Security Logs", key: "login_attempts" }
@@ -146,117 +133,76 @@ export async function getPgDatabaseUsage(db: any) {
 
     const sizeKB = Number((exactBytes / 1024).toFixed(2));
     const sizeMB = Number((exactBytes / (1024 * 1024)).toFixed(2));
-    const MAX_STORAGE_MB = 500; // Supabase Free Tier 500 MB Database Limit
-    const MAX_STORAGE_GB = 0.5;
+    const MAX_STORAGE_MB = 500; // Supabase Free Tier 500 MB Database Cap
     const usagePercent = Number(((sizeMB / MAX_STORAGE_MB) * 100).toFixed(2));
 
     let healthStatus = "HEALTHY";
-    let statusMessage = "Supabase Free Plan (500 MB) သတ်မှတ်ချက်အတွင်း လုံလောက်စွာ သုံးစွဲနိုင်သော အခြေအနေ ဖြစ်ပါသည်။";
+    let statusMessage = "Free Plan Safe — Bill ဆောင်ရန် မလိုသေးပါ (ပုံမှန် အသုံးပြုနိုင်ပါသည်)။";
+    let statusColor = "text-emerald-400";
+    let badgeClass = "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
 
-    if (usagePercent >= 90) {
+    if (usagePercent >= 85) {
       healthStatus = "CRITICAL";
-      statusMessage = "⚠️ သတိပေးချက်: Database သိုလှောင်မှု ၉၀% ကျော်လွန်နေပါပြီ။ Supabase Pro Plan သို့ Upgrade ပြုလုပ်ရန် စဉ်းစားပါ။";
-    } else if (usagePercent >= 75) {
+      statusMessage = "⚠️ Alert: Database သိုလှောင်မှု ၈၅% ကျော်လွန်နေပါပြီ။ Supabase Pro Plan ($25/mo for 8 GB) သို့ ပြောင်းရန် လိုအပ်လာပါပြီ။";
+      statusColor = "text-rose-400";
+      badgeClass = "bg-rose-500/20 text-rose-400 border border-rose-500/40 animate-pulse";
+    } else if (usagePercent >= 70) {
       healthStatus = "WARNING";
-      statusMessage = "သတိပေးချက်: Database သိုလှောင်မှု ၇၅% ကျော်လွန်လာပါပြီ။";
+      statusMessage = "သတိပေးချက်: Database သိုလှောင်မှု ၇၀% ကျော်လွန်လာပါပြီ။ စာရင်းဟောင်းများ Backup ထုတ်ယူရန် စဉ်းစားသင့်ပါသည်။";
+      statusColor = "text-amber-400";
+      badgeClass = "bg-amber-500/15 text-amber-400 border border-amber-500/30";
     }
 
     return {
-      engine: "Supabase PostgreSQL",
-      storage: { usedBytes: exactBytes, usedKB: sizeKB, usedMB: sizeMB, maxMB: MAX_STORAGE_MB, maxGB: MAX_STORAGE_GB, usagePercentage: usagePercent },
-      records: { totalRows, totalTables: tablesTracked.length, breakdown: tableBreakdown },
-      health: { status: healthStatus, message: statusMessage, isFreePlan: true }
+      engine: "Supabase PostgreSQL (Cloud)",
+      storage: {
+        usedBytes: exactBytes,
+        usedKB: sizeKB,
+        usedMB: sizeMB,
+        maxMB: MAX_STORAGE_MB,
+        usagePercentage: usagePercent,
+        remainingMB: Number(Math.max(0, MAX_STORAGE_MB - sizeMB).toFixed(2))
+      },
+      records: {
+        totalRows,
+        totalTables: tablesTracked.length,
+        breakdown: tableBreakdown
+      },
+      health: {
+        status: healthStatus,
+        message: statusMessage,
+        statusColor,
+        badgeClass,
+        isFreePlan: true,
+        billingNote: "Supabase Free Plan includes 500 MB Database, 500,000 monthly Edge Invocations & 5 GB Bandwidth."
+      }
     };
   } catch (err: any) {
     console.error("Error in getPgDatabaseUsage:", err);
     return {
       engine: "Supabase PostgreSQL",
-      storage: { usedMB: 0, maxMB: 500, usagePercentage: 0 },
-      records: { totalRows: 0, totalTables: 21, breakdown: [] },
-      health: { status: "UNKNOWN", message: "Usage data unavailable" }
+      storage: { usedMB: 0, maxMB: 500, usagePercentage: 0, remainingMB: 500 },
+      records: { totalRows: 0, totalTables: 22, breakdown: [] },
+      health: { status: "UNKNOWN", message: "Usage data unavailable", statusColor: "text-slate-400", isFreePlan: true }
     };
   }
 }
 
-export async function getSettingsData(db: any, body: any = {}) {
+export async function getSettingsData(db: any, _body: any = {}) {
   try {
-    const activeFy = normalizeFyClean(body.fy || getCurrentAcademicYear());
-    const fyPrefixed = `FY ${activeFy}`;
-
-    let bAcc = 0, cAcc = 0, oAcc = 0, kAcc = 0, pAcc = 0;
-    let bCas = 0, cCas = 0, oCas = 0, kCas = 0, pCas = 0;
-    let usedMeta = false;
-
-    try {
-      const [metaCheckRes, metaBalRes] = await db.batch([
-        db.prepare(`SELECT 1 as ok FROM ledger_meta_stats WHERE table_name IN ('bank', 'cash', 'office', 'kitchen', 'payroll') LIMIT 1`),
-        db.prepare(`
-          SELECT table_name, total_debit, total_credit
-          FROM ledger_meta_stats
-          WHERE fy = ? AND table_name IN (
-            'bank', 'cash', 'office', 'kitchen', 'payroll',
-            'ca_bank', 'ca_cash', 'ca_office', 'ca_kitchen', 'ca_payroll'
-          )
-        `).bind(fyPrefixed)
-      ]);
-
-      if (metaCheckRes?.results?.[0]?.ok) {
-        usedMeta = true;
-        const map = new Map((metaBalRes?.results || []).map((r: any) => [
-          r.table_name,
-          Math.round((parseFloat(r.total_debit || 0) - parseFloat(r.total_credit || 0)) * 100) / 100
-        ]));
-        bAcc = Number(map.get("bank") || 0);
-        cAcc = Number(map.get("cash") || 0);
-        oAcc = Number(map.get("office") || 0);
-        kAcc = Number(map.get("kitchen") || 0);
-        pAcc = Number(map.get("payroll") || 0);
-        bCas = Number(map.get("ca_bank") || 0);
-        cCas = Number(map.get("ca_cash") || 0);
-        oCas = Number(map.get("ca_office") || 0);
-        kCas = Number(map.get("ca_kitchen") || 0);
-        pCas = Number(map.get("ca_payroll") || 0);
-      }
-    } catch (e) { }
-
-    if (!usedMeta) {
-      [bAcc, cAcc, oAcc, kAcc, pAcc, bCas, cCas, oCas, kCas, pCas] = await Promise.all([
-        safeSumBal(db, "bank", activeFy),
-        safeSumBal(db, "cash", activeFy),
-        safeSumBal(db, "office", activeFy),
-        safeSumBal(db, "kitchen", activeFy),
-        safeSumBal(db, "payroll", activeFy),
-        safeSumBal(db, "ca_bank", activeFy),
-        safeSumBal(db, "ca_cash", activeFy),
-        safeSumBal(db, "ca_office", activeFy),
-        safeSumBal(db, "ca_kitchen", activeFy),
-        safeSumBal(db, "ca_payroll", activeFy)
-      ]);
-    }
-
-    const dataRows = [
-      ["Bank Book", bAcc, bCas, bAcc - bCas],
-      ["Cash Book", cAcc, cCas, cAcc - cCas],
-      ["Office Book", oAcc, oCas, oAcc - oCas],
-      ["Kitchen Book", kAcc, kCas, kAcc - kCas],
-      ["HR Payroll Book", pAcc, pCas, pAcc - pCas]
-    ];
-
-    const totAcc = bAcc + cAcc + oAcc + kAcc + pAcc;
-    const totCas = bCas + cCas + oCas + kCas + pCas;
-    const totalRow = ["Total", totAcc, totCas, totAcc - totCas];
-
     const [availableFys, dbUsage] = await Promise.all([
       getAvailableFysFromDb(db),
       getPgDatabaseUsage(db)
     ]);
 
+    const adminEmail = Deno.env.get("BACKUP_EMAIL") || "goldeneduprivateschool@gmail.com";
+
     return {
       success: true,
-      balancesControl: { data: dataRows, total: totalRow },
       availableFys,
-      d1Usage: dbUsage,
-      dbUsage
+      adminEmail,
+      dbUsage,
+      d1Usage: dbUsage
     };
   } catch (err: any) {
     console.error("Error in getSettingsData:", err);
