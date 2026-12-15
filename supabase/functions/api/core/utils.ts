@@ -1,8 +1,29 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - BACKEND CORE UTILITIES (POSTGRESQL V2.0)
+ * GOLDEN ERP SYSTEM - BACKEND CORE UTILITIES (POSTGRESQL V2.2 HARDENED)
  * File: supabase/functions/api/core/utils.ts
  */
+
+const ALLOWED_SEQ_TABLES = new Set([
+  "bank", "cash", "office", "kitchen", "payroll",
+  "ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll",
+  "income", "student_money", "pm_cashier_book", "canteen_book",
+  "pos_cash_book", "pos_purchases", "student", "promotion"
+]);
+
+const ALLOWED_RECALC_TABLES = new Set([
+  "bank", "cash", "office", "kitchen", "payroll",
+  "ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll",
+  "income", "student_money", "pm_cashier_book", "canteen_book", "pos_cash_book"
+]);
+
+function assertAllowedTable(tableName: string, allowedSet: Set<string>): string {
+  const clean = String(tableName || "").trim();
+  if (!allowedSet.has(clean)) {
+    throw new Error(`Invalid ledger table identifier: ${clean}`);
+  }
+  return clean;
+}
 
 export function getMyanmarDateString(inputDate: any = null): string {
   if (inputDate && typeof inputDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(inputDate.trim())) {
@@ -136,58 +157,119 @@ export function generateUniqueId(prefix = "TX"): string {
   return `${cleanPrefix}_${Date.now()}_${uuid}`;
 }
 
+/**
+ * Race-condition-free atomic sequence allocator backed by `doc_sequences`.
+ * Falls back cleanly if `doc_sequences` has not yet been migrated.
+ */
+export async function allocateAtomicSeq(db: any, seqKey: string, getCurrentMaxFn: () => Promise<number>): Promise<number> {
+  try {
+    const incRow = await db.prepare(`
+      UPDATE doc_sequences
+      SET last_val = last_val + 1,
+          updated_at = NOW()
+      WHERE seq_key = ?
+      RETURNING last_val
+    `).bind(seqKey).first();
+
+    if (incRow && incRow.last_val !== undefined && incRow.last_val !== null) {
+      return Number(incRow.last_val);
+    }
+
+    const seedMax = Math.max(0, Number(await getCurrentMaxFn()) || 0);
+    const seedRow = await db.prepare(`
+      INSERT INTO doc_sequences (seq_key, last_val, updated_at)
+      VALUES (?, ?, NOW())
+      ON CONFLICT (seq_key) DO UPDATE SET
+        last_val = GREATEST(doc_sequences.last_val, EXCLUDED.last_val - 1) + 1,
+        updated_at = NOW()
+      RETURNING last_val
+    `).bind(seqKey, seedMax + 1).first();
+
+    if (seedRow && seedRow.last_val !== undefined && seedRow.last_val !== null) {
+      return Number(seedRow.last_val);
+    }
+  } catch (e: any) {
+    // Graceful fallback if doc_sequences table is not yet created
+    if (!String(e?.message || "").includes("doc_sequences")) {
+      console.warn(`[Sequence Warning] (${seqKey}):`, e.message);
+    }
+  }
+
+  const fallbackMax = Math.max(0, Number(await getCurrentMaxFn()) || 0);
+  return fallbackMax + 1;
+}
+
+export async function generateAtomicDocNo(db: any, docPrefix: string, entryDate: string, seedTable: string, seedCol: string, padLen = 4): Promise<string> {
+  const cleanDate = getMyanmarDateString(entryDate);
+  const compactDate = cleanDate.replace(/-/g, "");
+  const basePrefix = `${docPrefix}-${compactDate}-`;
+  const seqKey = `doc:${basePrefix}`;
+
+  const nextSeq = await allocateAtomicSeq(db, seqKey, async () => {
+    const row = await db.prepare(
+      `SELECT ${seedCol} as val FROM ${seedTable}
+       WHERE date = ? AND ${seedCol} LIKE ?
+       ORDER BY ${seedCol} COLLATE "C" DESC
+       LIMIT 1`
+    ).bind(cleanDate, `${basePrefix}%`).first();
+
+    if (row && row.val) {
+      const suffix = String(row.val).slice(basePrefix.length);
+      const parsed = parseInt(suffix, 10);
+      if (!isNaN(parsed)) return parsed;
+    }
+    return 0;
+  });
+
+  return `${basePrefix}${String(nextSeq).padStart(padLen, "0")}`;
+}
+
 export async function generateVoucherNo(db: any, tableName: string, prefix: string, entryDate: string): Promise<string> {
+  const safeTable = assertAllowedTable(tableName, ALLOWED_SEQ_TABLES);
   const cleanDate = getMyanmarDateString(entryDate);
   const parts = cleanDate.split("-");
   const ddmmyy = `${parts[2]}${parts[1]}${parts[0].slice(-2)}`;
-
   const basePrefix = `${prefix}-${ddmmyy}-`;
-  const lastVrRow = await db.prepare(
-    `SELECT vr_no FROM ${tableName}
-     WHERE date = ? AND vr_no LIKE ?
-     ORDER BY vr_no COLLATE "C" DESC
-     LIMIT 1`
-  ).bind(cleanDate, `${basePrefix}%`).first();
+  const seqKey = `vr:${safeTable}:${basePrefix}`;
 
-  let maxSeq = 0;
-  if (lastVrRow && lastVrRow.vr_no) {
-    const suffix = String(lastVrRow.vr_no).slice(basePrefix.length);
-    const parsed = parseInt(suffix, 10);
-    if (!isNaN(parsed)) maxSeq = parsed;
-  }
+  const nextSeq = await allocateAtomicSeq(db, seqKey, async () => {
+    const lastVrRow = await db.prepare(
+      `SELECT vr_no FROM ${safeTable}
+       WHERE date = ? AND vr_no LIKE ?
+       ORDER BY vr_no COLLATE "C" DESC
+       LIMIT 1`
+    ).bind(cleanDate, `${basePrefix}%`).first();
 
-  return `${basePrefix}${String(maxSeq + 1).padStart(3, "0")}`;
+    if (lastVrRow && lastVrRow.vr_no) {
+      const suffix = String(lastVrRow.vr_no).slice(basePrefix.length);
+      const parsed = parseInt(suffix, 10);
+      if (!isNaN(parsed)) return parsed;
+    }
+    return 0;
+  });
+
+  return `${basePrefix}${String(nextSeq).padStart(3, "0")}`;
 }
 
 export async function generateFyNo(db: any, tableName: string, fy: string): Promise<number> {
+  const safeTable = assertAllowedTable(tableName, ALLOWED_SEQ_TABLES);
   const normFy = normalizeFyStr(fy);
   const cleanFy = normFy.replace(/^FY\s*/i, "");
-  const targetFy = (tableName === "student_money" || tableName === "student" || tableName === "promotion")
+  const targetFy = (safeTable === "student_money" || safeTable === "student" || safeTable === "promotion")
     ? cleanFy
     : normFy;
 
-  try {
-    const meta = await db.prepare(
-      `SELECT max_no FROM ledger_meta_stats WHERE table_name = ? AND fy = ?`
-    ).bind(tableName, targetFy).first();
-    if (meta && meta.max_no && parseInt(meta.max_no, 10) > 0) {
-      return parseInt(meta.max_no, 10) + 1;
-    }
-  } catch (e) { }
+  const seqKey = `fy_no:${safeTable}:${targetFy}`;
 
-  const lastNoRow = await db.prepare(
-    `SELECT no FROM ${tableName} WHERE fy = ? ORDER BY no DESC LIMIT 1`
-  ).bind(targetFy).first();
+  return await allocateAtomicSeq(db, seqKey, async () => {
+    const lastNoRow = await db.prepare(
+      `SELECT no FROM ${safeTable} WHERE fy = ? ORDER BY no DESC LIMIT 1`
+    ).bind(targetFy).first();
 
-  const maxNo = lastNoRow && lastNoRow.no ? parseInt(lastNoRow.no, 10) : 0;
-  return (isNaN(maxNo) ? 0 : maxNo) + 1;
+    const maxNo = lastNoRow && lastNoRow.no ? parseInt(lastNoRow.no, 10) : 0;
+    return isNaN(maxNo) ? 0 : maxNo;
+  });
 }
-
-const ALLOWED_RECALC_TABLES = new Set([
-  "bank", "cash", "office", "kitchen", "payroll",
-  "ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll",
-  "income", "student_money", "pm_cashier_book", "canteen_book", "pos_cash_book"
-]);
 
 export async function recalculateLedgerBalances(db: any, tableName: string, targetFy: any = null, fromDate: any = null, options: any = {}) {
   if (!tableName || !ALLOWED_RECALC_TABLES.has(tableName)) return;
