@@ -1,9 +1,10 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - CANTEEN POS TERMINAL, SALES & SETTLEMENT ENGINE (POSTGRESQL V2.0)
+ * GOLDEN ERP SYSTEM - CANTEEN POS TERMINAL, SALES & SETTLEMENT ENGINE (POSTGRESQL V2.2)
  * File: supabase/functions/api/modules/canteen-pos.ts
  */
 
+import { getSqlClient } from "../core/pg-db.ts";
 import {
   getMyanmarDateString,
   calculateAcademicFyFromDate,
@@ -11,6 +12,7 @@ import {
   normalizeFyStr,
   parseAccountingNum,
   generateUniqueId,
+  generateAtomicDocNo,
   generateVoucherNo,
   generateFyNo,
   recalculateLedgerBalances,
@@ -124,6 +126,13 @@ export async function getPosStudentsSnapshot(db: any) {
   }
 }
 
+class CheckoutBusinessError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CheckoutBusinessError";
+  }
+}
+
 export async function checkoutPosSale(db: any, session: any, body: any) {
   try {
     const entryDate = getMyanmarDateString(body.date);
@@ -131,59 +140,14 @@ export async function checkoutPosSale(db: any, session: any, body: any) {
     const fy = normalizeFyStr(body.fy || computeAcademicFyClean(entryDate));
     const cleanFy = fy.replace(/^FY\s*/i, "");
 
-    const closureCheck = await db.prepare("SELECT id FROM canteen_day_closures WHERE date = ?").bind(entryDate).first();
-    if (closureCheck) {
-      return { success: false, message: `Register is already closed for (${entryDate}). Cannot process new sales.` };
-    }
-
     const paymentMethod = String(body.paymentMethod || "Student Pocket Money").trim();
     const isWallet = (paymentMethod === "Student Pocket Money");
     const studentId = parseInt(body.studentId, 10) || null;
     const stockDeductions = Array.isArray(body.stockDeductions) ? body.stockDeductions : [];
 
-    let totalAmount = 0;
-    let totalCost = 0;
-    const verifiedSummaryParts: string[] = [];
-
-    if (stockDeductions.length > 0) {
-      const barcodes = stockDeductions.map((i: any) => String(i.barcode || "").trim()).filter(Boolean);
-      if (barcodes.length > 0) {
-        const placeholders = barcodes.map(() => "?").join(",");
-        const dbItemsRes = await db.prepare(
-          `SELECT barcode, item_name, selling_price, cost_price, current_stock FROM pos_items_master WHERE barcode IN (${placeholders})`
-        ).bind(...barcodes).all();
-        const itemMap = new Map((dbItemsRes.results || []).map((r: any) => [r.barcode, r]));
-
-        for (const reqItem of stockDeductions) {
-          const bCode = String(reqItem.barcode || "").trim();
-          const q = safeAmount(reqItem.qty);
-          if (!bCode || q <= 0) continue;
-
-          const dbItem = itemMap.get(bCode);
-          if (!dbItem) return { success: false, message: `Item Barcode (${bCode}) not found.` };
-          if (Number(dbItem.current_stock || 0) < q) {
-            return { success: false, message: `Insufficient stock for "${dbItem.item_name}" (Available: ${dbItem.current_stock})` };
-          }
-          totalAmount += q * safeAmount(dbItem.selling_price);
-          totalCost += q * safeAmount(dbItem.cost_price);
-          verifiedSummaryParts.push(`${dbItem.item_name} x ${q}`);
-        }
-      }
-      totalAmount = Math.round(totalAmount * 100) / 100;
-      totalCost = Math.round(totalCost * 100) / 100;
-    } else {
-      totalAmount = safeAmount(body.totalAmount);
-      totalCost = safeAmount(body.totalCost);
-    }
-
-    const netProfit = Math.round((totalAmount - totalCost) * 100) / 100;
-    const itemsSummary = verifiedSummaryParts.length > 0 ? verifiedSummaryParts.join(", ") : String(body.itemsSummary || "").trim();
-
-    if (totalAmount <= 0 || !itemsSummary) {
-      return { success: false, message: "Cart is empty or invalid amount." };
-    }
-
-    const rawCore = body.uniqueId ? String(body.uniqueId).trim().replace(/^(CAN_|STM_|POS_|OFF_|PCB_)+/i, "") : generateUniqueId("").replace(/^_/, "");
+    const rawCore = body.uniqueId
+      ? String(body.uniqueId).trim().replace(/^(CAN_|STM_|POS_|OFF_|PCB_)+/i, "")
+      : generateUniqueId("").replace(/^_/, "");
     const posUniqueId = `POS_${rawCore}`;
     const canUniqueId = `CAN_${rawCore}`;
     const stmUniqueId = `STM_${rawCore}`;
@@ -199,91 +163,177 @@ export async function checkoutPosSale(db: any, session: any, body: any) {
       };
     }
 
-    if (isWallet) {
-      if (!studentId || studentId <= 0) return { success: false, message: "Student ID is required for Wallet payment." };
-
-      const [balRes, spentRes, capRes] = await db.batch([
-        db.prepare(`SELECT net_balance as bal FROM student_wallet_balances WHERE fy = ? AND student_id = ? LIMIT 1`).bind(cleanFy, studentId),
-        db.prepare(`SELECT COALESCE(SUM(total_amount), 0) as "todaySpent" FROM pos_sales_orders WHERE student_id = ? AND date = ? AND payment_method = 'Student Pocket Money'`).bind(studentId, entryDate),
-        db.prepare(`SELECT setting_value as "capVal" FROM pos_settings WHERE setting_key = 'daily_spending_cap' LIMIT 1`)
-      ]);
-
-      const curStuBal = parseFloat(balRes?.results?.[0]?.bal || 0);
-      const todaySpent = parseFloat(spentRes?.results?.[0]?.todaySpent || 0);
-      const dynamicCap = parseFloat(capRes?.results?.[0]?.capVal || 10000);
-
-      if (totalAmount > curStuBal) return { success: false, message: `Insufficient wallet balance! Available: ${curStuBal.toLocaleString()} MMK.` };
-      if ((todaySpent + totalAmount) > dynamicCap) {
-        const remaining = Math.max(0, dynamicCap - todaySpent);
-        return { success: false, message: `Daily spending cap (${dynamicCap.toLocaleString()} MMK) exceeded! Remaining today: ${remaining.toLocaleString()} MMK.` };
-      }
+    if (isWallet && (!studentId || studentId <= 0)) {
+      return { success: false, message: "Student ID is required for Wallet payment." };
     }
 
-    const invoiceNo = `INV-${entryDate.replace(/-/g, "")}-${generateUniqueId("").slice(-4).toUpperCase()}`;
+    const invoiceNo = await generateAtomicDocNo(db, "INV", entryDate, "pos_sales_orders", "invoice_no", 4);
     const vrCan = await generateVoucherNo(db, "canteen_book", "CAN", entryDate);
     const noCan = await generateFyNo(db, "canteen_book", fy);
     const noPcb = await generateFyNo(db, "pos_cash_book", fy);
+    const noStu = (isWallet && studentId && studentId > 0) ? await generateFyNo(db, "student_money", cleanFy) : null;
 
-    const batchStatements: any[] = [
-      db.prepare(`
+    const sql = getSqlClient();
+    const txOut = await sql.begin(async (tx: any) => {
+      const closureRows = await tx`SELECT id FROM canteen_day_closures WHERE date = ${entryDate} LIMIT 1`;
+      if (closureRows.length > 0) {
+        throw new CheckoutBusinessError(`Register is already closed for (${entryDate}). Cannot process new sales.`);
+      }
+
+      let totalAmount = 0;
+      let totalCost = 0;
+      const verifiedSummaryParts: string[] = [];
+
+      if (stockDeductions.length > 0) {
+        for (const reqItem of stockDeductions) {
+          const bCode = String(reqItem.barcode || "").trim();
+          const q = safeAmount(reqItem.qty);
+          if (!bCode || q <= 0) continue;
+
+          // Atomic row lock & stock deduction inside transaction
+          const itemRows = await tx`
+            SELECT barcode, item_name, selling_price, cost_price, current_stock
+            FROM pos_items_master
+            WHERE barcode = ${bCode}
+            FOR UPDATE
+          `;
+          const dbItem = itemRows[0];
+          if (!dbItem) {
+            throw new CheckoutBusinessError(`Item Barcode (${bCode}) not found.`);
+          }
+          if (Number(dbItem.current_stock || 0) < q) {
+            throw new CheckoutBusinessError(`Insufficient stock for "${dbItem.item_name}" (Available: ${dbItem.current_stock})`);
+          }
+
+          const updRows = await tx`
+            UPDATE pos_items_master
+            SET current_stock = current_stock - ${q},
+                surplus_stock = GREATEST(0, COALESCE(surplus_stock, 0) - ${q}),
+                updated_at = NOW()
+            WHERE barcode = ${bCode} AND current_stock >= ${q}
+            RETURNING id
+          `;
+          if (updRows.length === 0) {
+            throw new CheckoutBusinessError(`Insufficient stock for "${dbItem.item_name}" (Concurrent sale).`);
+          }
+
+          totalAmount += q * safeAmount(dbItem.selling_price);
+          totalCost += q * safeAmount(dbItem.cost_price);
+          verifiedSummaryParts.push(`${dbItem.item_name} x ${q}`);
+        }
+        totalAmount = Math.round(totalAmount * 100) / 100;
+        totalCost = Math.round(totalCost * 100) / 100;
+      } else {
+        totalAmount = safeAmount(body.totalAmount);
+        totalCost = safeAmount(body.totalCost);
+      }
+
+      const netProfit = Math.round((totalAmount - totalCost) * 100) / 100;
+      const itemsSummary = verifiedSummaryParts.length > 0
+        ? verifiedSummaryParts.join(", ")
+        : String(body.itemsSummary || "").trim();
+
+      if (totalAmount <= 0 || !itemsSummary) {
+        throw new CheckoutBusinessError("Cart is empty or invalid amount.");
+      }
+
+      if (isWallet && studentId) {
+        // Lock student's wallet row to eliminate concurrent overdraft races
+        const balRows = await tx`
+          SELECT net_balance as bal
+          FROM student_wallet_balances
+          WHERE fy = ${cleanFy} AND student_id = ${studentId}
+          FOR UPDATE
+        `;
+        const curStuBal = parseFloat(balRows[0]?.bal || 0);
+
+        const spentRows = await tx`
+          SELECT COALESCE(SUM(total_amount), 0) as "todaySpent"
+          FROM pos_sales_orders
+          WHERE student_id = ${studentId} AND date = ${entryDate} AND payment_method = 'Student Pocket Money'
+        `;
+        const todaySpent = parseFloat(spentRows[0]?.todaySpent || 0);
+
+        const capRows = await tx`
+          SELECT setting_value as "capVal" FROM pos_settings WHERE setting_key = 'daily_spending_cap' LIMIT 1
+        `;
+        const dynamicCap = parseFloat(capRows[0]?.capVal || 10000);
+
+        if (totalAmount > curStuBal) {
+          throw new CheckoutBusinessError(`Insufficient wallet balance! Available: ${curStuBal.toLocaleString()} MMK.`);
+        }
+        if ((todaySpent + totalAmount) > dynamicCap) {
+          const remaining = Math.max(0, dynamicCap - todaySpent);
+          throw new CheckoutBusinessError(`Daily spending cap (${dynamicCap.toLocaleString()} MMK) exceeded! Remaining today: ${remaining.toLocaleString()} MMK.`);
+        }
+      }
+
+      const createdByName = session?.name || "Cashier";
+      const canMethod = paymentMethod === "Cash" ? "Cash" : "Transfer";
+      const canDesc = `[${invoiceNo}] ${itemsSummary}`;
+
+      await tx`
         INSERT INTO pos_sales_orders (
           invoice_no, date, payment_method, student_id, total_amount, total_cost,
           net_profit, items_summary, canteen_vr_no, uniqueid, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).bind(invoiceNo, entryDate, paymentMethod, studentId, totalAmount, totalCost, netProfit, itemsSummary, vrCan, posUniqueId, session?.name || "Cashier"),
+        ) VALUES (
+          ${invoiceNo}, ${entryDate}, ${paymentMethod}, ${studentId}, ${totalAmount}, ${totalCost},
+          ${netProfit}, ${itemsSummary}, ${vrCan}, ${posUniqueId}, ${createdByName}
+        )
+      `;
 
-      db.prepare(`
+      await tx`
         INSERT INTO canteen_book (
           no, date, category, description, method, debit, credit, balances, vr_no, my, fy, created_by, uniqueid
-        ) VALUES (?, ?, 'POS Sales', ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)
-      `).bind(noCan, entryDate, `[${invoiceNo}] ${itemsSummary}`, paymentMethod === "Cash" ? "Cash" : "Transfer", totalAmount, vrCan, my, fy, session?.name || "Cashier", canUniqueId),
+        ) VALUES (
+          ${noCan}, ${entryDate}, 'POS Sales', ${canDesc}, ${canMethod}, ${totalAmount}, 0, 0,
+          ${vrCan}, ${my}, ${fy}, ${createdByName}, ${canUniqueId}
+        )
+      `;
 
-      db.prepare(`
+      await tx`
         INSERT INTO pos_cash_book (
           no, date, category, description, method, debit, credit, balances, ref, surplus_deficit, vr_no, my, fy, created_by, uniqueid
-        ) VALUES (?, ?, 'POS Sales', ?, 'Cash', ?, 0, 0, ?, 0, ?, ?, ?, ?, ?)
-      `).bind(noPcb, entryDate, `[${invoiceNo}] ${itemsSummary}`, totalAmount, invoiceNo, vrCan, my, fy, session?.name || "Cashier", pcbUniqueId)
-    ];
+        ) VALUES (
+          ${noPcb}, ${entryDate}, 'POS Sales', ${canDesc}, 'Cash', ${totalAmount}, 0, 0,
+          ${invoiceNo}, 0, ${vrCan}, ${my}, ${fy}, ${createdByName}, ${pcbUniqueId}
+        )
+      `;
 
-    if (isWallet && studentId > 0) {
-      const noStu = await generateFyNo(db, "student_money", cleanFy);
-      const stuName = body.studentName ? `[${body.fyid || ""}] ${body.studentName}` : `[ID ${studentId}]`;
-      const desc = `[Canteen POS - ${invoiceNo}]: ${itemsSummary}`.trim();
-      batchStatements.push(
-        db.prepare(`
+      if (isWallet && studentId && noStu) {
+        const stuName = body.studentName ? `[${body.fyid || ""}] ${body.studentName}` : `[ID ${studentId}]`;
+        const desc = `[Canteen POS - ${invoiceNo}]: ${itemsSummary}`.trim();
+        await tx`
           INSERT INTO student_money (
             no, date, fy, student_id, fyid, fyid_name, class, method, debit, credit, balances, remark, created_by, uniqueid
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Canteen POS', 0, ?, 0, ?, ?, ?)
-        `).bind(noStu, entryDate, cleanFy, studentId, body.fyid || "", stuName, body.studentClass || "", totalAmount, desc, session?.name || "Cashier", stmUniqueId)
-      );
-    }
-
-    for (const item of stockDeductions) {
-      const bCode = String(item.barcode || "").trim();
-      const q = safeAmount(item.qty);
-      if (bCode && q > 0) {
-        batchStatements.push(
-          db.prepare(`
-            UPDATE pos_items_master
-            SET current_stock = current_stock - ?,
-                surplus_stock = GREATEST(0, COALESCE(surplus_stock, 0) - ?),
-                updated_at = NOW()
-            WHERE barcode = ? AND current_stock >= ?
-          `).bind(q, q, bCode, q)
-        );
+          ) VALUES (
+            ${noStu}, ${entryDate}, ${cleanFy}, ${studentId}, ${body.fyid || ""}, ${stuName},
+            ${body.studentClass || ""}, 'Canteen POS', 0, ${totalAmount}, 0, ${desc}, ${createdByName}, ${stmUniqueId}
+          )
+        `;
       }
-    }
 
-    await db.batch(batchStatements);
+      return { totalAmount, netProfit };
+    });
 
     await recalculateCanteenBookBalances(db, fy, entryDate);
     await recalculateLedgerBalances(db, "pos_cash_book", fy, entryDate, { fromNo: noPcb });
-    if (isWallet && studentId > 0) {
+    if (isWallet && studentId && studentId > 0) {
       await recalculateLedgerBalances(db, "student_money", cleanFy, entryDate, { studentId });
     }
 
-    return { success: true, invoiceNo, canteenVrNo: vrCan, uniqueId: posUniqueId, totalAmount, netProfit };
+    return {
+      success: true,
+      invoiceNo,
+      canteenVrNo: vrCan,
+      uniqueId: posUniqueId,
+      totalAmount: txOut.totalAmount,
+      netProfit: txOut.netProfit
+    };
   } catch (err: any) {
+    if (err?.name === "CheckoutBusinessError") {
+      return { success: false, message: err.message };
+    }
     return { success: false, message: "Checkout failed: " + err.message };
   }
 }
@@ -305,7 +355,9 @@ export async function syncOfflinePosOrders(db: any, session: any, body: any) {
         const fy = normalizeFyStr(order.fy || computeAcademicFyClean(entryDate));
         const cleanFy = fy.replace(/^FY\s*/i, "");
 
-        const rawCore = order.uniqueId ? String(order.uniqueId).trim().replace(/^(CAN_|STM_|POS_|OFF_|PCB_)+/i, "") : generateUniqueId("").replace(/^_/, "");
+        const rawCore = order.uniqueId
+          ? String(order.uniqueId).trim().replace(/^(CAN_|STM_|POS_|OFF_|PCB_)+/i, "")
+          : generateUniqueId("").replace(/^_/, "");
         const posUniqueId = `POS_${rawCore}`;
         const canUniqueId = `CAN_${rawCore}`;
         const stmUniqueId = `STM_${rawCore}`;
@@ -323,7 +375,7 @@ export async function syncOfflinePosOrders(db: any, session: any, body: any) {
         const itemsSummary = String(order.itemsSummary || "").trim() || "Offline Sales";
         const stockDeductions = Array.isArray(order.stockDeductions) ? order.stockDeductions : [];
 
-        const invoiceNo = order.invoiceNo || `INV-${entryDate.replace(/-/g, "")}-${generateUniqueId("").slice(-4).toUpperCase()}`;
+        const invoiceNo = order.invoiceNo || await generateAtomicDocNo(db, "INV", entryDate, "pos_sales_orders", "invoice_no", 4);
         const vrCan = await generateVoucherNo(db, "canteen_book", "CAN", entryDate);
         const noCan = await generateFyNo(db, "canteen_book", fy);
         const noPcb = await generateFyNo(db, "pos_cash_book", fy);
@@ -349,7 +401,7 @@ export async function syncOfflinePosOrders(db: any, session: any, body: any) {
           `).bind(noPcb, entryDate, `[${invoiceNo}] ${itemsSummary}`, totalAmount, invoiceNo, vrCan, my, fy, session?.name || "Offline POS", pcbUniqueId)
         ];
 
-        if (isWallet && studentId > 0) {
+        if (isWallet && studentId && studentId > 0) {
           const noStu = await generateFyNo(db, "student_money", cleanFy);
           const stuName = order.studentName ? `[${order.fyid || ""}] ${order.studentName}` : `[ID ${studentId}]`;
           const desc = `[Canteen POS - ${invoiceNo}]: ${itemsSummary}`.trim();
@@ -370,7 +422,7 @@ export async function syncOfflinePosOrders(db: any, session: any, body: any) {
             batchStatements.push(
               db.prepare(`
                 UPDATE pos_items_master
-                SET current_stock = current_stock - ?,
+                SET current_stock = GREATEST(0, current_stock - ?),
                     surplus_stock = GREATEST(0, COALESCE(surplus_stock, 0) - ?),
                     updated_at = NOW()
                 WHERE barcode = ?
@@ -494,18 +546,20 @@ export async function getPosCashBookData(db: any, session: any, body: any) {
     const dateFrom = String(body.dateFrom || "").trim();
     const dateTo = String(body.dateTo || "").trim();
 
+    const activeFy = normalizeFyStr(body.fy || computeAcademicFyClean(todayStr));
     const activeYear = (dateFrom && /^\d{4}/.test(dateFrom)) ? dateFrom.slice(0, 4) : todayStr.slice(0, 4);
-    const yearStart = `${activeYear}-01-01`;
-    const yearEnd = `${activeYear}-12-31`;
 
     const whereClauses: string[] = [];
     const params: any[] = [];
 
     if (isAdmin) {
-      whereClauses.push(`date >= ?`);
-      params.push(dateFrom || yearStart);
-      whereClauses.push(`date <= ?`);
-      params.push(dateTo || yearEnd);
+      if (dateFrom || dateTo) {
+        if (dateFrom) { whereClauses.push(`date >= ?`); params.push(dateFrom); }
+        if (dateTo)   { whereClauses.push(`date <= ?`); params.push(dateTo); }
+      } else {
+        whereClauses.push(`fy = ?`);
+        params.push(activeFy);
+      }
     } else {
       whereClauses.push(`date = ?`);
       params.push(todayStr);
@@ -518,8 +572,8 @@ export async function getPosCashBookData(db: any, session: any, body: any) {
     }
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
-    const kpiWhereSql = isAdmin ? `WHERE date >= ? AND date <= ?` : `WHERE date = ?`;
-    const kpiParams = isAdmin ? [yearStart, yearEnd] : [todayStr];
+    const kpiWhereSql = isAdmin ? `WHERE fy = ?` : `WHERE date = ?`;
+    const kpiParams = isAdmin ? [activeFy] : [todayStr];
 
     const [kpiRes, countRes, rowsRes] = await db.batch([
       db.prepare(`
@@ -552,7 +606,8 @@ export async function getPosCashBookData(db: any, session: any, body: any) {
     return {
       success: true,
       year: activeYear,
-      scope: isAdmin ? "YEARLY" : "DAILY",
+      fy: activeFy,
+      scope: isAdmin ? "FISCAL_YEAR" : "DAILY",
       data: rowsRes?.results || [],
       totalRows,
       page,
@@ -823,11 +878,11 @@ export async function saveCanteenSettlement(db: any, session: any, body: any) {
     const rawCore = body.uniqueId ? String(body.uniqueId).trim().replace(/^SETTLE_/i, "") : generateUniqueId("").replace(/^_/, "");
     const settleUniqueId = `SETTLE_${rawCore}`;
     const canSettleUniqueId = `CAN_SETTLE_${rawCore}`;
-    const settlementNo = `SETTLE-${entryDate.replace(/-/g, "")}-${generateUniqueId("").slice(-3).toUpperCase()}`;
 
     const dupCheck = await db.prepare("SELECT settlement_no FROM canteen_settlements WHERE uniqueid = ? OR date = ?").bind(settleUniqueId, entryDate).first();
     if (dupCheck) return { success: false, message: `Date (${entryDate}) is already settled (${dupCheck.settlement_no}).` };
 
+    const settlementNo = await generateAtomicDocNo(db, "SETTLE", entryDate, "canteen_settlements", "settlement_no", 3);
     const my = getMonthYearLabel(entryDate);
     const fy = normalizeFyStr(computeAcademicFyClean(entryDate));
     const noCan = await generateFyNo(db, "canteen_book", fy);
