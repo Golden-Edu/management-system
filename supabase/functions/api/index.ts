@@ -1,7 +1,7 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.1)
- * File: supabase/functions/api/index.ts 
+ * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.2)
+ * File: supabase/functions/api/index.ts
  */
 
 import { createPgDb } from "./core/pg-db.ts";
@@ -15,7 +15,14 @@ import {
   recordLoginFailure,
   resetLoginAttempts
 } from "./core/auth.ts";
-import { can, forbidden } from "./core/rbac.ts";
+import {
+  can,
+  forbidden,
+  getAllRolePolicies,
+  saveRolePolicies,
+  getEffectiveRolePolicy,
+  isActionAllowedByPolicy
+} from "./core/rbac.ts";
 import { validateLedgerInput, normalizeObjectDigits } from "./core/validation.ts";
 import { dispatchAuditLog } from "./core/logger.ts";
 
@@ -57,7 +64,6 @@ function jsonResponse(data: any, status = 200, corsHeaders: Record<string, strin
 Deno.serve(async (request: Request) => {
   const corsHeaders = buildCorsHeaders(request);
 
-  // 🌟 Handle CORS Preflight OPTIONS request instantly with HTTP 200 OK
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
@@ -84,7 +90,7 @@ Deno.serve(async (request: Request) => {
           success: true,
           service: "Golden ERP Supabase API",
           status: "healthy",
-          version: "2.1-supabase"
+          version: "2.2-supabase"
         }, 200, corsHeaders);
       }
     } else {
@@ -124,13 +130,22 @@ Deno.serve(async (request: Request) => {
           corsHeaders
         );
       }
+
+      // 🛡️ Dynamic Page Permission Enforcement on Backend
+      if (userSession.role && String(userSession.role).toLowerCase() !== "admin") {
+        const policy = await getEffectiveRolePolicy(db, userSession.role);
+        const policyCheck = isActionAllowedByPolicy(action, policy);
+        if (!policyCheck.allowed) {
+          return forbidden(corsHeaders, policyCheck.message || "ဒီလုပ်ဆောင်ချက်အတွက် ခွင့်ပြုချက် မရှိပါ။");
+        }
+      }
     }
 
     let result: any = null;
     const expiryHours = parseInt(Deno.env.get("JWT_EXPIRY_HOURS") || "8", 10) || 8;
     const envObj = {
       RESEND_API_KEY: Deno.env.get("RESEND_API_KEY") || "",
-      BACKUP_EMAIL: Deno.env.get("BACKUP_EMAIL") || ""
+      BACKUP_EMAIL: Deno.env.get("BACKUP_EMAIL") || "goldeneduprivateschool@gmail.com"
     };
 
     switch (action) {
@@ -178,8 +193,16 @@ Deno.serve(async (request: Request) => {
               authSecret,
               expiryHours
             );
+
+            const effectivePolicy = await getEffectiveRolePolicy(db, user.role);
+
             return jsonResponse(
-              { success: true, token, user: { username: user.username, role: user.role, name: user.name || user.username } },
+              {
+                success: true,
+                token,
+                user: { username: user.username, role: user.role, name: user.name || user.username },
+                policy: effectivePolicy
+              },
               200,
               corsHeaders
             );
@@ -192,7 +215,7 @@ Deno.serve(async (request: Request) => {
       }
 
       // ==========================================================
-      // 🔑 USER & PASSWORD MANAGEMENT
+      // 🔑 USER & PASSWORD MANAGEMENT (ADMIN)
       // ==========================================================
       case "changeOwnPassword":
         result = await UserHandlers.changeOwnPassword(db, userSession, body);
@@ -219,6 +242,33 @@ Deno.serve(async (request: Request) => {
         break;
 
       // ==========================================================
+      // 🛡️ DYNAMIC ROLE PAGE PERMISSIONS
+      // ==========================================================
+      case "getAllRolePolicies":
+        if (!can(userSession, "user_manage") && !can(userSession, "settings_write")) {
+          return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Permission များ စီမံနိုင်ပါသည်။");
+        }
+        result = await getAllRolePolicies(db);
+        break;
+
+      case "saveRolePolicies":
+        if (!can(userSession, "user_manage") && !can(userSession, "settings_write")) {
+          return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Permission များ ပြင်ဆင်ခွင့် ရှိပါသည်။");
+        }
+        result = await saveRolePolicies(db, userSession, body);
+        break;
+
+      case "getMyRolePolicy":
+      case "getEffectiveRolePolicy": {
+        const targetRole = body.role || userSession?.role || "Viewer";
+        result = {
+          success: true,
+          policy: await getEffectiveRolePolicy(db, targetRole)
+        };
+        break;
+      }
+
+      // ==========================================================
       // 🗂️ DYNAMIC CHART OF ACCOUNTS (COA V2.0)
       // ==========================================================
       case "getDbUsageStats":
@@ -226,17 +276,9 @@ Deno.serve(async (request: Request) => {
         if (!can(userSession, "settings_write") && !can(userSession, "report_read")) {
           return forbidden(corsHeaders);
         }
-        const [metaRes, sizeRes] = await db.batch([
-          db.prepare(`SELECT table_name, fy, total_rows FROM ledger_meta_stats ORDER BY table_name ASC, fy ASC`),
-          db.prepare(`SELECT pg_database_size(current_database()) AS size_bytes`)
-        ]);
         result = {
           success: true,
-          data: {
-            engine: "Supabase Postgres",
-            dbSizeBytes: Number(sizeRes?.results?.[0]?.size_bytes || 0),
-            tableStats: metaRes?.results || []
-          }
+          data: await SettingsHandlers.getPgDatabaseUsage(db)
         };
         break;
       }
@@ -758,9 +800,22 @@ Deno.serve(async (request: Request) => {
       // ⚙️ SYSTEM SETTINGS, BACKUP, IMPORT & RECALCULATION
       // ==========================================================
       case "getSettingsData":
-        if (!can(userSession, "ledger_read")) return forbidden(corsHeaders, "System Settings အား ကြည့်ရှုခွင့် မရှိပါ။");
+        if (!can(userSession, "settings_write") && !can(userSession, "ledger_read")) return forbidden(corsHeaders, "System Settings အား ကြည့်ရှုခွင့် မရှိပါ။");
         result = await SettingsHandlers.getSettingsData(db, body);
         break;
+
+      case "exportBackupPackage":
+        if (!can(userSession, "backup_dispatch")) return forbidden(corsHeaders);
+        result = await SettingsHandlers.exportBackupPackage(db, body, userSession);
+        break;
+
+      case "runDailyMidnightBackup":
+        if (!can(userSession, "backup_dispatch") && String(userSession?.role || "").toLowerCase() !== "admin") {
+          return forbidden(corsHeaders);
+        }
+        result = await SettingsHandlers.runDailyMidnightBackup(db, body, envObj);
+        break;
+
       case "exportBookDataByFy":
       case "exportGroupDataByFy":
         if (!can(userSession, "backup_dispatch")) return forbidden(corsHeaders);
