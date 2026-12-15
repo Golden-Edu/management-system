@@ -1,678 +1,1081 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - STUDENT DIRECTORY MODULE (V2.0 QUOTA-SHIELD)
- * File: js/modules/student.js (Location: frontend/js/modules/student.js)
- *
- * 💡 Architecture Parity:
- *   Direct frontend counterpart to Backend student handlers in `src/modules/directory.js`.
- *   Powers `views/student.html`.
- *
- * 💡 Features:
- *   - True Server-Side 20-Row Pagination (`limit: 20` saves 99% D1 Read Quota)
- *   - Multi-Filter Support (Fiscal Year + Grade/Class + Instant Text Search)
- *   - Smart Old Student Lookup & Auto Class Promotion Map (KG -> Grade 1 -> ...)
- *   - Automatic Inactive Status Conversion on Transfer Date Input
- *   - Myanmar Honorifics Gender Auto-Detection (Mg/Ko/U -> Male, Ma/Daw/May -> Female)
- *   - Display No Formula `(page - 1) * limit + idx + 1` (Zero `no` rewrites on delete)
- *   - On-Demand Chunked CSV Export (`isExport: true`, max 5,000 rows per chunk)
+ * GOLDEN ERP SYSTEM - SYSTEM SETTINGS, BACKUP, SUPABASE MONITOR & RBAC (V2.2)
+ * File: frontend/js/modules/settings.js
  * ==============================================================================
  */
 
-window.StudentState = {
-  page: 1,
-  limit: 20,
-  totalRows: 0,
-  activeData: [],
-  searchVal: '',
-  fyFilter: '',
-  gradeFilter: '',
-  stats: { totalActive: 0, totalInactive: 0, total: 0 }
-};
-
-var searchTimeoutStudent = null;
-var lookupTimeoutStudent = null;
-var isStudentSubmitting = false;
-
-const CLASS_PROMOTION_MAP = {
-  'Pre School': 'KG Student',
-  'KG Student': 'Grade 1',
-  'Grade 1': 'Grade 2',
-  'Grade 2': 'Grade 3',
-  'Grade 3': 'Grade 4',
-  'Grade 4': 'Grade 5',
-  'Grade 5': 'Grade 6',
-  'Grade 6': 'Grade 7',
-  'Grade 7': 'Grade 8',
-  'Grade 8': 'Grade 9',
-  'Grade 9': 'Grade 10',
-  'Grade 10': 'Grade 11',
-  'Grade 11': 'Grade 12',
-  'Grade 12': 'Grade 12'
-};
-
-// ------------------------------------------------------------------------------
-// 🚀 1. LOAD STUDENT DATA (SERVER-SIDE 20-ROW PAGINATION)
-// ------------------------------------------------------------------------------
-
-async function loadStudentData(forceRefresh = false, isSilent = false) {
-  const token = localStorage.getItem('golden_auth_token');
-  if (!token) return;
-
-  const state = window.StudentState;
-  const searchInput = document.getElementById('student-search');
-  const searchVal = searchInput ? searchInput.value.trim() : (state.searchVal || '');
-  const fyFilter = document.getElementById('student-filter-fy')?.value || state.fyFilter || '';
-  const gradeFilter = document.getElementById('student-filter-grade')?.value || state.gradeFilter || '';
-
-  try {
-    const reqPayload = {
-      page: state.page,
-      limit: state.limit,
-      searchVal,
-      fy: fyFilter,
-      class: gradeFilter,
-      grade: gradeFilter,
-      forceRefresh: Boolean(forceRefresh)
-    };
-
-    const cacheKey = `getStudentData_${JSON.stringify(reqPayload)}`;
-    const hasCache = !forceRefresh && typeof window.getApiCache === 'function' && Boolean(window.getApiCache(cacheKey));
-
-    if (!isSilent && !hasCache && typeof window.toggleLoading === 'function') {
-      window.toggleLoading(true);
-    }
-
-    const res = await window.callApi('getStudentData', reqPayload, 'GET');
-
-    if (res && res.data) {
-      state.activeData = res.data;
-      state.totalRows = Number(res.totalRows ?? res.data.length ?? 0);
-      state.stats = res.stats || { totalActive: 0, totalInactive: 0, total: state.totalRows };
-
-      populateMainFYFilterStudent();
-      updateStatsStudent();
-      renderStudentTable();
-    } else {
-      throw new Error(res?.message || "ကျောင်းသားစာရင်းများ ခေါ်ယူခြင်း မအောင်မြင်ပါ။");
-    }
-  } catch (err) {
-    console.error("Student Data Load Error:", err);
-    if (!isSilent && typeof window.showToast === 'function') {
-      window.showToast("ERROR", "ကျောင်းသားစာရင်းများ ရယူ၍ မရပါ: " + err.message);
-    }
-  } finally {
-    if (!isSilent && typeof window.toggleLoading === 'function') {
-      window.toggleLoading(false);
-    }
-  }
-}
-
-function updateStatsStudent() {
-  const stats = window.StudentState.stats;
-
-  const actEl = document.getElementById('stu-total-active');
-  if (actEl) actEl.innerText = Number(stats.totalActive || 0).toLocaleString('en-US');
-
-  const inactEl = document.getElementById('stu-total-inactive');
-  if (inactEl) inactEl.innerText = Number(stats.totalInactive || 0).toLocaleString('en-US');
-
-  const totEl = document.getElementById('stu-total-students');
-  if (totEl) totEl.innerText = Number(stats.total || (stats.totalActive + stats.totalInactive) || 0).toLocaleString('en-US');
-
-  const countEl = document.getElementById('stu-entries-count');
-  if (countEl) countEl.innerText = Number(window.StudentState.totalRows || 0).toLocaleString('en-US');
-}
-
-function populateMainFYFilterStudent() {
-  const select = document.getElementById('student-filter-fy');
-  if (!select) return;
-
-  const currentFy = (typeof window.getCurrentAcademicYear === 'function')
-    ? window.getCurrentAcademicYear()
-    : '2026-2027';
-
-  const startYear = parseInt(String(currentFy).split('-')[0], 10) || 2026;
-  const options = [
-    `${startYear - 1}-${startYear}`,
-    `${startYear}-${startYear + 1}`,
-    `${startYear + 1}-${startYear + 2}`
-  ];
-
-  const currentSelected = select.value !== undefined ? select.value : (window.StudentState.fyFilter || '');
-  let html = `<option value="" ${!currentSelected ? 'selected' : ''}>-- All FY --</option>`;
-  options.forEach(fy => {
-    html += `<option value="${fy}" ${fy === currentSelected ? 'selected' : ''}>FY ${fy}</option>`;
-  });
-
-  select.innerHTML = html;
-  if (currentSelected) select.value = currentSelected;
-}
-
-function onFyFilterChangeStudent() {
-  const select = document.getElementById('student-filter-fy');
-  if (select) {
-    window.StudentState.fyFilter = select.value;
-    window.StudentState.page = 1;
-    loadStudentData(false);
-  }
-}
-
-function onGradeFilterChangeStudent() {
-  const select = document.getElementById('student-filter-grade');
-  if (select) {
-    window.StudentState.gradeFilter = select.value;
-    window.StudentState.page = 1;
-    loadStudentData(false);
-  }
-}
-
-function onSearchInputStudent() {
-  clearTimeout(searchTimeoutStudent);
-  searchTimeoutStudent = setTimeout(() => {
-    const searchInput = document.getElementById('student-search');
-    window.StudentState.searchVal = searchInput ? searchInput.value.trim() : '';
-    window.StudentState.page = 1;
-    loadStudentData(false);
-  }, 350);
-}
-
-// ------------------------------------------------------------------------------
-// 📋 2. RENDER STUDENT TABLE ROWS
-// ------------------------------------------------------------------------------
-
-function renderStudentTable() {
-  const tableBody = document.getElementById('student-table-body');
-  if (!tableBody) return;
-
-  const state = window.StudentState;
-  tableBody.innerHTML = '';
-
-  if (!state.activeData || state.activeData.length === 0) {
-    tableBody.innerHTML = `<tr><td colspan="16" class="text-center py-8 text-slate-500 font-bold">ရှာဖွေမှုနှင့် ကိုက်ညီသော ကျောင်းသား စာရင်း မရှိပါ။</td></tr>`;
-    if (window.UI?.renderPaginationBar) {
-      window.UI.renderPaginationBar({
-        infoId: 'stu-pagination-info', prevId: 'stu-btn-prev', nextId: 'stu-btn-next',
-        page: state.page, limit: state.limit, totalRows: 0
-      });
-    }
-    return;
-  }
-
-  const isViewer = (window.AppState ? window.AppState.currentUserRole : '') === 'Viewer';
-  const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
-  const escAttr = window.Utils ? window.Utils.escapeJsAttr : (s => String(s || ''));
-
-  tableBody.innerHTML = state.activeData.map((row, idx) => {
-    let displayDate = row.date || "";
-    if (displayDate && displayDate.includes('-')) {
-      const parts = displayDate.split('-');
-      if (parts.length === 3) displayDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
-    }
-
-    const transDateVal = row.transfer_date || row.transferDate || "";
-    let displayTransDate = transDateVal;
-    if (displayTransDate && displayTransDate.includes('-')) {
-      const parts = displayTransDate.split('-');
-      if (parts.length === 3) displayTransDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
-    }
-
-    const isTransferred = Boolean(transDateVal);
-    const finalStatus = isTransferred ? "Inactive" : (row.status || "Active");
-    const isInactive = (finalStatus.toLowerCase() === "inactive");
-
-    const uniqueIdVal = row.uniqueid || row.uniqueId || "";
-    const stuStatusVal = row.stu_status || row.stuStatus || "New Student";
-    const parentsNameVal = row.parents_name || row.parentsName || "-";
-    const phoneNoVal = row.phone_no || row.phoneNo || "-";
-
-    const autoGen = window.Utils ? window.Utils.autoDetectGender(row.name) : 'Male';
-    let detectedGender = String(row.gender || '').trim();
-    if (!detectedGender || detectedGender.toLowerCase() === 'non' || (detectedGender.toLowerCase() === 'male' && autoGen === 'Female')) {
-      detectedGender = autoGen;
-    }
-
-    const displayFyid = window.Utils ? window.Utils.sanitizeFyidStr(row.fyid || '-') : (row.fyid || '-');
-    const displayNo = (state.page - 1) * state.limit + idx + 1;
-
-    return `
-      <tr class="hover:bg-slate-800/20 text-slate-300">
-        <td class="text-center font-mono font-bold text-slate-400 py-3 px-2">${displayNo}</td>
-        <td class="py-3 px-2"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-300">${esc(stuStatusVal)}</span></td>
-        <td class="font-mono text-xs py-3 px-2">${esc(displayDate || '-')}</td>
-        <td class="font-mono font-bold text-indigo-300 py-3 px-2">${esc(row.fy || '-')}</td>
-        <td class="font-bold text-slate-200 font-mono py-3 px-2">${esc(displayFyid)}</td>
-        <td class="font-bold text-slate-100 py-3 px-2 whitespace-nowrap">${esc(row.name || '-')}</td>
-        <td class="py-3 px-2">${esc(row.class || '-')}</td>
-        <td class="py-3 px-2"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-400">${esc(row.category || '-')}</span></td>
-        <td class="py-3 px-2">${esc(row.promo || '-')}</td>
-        <td class="py-3 px-2">
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold ${!isInactive ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}">
-            ${esc(finalStatus)}
-          </span>
-        </td>
-        <td class="font-semibold py-3 px-2">${esc(detectedGender)}</td>
-        <td class="font-mono text-xs py-3 px-2">${esc(displayTransDate || '-')}</td>
-        <td class="py-3 px-2">${esc(parentsNameVal)}</td>
-        <td class="font-mono text-xs whitespace-normal max-w-xs py-3 px-2">${esc(phoneNoVal)}</td>
-        <td class="max-w-xs truncate py-3 px-2" title="${esc(row.address || '')}">${esc(row.address || '-')}</td>
-        <td class="right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg text-center py-3 px-2">
-          <div class="flex items-center justify-center gap-3 ${isViewer ? 'hidden' : ''}">
-            <button onclick="editStudentEntry('${escAttr(uniqueIdVal)}')" class="text-indigo-400 hover:text-indigo-300 transition" title="Edit Profile">
-              <i class="fa-solid fa-pen-to-square"></i>
-            </button>
-            <button onclick="deleteStudentEntry('${escAttr(uniqueIdVal)}')" class="text-rose-400 hover:text-rose-300 transition btn-delete" title="Delete Profile">
-              <i class="fa-solid fa-trash"></i>
-            </button>
-          </div>
-        </td>
-      </tr>
-    `;
-  }).join('');
-
-  if (window.UI?.renderPaginationBar) {
-    window.UI.renderPaginationBar({
-      infoId: 'stu-pagination-info',
-      prevId: 'stu-btn-prev',
-      nextId: 'stu-btn-next',
-      page: state.page,
-      limit: state.limit,
-      totalRows: state.totalRows
-    });
-  }
-}
-
-function changePageStudent(dir) {
-  const state = window.StudentState;
-  const totalPages = Math.ceil(state.totalRows / state.limit) || 1;
-  const newPage = state.page + dir;
-  if (newPage >= 1 && newPage <= totalPages) {
-    state.page = newPage;
-    loadStudentData(false);
-  }
-}
-
-// ------------------------------------------------------------------------------
-// 🎓 3. OLD STUDENT LOOKUP & CLASS AUTO-PROMOTION
-// ------------------------------------------------------------------------------
-
-function populateDynamicFYDropdownStudent(selectId) {
-  const select = document.getElementById(selectId);
-  if (!select) return;
-
-  const currentFY = (typeof window.getCurrentAcademicYear === 'function')
-    ? window.getCurrentAcademicYear()
-    : '2026-2027';
-
-  const startYear = parseInt(String(currentFY).split('-')[0], 10) || 2026;
-  const options = [
-    `${startYear - 1}-${startYear}`,
-    `${startYear}-${startYear + 1}`,
-    `${startYear + 1}-${startYear + 2}`
-  ];
-
-  const currentVal = select.value || currentFY;
-  select.innerHTML = options.map(fy => `<option value="${fy}" ${fy === currentVal ? 'selected' : ''}>${fy}</option>`).join('');
-}
-
-function onStudentStatusChange() {
-  const statusEl = document.getElementById('stu-stustatus');
-  const idInput = document.getElementById('stu-id-input');
-  const idLabel = document.getElementById('stu-id-label');
-
-  if (!statusEl || !idInput) return;
-
-  const isOld = (statusEl.value === 'Old Student');
-  if (isOld) {
-    idInput.readOnly = false;
-    idInput.placeholder = "Type Student ID (e.g. 1)...";
-    if (idLabel) idLabel.innerHTML = 'Student ID <span class="text-indigo-400 text-[10px]">(Lookup ID)</span>';
-  } else {
-    idInput.readOnly = true;
-    idInput.value = '';
-    idInput.placeholder = "Auto Generated";
-    if (idLabel) idLabel.innerHTML = 'Student ID';
-  }
-}
-
-function onOldStudentIdLookup() {
-  clearTimeout(lookupTimeoutStudent);
-  lookupTimeoutStudent = setTimeout(async () => {
-    const statusEl = document.getElementById('stu-stustatus');
-    const idInput = document.getElementById('stu-id-input');
-    if (!statusEl || statusEl.value !== 'Old Student' || !idInput) return;
-
-    const lookupId = idInput.value.trim();
-    if (!lookupId) return;
-
-    let match = null;
-    try {
-      const res = await window.callApi('lookupStudentById', { studentId: lookupId }, 'GET');
-      if (res && res.success && res.data) {
-        match = res.data;
-      }
-    } catch (err) {
-      console.warn("Student lookup notice:", err.message);
-    }
-
-    if (match) {
-      const nameEl = document.getElementById('stu-name');
-      if (nameEl) nameEl.value = match.name || '';
-
-      const oldClass = match.class || "Pre School";
-      const promotedClass = CLASS_PROMOTION_MAP[oldClass] || oldClass;
-      const classEl = document.getElementById('stu-class');
-      if (classEl) classEl.value = promotedClass;
-
-      const catEl = document.getElementById('stu-category');
-      if (catEl) catEl.value = match.category || "Boarder";
-
-      const promoEl = document.getElementById('stu-promo');
-      if (promoEl) promoEl.value = "Original price";
-
-      const parentsEl = document.getElementById('stu-parents');
-      if (parentsEl) parentsEl.value = match.parentsName || match.parents_name || '';
-
-      const phoneEl = document.getElementById('stu-phone');
-      if (phoneEl) phoneEl.value = match.phoneNo || match.phone_no || '';
-
-      const addrEl = document.getElementById('stu-address');
-      if (addrEl) addrEl.value = match.address || '';
-
-      const hiddenIdEl = document.getElementById('stu-id');
-      if (hiddenIdEl) hiddenIdEl.value = match.studentId || match.id || lookupId;
-
-      if (typeof window.showToast === 'function') {
-        window.showToast("SUCCESS", `ကျောင်းသားဟောင်း "${match.name}" ၏ အချက်အလက်များကို ရှာဖွေတွေ့ရှိပါသည်။ အတန်းကို "${promotedClass}" သို့ တိုးမြှင့်ပေးထားပါသည်။`);
-      }
-    }
-  }, 350);
-}
-
-// ------------------------------------------------------------------------------
-// 📝 4. MODAL CONTROLS & FORM ACTIONS
-// ------------------------------------------------------------------------------
-
-function openAddModalStudent() {
-  const form = document.getElementById('student-form');
-  if (form) form.reset();
-
-  const uidEl = document.getElementById('stu-uniqueId');
-  if (uidEl) uidEl.value = '';
-
-  const idEl = document.getElementById('stu-id');
-  if (idEl) idEl.value = '';
-
-  const dateEl = document.getElementById('stu-date');
-  if (dateEl) {
-    dateEl.value = window.Utils ? window.Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
-  }
-
-  const title = document.getElementById('stu-form-title');
-  if (title) title.textContent = 'Add New Entry';
-
-  populateDynamicFYDropdownStudent('stu-fy');
-  onStudentStatusChange();
-
-  document.getElementById('student-modal')?.classList.remove('hidden');
-}
-
-function closeStudentModal() {
-  document.getElementById('student-modal')?.classList.add('hidden');
-}
-
-function editStudentEntry(uniqueId) {
-  const row = window.StudentState.activeData.find(item => (item.uniqueid === uniqueId || item.uniqueId === uniqueId));
-  if (!row) {
-    if (typeof window.showToast === 'function') window.showToast("ERROR", "မူရင်း အချက်အလက် ရှာမတွေ့ပါ။");
-    return;
-  }
-
-  openAddModalStudent();
-
-  const title = document.getElementById('stu-form-title');
-  if (title) title.textContent = 'Edit Student Entry';
-
-  const uidEl = document.getElementById('stu-uniqueId');
-  if (uidEl) uidEl.value = row.uniqueid || row.uniqueId || '';
-
-  const dateEl = document.getElementById('stu-date');
-  if (dateEl) dateEl.value = row.date || '';
-
-  const fyEl = document.getElementById('stu-fy');
-  if (fyEl) fyEl.value = row.fy || '';
-
-  const stuStatusEl = document.getElementById('stu-stustatus');
-  if (stuStatusEl) {
-    stuStatusEl.value = row.stu_status || row.stuStatus || "New Student";
-    onStudentStatusChange();
-  }
-
-  const stuIdVal = row.student_id || row.studentId || row.id || '';
-  const hiddenIdEl = document.getElementById('stu-id');
-  if (hiddenIdEl) hiddenIdEl.value = stuIdVal;
-
-  const idInputEl = document.getElementById('stu-id-input');
-  if (idInputEl) idInputEl.value = stuIdVal;
-
-  const nameEl = document.getElementById('stu-name');
-  if (nameEl) nameEl.value = row.name || '';
-
-  const classEl = document.getElementById('stu-class');
-  if (classEl) classEl.value = row.class || '';
-
-  const catEl = document.getElementById('stu-category');
-  if (catEl) catEl.value = row.category || 'Boarder';
-
-  const promoEl = document.getElementById('stu-promo');
-  if (promoEl) promoEl.value = row.promo || 'Original price';
-
-  const transDateEl = document.getElementById('stu-transferdate');
-  if (transDateEl) transDateEl.value = row.transfer_date || row.transferDate || '';
-
-  const parentsEl = document.getElementById('stu-parents');
-  if (parentsEl) parentsEl.value = row.parents_name || row.parentsName || '';
-
-  const phoneEl = document.getElementById('stu-phone');
-  if (phoneEl) phoneEl.value = row.phone_no || row.phoneNo || '';
-
-  const addrEl = document.getElementById('stu-address');
-  if (addrEl) addrEl.value = row.address || '';
-}
-
-async function saveStudentForm(e) {
-  if (e && e.preventDefault) e.preventDefault();
-  if (isStudentSubmitting) return;
-  isStudentSubmitting = true;
-
-  const uniqueId = document.getElementById('stu-uniqueId')?.value || '';
-  const isAdd = (!uniqueId);
-
-  const transferDateVal = document.getElementById('stu-transferdate')?.value || '';
-  const calculatedStatus = transferDateVal ? 'Inactive' : 'Active';
-
-  const fyVal = document.getElementById('stu-fy')?.value || (window.Utils ? window.Utils.getCurrentAcademicYear() : '2026-2027');
-  const nameVal = document.getElementById('stu-name')?.value?.trim() || '';
-
-  const detectedGender = window.Utils ? window.Utils.autoDetectGender(nameVal) : 'Male';
-  const fyShort = window.Utils ? window.Utils.getFyShortCode(fyVal) : '2627';
-
-  const inputStudentId = document.getElementById('stu-id-input')?.value.trim();
-  const hiddenStudentId = document.getElementById('stu-id')?.value.trim();
-  const studentIdVal = inputStudentId || hiddenStudentId || '';
-
-  const payload = {
-    uniqueId,
-    id: studentIdVal,
-    studentId: studentIdVal,
-    date: document.getElementById('stu-date')?.value || '',
-    fy: fyVal,
-    fyShort,
-    name: nameVal,
-    gender: detectedGender,
-    class: document.getElementById('stu-class')?.value || '',
-    category: document.getElementById('stu-category')?.value || 'Boarder',
-    promo: document.getElementById('stu-promo')?.value || 'Original price',
-    stuStatus: document.getElementById('stu-stustatus')?.value || 'New Student',
-    status: calculatedStatus,
-    transferDate: transferDateVal,
-    parentsName: document.getElementById('stu-parents')?.value || '',
-    phoneNo: document.getElementById('stu-phone')?.value || '',
-    address: document.getElementById('stu-address')?.value || '',
-    createdBy: (window.AppState ? window.AppState.currentUser : '') || 'Admin'
+(function (window) {
+  'use strict';
+
+  let gCurrentSettingsTab = 'mindfulness';
+  let gSettingsData = null;
+  let gUsersList = [];
+  let gRolePoliciesState = {
+    pages: [],
+    roles: [],
+    policies: []
   };
 
-  closeStudentModal();
-  if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
+  const esc = (s) => (window.Utils?.escapeHtml ? window.Utils.escapeHtml(s) : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c])));
+  const escAttr = (s) => (window.Utils?.escapeJsAttr ? window.Utils.escapeJsAttr(s) : String(s ?? '').replace(/'/g, "\\'"));
+  const toast = (type, msg) => { if (typeof window.showToast === 'function') window.showToast(type, msg); };
+  const loading = (on) => { if (typeof window.toggleLoading === 'function') window.toggleLoading(on); };
 
-  try {
-    const action = isAdd ? 'saveStudentEntry' : 'updateStudentEntry';
-    const response = await window.callApi(action, payload);
+  // ============================================================================
+  // 1. TAB NAVIGATION & INITIALIZATION
+  // ============================================================================
 
-    if (response && response.success) {
-      if (typeof window.showToast === 'function') {
-        const msg = response.message || (isAdd ? "ကျောင်းသားသစ် မှတ်တမ်း သိမ်းဆည်းပြီးပါပြီ။" : "ကျောင်းသား မှတ်တမ်း ပြင်ဆင်ပြီးပါပြီ။");
-        window.showToast("SUCCESS", msg);
+  function switchSettingsSubTab(tabName) {
+    const validTabs = ['mindfulness', 'export', 'supabase', 'users', 'permissions'];
+    const target = validTabs.includes(tabName) ? tabName : 'mindfulness';
+    gCurrentSettingsTab = target;
+
+    validTabs.forEach((t) => {
+      const btn = document.getElementById(`btn-settings-tab-${t}`);
+      const panel = document.getElementById(`panel-settings-${t}`);
+      const isActive = (t === target);
+
+      if (panel) panel.classList.toggle('hidden', !isActive);
+      if (btn) {
+        btn.className = isActive
+          ? 'px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 bg-sky-500/10 text-white shadow-sm whitespace-nowrap'
+          : 'px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap';
+        btn.style.border = isActive ? '1.5px solid #38bdf8' : '1.5px solid transparent';
+      }
+    });
+
+    if (target === 'supabase') {
+      if (gSettingsData?.dbUsage) renderSupabaseUsage(gSettingsData.dbUsage);
+      else loadSettingsData(true);
+    } else if (target === 'users') {
+      loadUsers();
+    } else if (target === 'permissions') {
+      loadRolePolicies();
+    }
+  }
+
+  async function initSettingsView() {
+    bindSettingsStaticHandlers();
+    switchSettingsSubTab(gCurrentSettingsTab || 'mindfulness');
+    await loadSettingsData(false);
+  }
+
+  function bindSettingsStaticHandlers() {
+    const btnRecalc = document.getElementById('btn-recalculate-balances');
+    if (btnRecalc && !btnRecalc.dataset.bound) {
+      btnRecalc.dataset.bound = '1';
+      btnRecalc.addEventListener('click', recalculateAllBalances);
+    }
+
+    const btnZipExport = document.getElementById('zip-btn-export-backup');
+    if (btnZipExport && !btnZipExport.dataset.bound) {
+      btnZipExport.dataset.bound = '1';
+      btnZipExport.addEventListener('click', exportZipBackup);
+    }
+
+    const excelInput = document.getElementById('excel-import-file');
+    if (excelInput && !excelInput.dataset.bound) {
+      excelInput.dataset.bound = '1';
+      excelInput.addEventListener('change', handleExcelImport);
+    }
+  }
+
+  async function loadSettingsData(forceRefresh = false) {
+    const token = localStorage.getItem('golden_auth_token');
+    if (!token) return;
+
+    try {
+      loading(true);
+      const res = await window.callApi('getSettingsData', { forceRefresh: Boolean(forceRefresh) }, 'GET');
+      if (!res || !res.success) {
+        throw new Error(res?.message || 'Settings data ရယူ၍ မရပါ။');
       }
 
-      if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
-      window.studentsByFyCache = {};
-      window.gStudentCacheForMoney = {};
+      gSettingsData = res;
+      populateExportFySelect(res.availableFys || []);
 
-      await loadStudentData(true);
-    } else {
-      throw new Error(response?.message || "သိမ်းဆည်းမှု မအောင်မြင်ပါ။");
+      const emailEl = document.getElementById('set-admin-email-display');
+      if (emailEl && res.adminEmail) {
+        emailEl.textContent = res.adminEmail;
+      }
+
+      if (res.dbUsage) {
+        renderSupabaseUsage(res.dbUsage);
+      }
+    } catch (err) {
+      console.error('[Settings] loadSettingsData error:', err);
+      toast('ERROR', err.message);
+    } finally {
+      loading(false);
     }
-  } catch (err) {
-    if (typeof window.showToast === 'function') window.showToast("ERROR", err.message);
-  } finally {
-    isStudentSubmitting = false;
-    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
-}
 
-async function deleteStudentEntry(uniqueId) {
-  if (!confirm("ဤ ကျောင်းသား မှတ်တမ်းအား အပြီးတိုင် ဖျက်သိမ်းလိုပါသလား။")) return;
+  function populateExportFySelect(fys = []) {
+    const sel = document.getElementById('set-export-fy');
+    if (!sel) return;
 
-  try {
-    if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
-    const response = await window.callApi('deleteStudentEntry', { uniqueId });
+    const curFy = window.Utils?.getCurrentAcademicYear ? window.Utils.getCurrentAcademicYear() : '2026-2027';
+    const list = Array.isArray(fys) && fys.length > 0 ? fys : [curFy];
+    const prevVal = sel.value;
 
-    if (response && response.success) {
-      if (typeof window.showToast === 'function') window.showToast("SUCCESS", "ကျောင်းသား စာရင်း ဖျက်သိမ်းပြီးပါပြီ။");
-      if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
-      window.studentsByFyCache = {};
-      window.gStudentCacheForMoney = {};
-      await loadStudentData(true);
-    } else {
-      throw new Error(response?.message || "ဖျက်သိမ်းမှု မအောင်မြင်ပါ။");
+    let html = '<option value="ALL">All Academic Years</option>';
+    list.forEach((fy) => {
+      const clean = String(fy).replace(/^FY\s*/i, '').trim();
+      html += `<option value="${esc(clean)}">FY ${esc(clean)}</option>`;
+    });
+
+    sel.innerHTML = html;
+    if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) {
+      sel.value = prevVal;
+    } else if (Array.from(sel.options).some(o => o.value === curFy)) {
+      sel.value = curFy;
     }
-  } catch (err) {
-    if (typeof window.showToast === 'function') window.showToast("ERROR", err.message);
-  } finally {
-    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
-}
 
-// ------------------------------------------------------------------------------
-// 📊 5. CHUNKED FULL CSV EXPORTER
-// ------------------------------------------------------------------------------
+  // ============================================================================
+  // 2. SYSTEM BALANCE RECALCULATION ENGINE
+  // ============================================================================
 
-async function exportToCSVStudent() {
-  try {
-    if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
-
-    const searchInput = document.getElementById('student-search');
-    const searchVal = searchInput ? searchInput.value.trim() : (window.StudentState.searchVal || '');
-    const fyFilter = document.getElementById('student-filter-fy')?.value || window.StudentState.fyFilter || '';
-    const gradeFilter = document.getElementById('student-filter-grade')?.value || window.StudentState.gradeFilter || '';
-
-    let allExportRows = [];
-    let page = 1;
-    const chunkSize = 5000;
-    let totalRows = 0;
-
-    while (true) {
-      const res = await window.callApi('getStudentData', {
-        page,
-        limit: chunkSize,
-        isExport: true,
-        searchVal,
-        fy: fyFilter,
-        class: gradeFilter,
-        forceRefresh: true
-      });
-
-      if (!res || !res.success) throw new Error(res?.message || "CSV Export ဒေတာ ရယူ၍ မရပါ။");
-      const batch = res.data || [];
-      if (page === 1) totalRows = res.totalRows || batch.length;
-      allExportRows = allExportRows.concat(batch);
-      if (batch.length < chunkSize || allExportRows.length >= totalRows) break;
-      page++;
-    }
-
-    if (allExportRows.length === 0) {
-      if (typeof window.showToast === 'function') window.showToast("ERROR", "ထုတ်ယူရန် မည်သည့် စာရင်းမျှ မရှိပါ။");
+  async function recalculateAllBalances() {
+    if (!confirm('စာရင်းအုပ်အားလုံး၏ Running Balances နှင့် Summary Stats များကို အစအဆုံး ပြန်လည်တွက်ချက် ညှိယူမည်မှာ သေချာပါသလား?')) {
       return;
     }
 
-    const safe = window.Utils ? window.Utils.safeCsvCell : (s => `"${String(s || '').replace(/"/g, '""')}"`);
-    let csv = "NO,STU STATUS,DATE,FY,ID,FYID,NAME,CLASS,CATEGORY,PROMO,STATUS,GENDER,TRANSFER DATE,PARENTS NAME,PHONE NO,ADDRESS,UNIQUEID\n";
+    const btn = document.getElementById('btn-recalculate-balances');
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-sm"></i> <span>Recalculating All Ledgers...</span>';
+    }
 
-    allExportRows.forEach((row, idx) => {
-      const transDate = row.transfer_date || row.transferDate || '';
-      const stat = transDate ? 'Inactive' : (row.status || 'Active');
-      const genderVal = row.gender || (window.Utils ? window.Utils.autoDetectGender(row.name) : 'Male');
-      const fyidClean = window.Utils ? window.Utils.sanitizeFyidStr(row.fyid || '') : (row.fyid || '');
+    try {
+      loading(true);
+      const res = await window.callApi('recalculateAllBalances', { confirmAll: true }, 'POST');
+      if (res && res.success) {
+        if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
+        toast('SUCCESS', res.message || 'စာရင်းလက်ကျန်များ အားလုံး ပြန်လည်ညှိယူပြီးပါပြီ။');
+      } else {
+        throw new Error(res?.message || 'Recalculation မအောင်မြင်ပါ။');
+      }
+    } catch (err) {
+      toast('ERROR', err.message);
+    } finally {
+      loading(false);
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
+  }
 
-      csv += `${idx + 1},` +
-        `${safe(row.stu_status || row.stuStatus || '')},` +
-        `${safe(row.date || '')},` +
-        `${safe(row.fy || '')},` +
-        `${safe(row.student_id || row.id || '')},` +
-        `${safe(fyidClean)},` +
-        `${safe(row.name || '')},` +
-        `${safe(row.class || '')},` +
-        `${safe(row.category || '')},` +
-        `${safe(row.promo || '')},` +
-        `${safe(stat)},` +
-        `${safe(genderVal)},` +
-        `${safe(transDate)},` +
-        `${safe(row.parents_name || row.parentsName || '')},` +
-        `${safe(row.phone_no || row.phoneNo || '')},` +
-        `${safe(row.address || '')},` +
-        `${safe(row.uniqueid || row.uniqueId || '')}\n`;
+  // ============================================================================
+  // 3. 3-PACKAGE STYLED EXCEL EXPORT & ADMIN EMAIL BACKUP
+  // ============================================================================
+
+  function arrayBufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    const CHUNK = 0x8000;
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(binary);
+  }
+
+  function safeUniqueSheetName(rawName, usedNames) {
+    let base = String(rawName || 'Sheet').replace(/[\\/?*\[\]:]/g, ' ').trim().slice(0, 31) || 'Sheet';
+    let candidate = base;
+    let counter = 2;
+    while (usedNames.has(candidate.toLowerCase())) {
+      const suffix = `_${counter++}`;
+      candidate = base.slice(0, 31 - suffix.length) + suffix;
+    }
+    usedNames.add(candidate.toLowerCase());
+    return candidate;
+  }
+
+  async function buildStyledExcelBuffer(pkgRes) {
+    const sheets = pkgRes.sheets || [];
+    const fyLabel = pkgRes.fyLabel || pkgRes.fy || 'All FY';
+    const exportedAt = window.Utils?.getMMTFullDateTimeString
+      ? window.Utils.getMMTFullDateTimeString()
+      : new Date().toISOString();
+
+    if (typeof window.ExcelJS !== 'undefined') {
+      const wb = new window.ExcelJS.Workbook();
+      wb.creator = 'Golden ERP System';
+      wb.created = new Date();
+
+      const usedNames = new Set();
+
+      sheets.forEach((s) => {
+        const ws = wb.addWorksheet(safeUniqueSheetName(s.sheetName || s.title, usedNames), {
+          views: [{ state: 'frozen', ySplit: 5 }]
+        });
+
+        const headers = Array.isArray(s.headers) && s.headers.length > 0 ? s.headers : ['INFO'];
+        const colCount = headers.length;
+        const numColSet = new Set(Array.isArray(s.numericCols) ? s.numericCols : []);
+
+        // Row 1: Title Banner
+        const r1 = ws.addRow([s.title || s.sheetName || 'GOLDEN ERP REPORT']);
+        ws.mergeCells(1, 1, 1, Math.max(1, colCount));
+        r1.height = 26;
+        r1.getCell(1).font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+        r1.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+        r1.getCell(1).alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+
+        // Row 2: Fiscal Year
+        const r2 = ws.addRow([`Academic Year: ${fyLabel}`]);
+        ws.mergeCells(2, 1, 2, Math.max(1, colCount));
+        r2.getCell(1).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E293B' } };
+
+        // Row 3: Export Timestamp
+        const r3 = ws.addRow([`Generated At: ${exportedAt}`]);
+        ws.mergeCells(3, 1, 3, Math.max(1, colCount));
+        r3.getCell(1).font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF475569' } };
+
+        // Row 4: Blank Spacer
+        ws.addRow([]);
+
+        // Row 5: Styled Table Header
+        const headerRow = ws.addRow(headers);
+        headerRow.height = 22;
+        headerRow.eachCell((cell, colNumber) => {
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFF8FAFC' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+          cell.alignment = {
+            vertical: 'middle',
+            horizontal: numColSet.has(colNumber - 1) ? 'right' : 'left'
+          };
+          cell.border = {
+            top: { style: 'thin', color: { argb: 'FF334155' } },
+            bottom: { style: 'medium', color: { argb: 'FF38BDF8' } }
+          };
+        });
+
+        // Row 6+: Data Rows
+        const rows = Array.isArray(s.rows) ? s.rows : [];
+        const colWidths = headers.map((h) => Math.max(12, String(h || '').length + 4));
+
+        rows.forEach((rowArr, rIdx) => {
+          const normalized = headers.map((_, cIdx) => {
+            const val = Array.isArray(rowArr) ? rowArr[cIdx] : '';
+            if (val === null || val === undefined) return '';
+            if (numColSet.has(cIdx) && val !== '' && !isNaN(Number(val))) {
+              return Number(val);
+            }
+            return val;
+          });
+
+          const exRow = ws.addRow(normalized);
+          const firstCellStr = String(normalized[0] || '').toLowerCase();
+          const isTotalRow = firstCellStr === 'total' || firstCellStr === 'page total' || firstCellStr.startsWith('total ');
+
+          exRow.eachCell((cell, colNumber) => {
+            const cIdx = colNumber - 1;
+            const len = String(cell.value ?? '').length + 3;
+            if (len > colWidths[cIdx]) colWidths[cIdx] = Math.min(44, len);
+
+            cell.font = {
+              name: 'Calibri',
+              size: 10,
+              bold: isTotalRow
+            };
+            if (numColSet.has(cIdx) && typeof cell.value === 'number') {
+              cell.numFmt = '#,##0';
+              cell.alignment = { horizontal: 'right', vertical: 'middle' };
+            } else {
+              cell.alignment = { vertical: 'middle' };
+            }
+            if (isTotalRow) {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+              cell.border = {
+                top: { style: 'thin', color: { argb: 'FF64748B' } },
+                bottom: { style: 'double', color: { argb: 'FF0F172A' } }
+              };
+            } else if (rIdx % 2 === 1) {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+            }
+          });
+        });
+
+        colWidths.forEach((w, idx) => {
+          ws.getColumn(idx + 1).width = Math.min(44, Math.max(11, w));
+        });
+      });
+
+      return await wb.xlsx.writeBuffer();
+    }
+
+    // Fallback to SheetJS if ExcelJS is blocked
+    if (typeof window.XLSX !== 'undefined') {
+      const wb = window.XLSX.utils.book_new();
+      const usedNames = new Set();
+      sheets.forEach((s) => {
+        const aoa = [
+          [s.title || s.sheetName || 'REPORT'],
+          [`Academic Year: ${fyLabel}`],
+          [`Generated At: ${exportedAt}`],
+          [],
+          s.headers || [],
+          ...(s.rows || [])
+        ];
+        const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+        window.XLSX.utils.book_append_sheet(wb, ws, safeUniqueSheetName(s.sheetName || s.title, usedNames));
+      });
+      return window.XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    }
+
+    throw new Error('ExcelJS / SheetJS library မရရှိပါ။');
+  }
+
+  async function exportPackageExcel(packageKey) {
+    const fySel = document.getElementById('set-export-fy')?.value || 'ALL';
+    const fyParam = fySel === 'ALL' ? 'all' : fySel;
+
+    try {
+      loading(true);
+      const res = await window.callApi('exportBackupPackage', {
+        packageKey,
+        fy: fyParam,
+        forceRefresh: true
+      }, 'POST');
+
+      if (!res || !res.success || !Array.isArray(res.sheets)) {
+        throw new Error(res?.message || 'Excel Package ဒေတာ ထုတ်ယူ၍ မရပါ။');
+      }
+
+      const buffer = await buildStyledExcelBuffer(res);
+      const today = window.Utils?.getMMTDateString ? window.Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
+      const fileName = `Golden_ERP_${packageKey}_FY_${String(fySel).replace(/\s+/g, '_')}_${today}.xlsx`;
+
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      toast('SUCCESS', `${res.packageTitle || packageKey} (${res.totalRecords || 0} rows) Excel (.xlsx) ထုတ်ယူပြီးပါပြီ။`);
+    } catch (err) {
+      console.error('[Settings] exportPackageExcel error:', err);
+      toast('ERROR', err.message);
+    } finally {
+      loading(false);
+    }
+  }
+
+  async function sendPackageEmail(packageKey) {
+    const fySel = document.getElementById('set-export-fy')?.value || 'ALL';
+    const fyParam = fySel === 'ALL' ? 'all' : fySel;
+
+    if (!confirm(`'${packageKey.toUpperCase()}' Backup Package (${fySel}) အား Admin Email သို့ ပို့ဆောင်မည်လား?`)) {
+      return;
+    }
+
+    try {
+      loading(true);
+      const pkgRes = await window.callApi('exportBackupPackage', {
+        packageKey,
+        fy: fyParam,
+        forceRefresh: true
+      }, 'POST');
+
+      if (!pkgRes || !pkgRes.success) {
+        throw new Error(pkgRes?.message || 'Backup package ဖန်တီး၍ မရပါ။');
+      }
+
+      let excelBase64 = '';
+      const today = window.Utils?.getMMTDateString ? window.Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
+      const fileName = `Golden_ERP_${packageKey}_FY_${String(fySel).replace(/\s+/g, '_')}_${today}.xlsx`;
+
+      try {
+        const buf = await buildStyledExcelBuffer(pkgRes);
+        // Guard against Edge payload size limit (~4.5 MB base64)
+        if (buf && buf.byteLength < 3.2 * 1024 * 1024) {
+          excelBase64 = arrayBufferToBase64(buf);
+        }
+      } catch (exErr) {
+        console.warn('[Settings] Falling back to server CSV email attachment:', exErr.message);
+      }
+
+      const mailRes = await window.callApi('sendGroupEmailBackupByFy', {
+        packageKey,
+        fy: fyParam,
+        excelBase64,
+        fileName
+      }, 'POST');
+
+      if (mailRes && mailRes.success) {
+        toast('SUCCESS', mailRes.message || 'Admin Email သို့ Backup ပို့ဆောင်ပြီးပါပြီ။');
+      } else {
+        throw new Error(mailRes?.message || 'Email ပို့ဆောင်မှု မအောင်မြင်ပါ။');
+      }
+    } catch (err) {
+      console.error('[Settings] sendPackageEmail error:', err);
+      toast('ERROR', err.message);
+    } finally {
+      loading(false);
+    }
+  }
+
+  // ============================================================================
+  // 4. FULL ZIP ARCHIVE BACKUP, RESTORE & LEGACY EXCEL IMPORTER
+  // ============================================================================
+
+  async function exportZipBackup() {
+    if (typeof window.JSZip === 'undefined') {
+      toast('ERROR', 'JSZip library မရှိသဖြင့် ZIP Backup ထုတ်၍ မရပါ။');
+      return;
+    }
+
+    try {
+      loading(true);
+      const res = await window.callApi('exportFullSystemBackup', { forceRefresh: true }, 'POST');
+      if (!res || !res.success || !res.data?.tables) {
+        throw new Error(res?.message || 'Full system backup data ရယူ၍ မရပါ။');
+      }
+
+      const zip = new window.JSZip();
+      const tables = res.data.tables;
+      const summary = {};
+
+      Object.keys(tables).forEach((tbl) => {
+        const rows = Array.isArray(tables[tbl]) ? tables[tbl] : [];
+        summary[tbl] = rows.length;
+        zip.file(`${tbl}.json`, JSON.stringify(rows, null, 2));
+      });
+
+      zip.file('manifest.json', JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        version: '2.2-supabase',
+        tables: summary
+      }, null, 2));
+
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+      const today = window.Utils?.getMMTDateString ? window.Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Golden_ERP_Full_Backup_${today}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      toast('SUCCESS', `Database Tables (${Object.keys(tables).length}) ခုလုံးအား ZIP Backup ထုတ်ယူပြီးပါပြီ။`);
+    } catch (err) {
+      console.error('[Settings] exportZipBackup error:', err);
+      toast('ERROR', err.message);
+    } finally {
+      loading(false);
+    }
+  }
+
+  async function restoreZipBackup() {
+    const input = document.getElementById('zip-restore-file');
+    const file = input?.files?.[0];
+    if (!file) return;
+
+    if (typeof window.JSZip === 'undefined') {
+      toast('ERROR', 'JSZip library မရှိသဖြင့် ZIP Restore ပြုလုပ်၍ မရပါ။');
+      input.value = '';
+      return;
+    }
+
+    if (!confirm(`"${file.name}" Archive မှ ဒေတာများကို Database ထဲသို့ Restore ထည့်သွင်းမည်မှာ သေချာပါသလား?\n(ရှိပြီးသား uniqueid များကို ထပ်မသွင်းဘဲ ကျော်သွားပါမည်)`)) {
+      input.value = '';
+      return;
+    }
+
+    try {
+      loading(true);
+      const zip = await window.JSZip.loadAsync(file);
+      const tables = {};
+
+      const entries = Object.keys(zip.files).filter((name) => {
+        return name.endsWith('.json') && !name.includes('manifest.json') && !name.startsWith('__MACOSX');
+      });
+
+      for (const entryName of entries) {
+        const cleanName = entryName.split('/').pop().replace(/\.json$/i, '');
+        const text = await zip.files[entryName].async('string');
+        try {
+          const parsed = JSON.parse(text);
+          if (Array.isArray(parsed)) {
+            tables[cleanName] = parsed;
+          }
+        } catch (e) { }
+      }
+
+      if (Object.keys(tables).length === 0) {
+        throw new Error('ZIP ဖိုင်ထဲတွင် Restore လုပ်နိုင်သော Table JSON ဖိုင် မတွေ့ပါ။');
+      }
+
+      const res = await window.callApi('restoreSystemBackup', { tables }, 'POST');
+      if (res && res.success) {
+        if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
+        toast('SUCCESS', res.message || 'Restore ပြုလုပ်ပြီးပါပြီ။');
+        await loadSettingsData(true);
+      } else {
+        throw new Error(res?.message || 'Restore မအောင်မြင်ပါ။');
+      }
+    } catch (err) {
+      console.error('[Settings] restoreZipBackup error:', err);
+      toast('ERROR', err.message);
+    } finally {
+      if (input) input.value = '';
+      loading(false);
+    }
+  }
+
+  function mapSheetNameToImportDomain(sheetName) {
+    const s = String(sheetName || '').trim().toLowerCase();
+    if (/main\s*bank|bank\s*book|^bank$/.test(s)) return 'bank';
+    if (/main\s*cash|cash\s*book|^cash$/.test(s)) return 'cash';
+    if (/office/.test(s)) return 'office';
+    if (/kitchen/.test(s)) return 'kitchen';
+    if (/payroll|salary/.test(s)) return 'payroll';
+    return '';
+  }
+
+  async function handleExcelImport(e) {
+    const input = e?.target || document.getElementById('excel-import-file');
+    const file = input?.files?.[0];
+    if (!file) return;
+
+    if (typeof window.XLSX === 'undefined') {
+      toast('ERROR', 'SheetJS (XLSX) library မရှိပါ။');
+      input.value = '';
+      return;
+    }
+
+    if (!confirm(`"${file.name}" Excel ဖိုင်မှ Ledger စာရင်းများကို Import တင်သွင်းမည်လား?`)) {
+      input.value = '';
+      return;
+    }
+
+    try {
+      loading(true);
+      const buf = await file.arrayBuffer();
+      const wb = window.XLSX.read(buf, { type: 'array' });
+
+      let totalImported = 0;
+      const CHUNK = 150;
+
+      for (const sheetName of wb.SheetNames) {
+        const domain = mapSheetNameToImportDomain(sheetName);
+        if (!domain) continue;
+
+        const ws = wb.Sheets[sheetName];
+        const rows = window.XLSX.utils.sheet_to_json(ws, { defval: '' });
+        if (!rows || rows.length === 0) continue;
+
+        const totalBatches = Math.ceil(rows.length / CHUNK);
+        for (let b = 0; b < totalBatches; b++) {
+          const slice = rows.slice(b * CHUNK, (b + 1) * CHUNK);
+          const res = await window.callApi('importBatchLedgerData', {
+            targetDomain: domain,
+            rows: slice,
+            batchIndex: b,
+            totalBatches
+          }, 'POST');
+
+          if (res && res.success) {
+            totalImported += Number(res.insertedCount || 0);
+          }
+        }
+      }
+
+      if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
+      toast('SUCCESS', `Excel Import ပြီးဆုံးပါပြီ — စုစုပေါင်း (${totalImported}) ကြောင်း စစ်ဆေးတင်သွင်းပြီးပါပြီ။`);
+    } catch (err) {
+      console.error('[Settings] handleExcelImport error:', err);
+      toast('ERROR', 'Excel Import အမှား: ' + err.message);
+    } finally {
+      if (input) input.value = '';
+      loading(false);
+    }
+  }
+
+  // ============================================================================
+  // 5. SUPABASE 500MB MONITOR & BILLING HEALTH VIEW
+  // ============================================================================
+
+  function renderSupabaseUsage(usage) {
+    const container = document.getElementById('supa-stats-container');
+    const dot = document.getElementById('supa-tab-dot');
+    if (!container) return;
+
+    const st = usage.storage || {};
+    const rec = usage.records || {};
+    const hl = usage.health || {};
+
+    const pct = st.available ? Number(st.usagePercentage || 0) : 0;
+    const status = String(hl.status || 'UNKNOWN').toUpperCase();
+
+    if (dot) {
+      dot.className = status === 'CRITICAL'
+        ? 'w-2 h-2 rounded-full bg-rose-400 animate-ping ml-0.5'
+        : (status === 'WARNING'
+          ? 'w-2 h-2 rounded-full bg-amber-400 animate-pulse ml-0.5'
+          : 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-0.5');
+    }
+
+    const barColor = status === 'CRITICAL' ? 'bg-rose-500' : (status === 'WARNING' ? 'bg-amber-500' : 'bg-emerald-500');
+    const breakdownRows = (rec.breakdown || []).map((t, i) => `
+      <tr class="border-t border-slate-800/60 hover:bg-slate-800/30 text-xs">
+        <td class="py-2 px-3 text-center font-mono text-slate-500">${i + 1}</td>
+        <td class="py-2 px-3 font-bold text-slate-200">${esc(t.tableName)}</td>
+        <td class="py-2 px-3 font-mono text-slate-400">${esc(t.tableKey)}</td>
+        <td class="py-2 px-3 text-right font-mono font-bold text-sky-300">
+          ${t.rowCount === null || t.rowCount === undefined ? 'Unknown' : Number(t.rowCount).toLocaleString('en-US')}
+        </td>
+      </tr>
+    `).join('');
+
+    container.innerHTML = `
+      <div class="space-y-4">
+        <!-- Top Health & Billing Status Card -->
+        <div class="p-5 rounded-2xl bg-[#0c1322] border border-slate-800 shadow-xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xs font-black uppercase tracking-wider text-sky-300 flex items-center gap-2">
+                <i class="fa-solid fa-database text-sky-400"></i> ${esc(usage.engine || 'Supabase PostgreSQL')}
+              </h3>
+              <p class="text-[11px] mt-1 ${esc(hl.statusColor || 'text-emerald-400')} font-semibold">${esc(hl.message || '')}</p>
+            </div>
+            <span class="px-3 py-1 rounded-full text-[10px] font-black uppercase ${esc(hl.badgeClass || 'bg-emerald-500/15 text-emerald-400')}">
+              ${esc(status)}
+            </span>
+          </div>
+
+          <!-- 500MB Progress Bar -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs font-mono">
+              <span class="text-slate-300 font-bold">
+                Used: ${st.available ? `${st.usedMB} MB (${st.usedKB} KB)` : 'Unavailable'}
+              </span>
+              <span class="text-slate-400">
+                Free Tier Cap: ${st.maxMB || 500} MB (${st.available ? `${pct}%` : '-'})
+              </span>
+            </div>
+            <div class="w-full h-3 rounded-full bg-slate-900 border border-slate-800 overflow-hidden">
+              <div class="h-full ${barColor} transition-all duration-500" style="width: ${Math.min(100, Math.max(2, pct))}%;"></div>
+            </div>
+            <div class="flex justify-between text-[10px] text-slate-500">
+              <span>${esc(hl.billingNote || '')}</span>
+              <span class="font-mono text-slate-400">Remaining: ${st.available ? `${st.remainingMB} MB` : '-'}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Table Row Counts Breakdown -->
+        <div class="bg-[#0c1322] border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+          <div class="px-4 py-3 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
+            <h4 class="text-xs font-black uppercase tracking-wider text-slate-200">Table Records Breakdown</h4>
+            <span class="text-xs font-mono font-bold text-emerald-400">
+              Total Rows: ${rec.totalRows !== null && rec.totalRows !== undefined ? Number(rec.totalRows).toLocaleString('en-US') : 'Unknown'} (${rec.totalTables || 0} Tables)
+            </span>
+          </div>
+          <div class="overflow-x-auto max-h-[380px]">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-slate-900/90 text-[10px] uppercase text-slate-400 font-bold">
+                <tr>
+                  <th class="py-2.5 px-3 w-12 text-center">NO</th>
+                  <th class="py-2.5 px-3">MODULE / TABLE</th>
+                  <th class="py-2.5 px-3">SQL TABLE KEY</th>
+                  <th class="py-2.5 px-3 text-right">ESTIMATED ROWS</th>
+                </tr>
+              </thead>
+              <tbody>${breakdownRows || '<tr><td colspan="4" class="py-6 text-center text-slate-500 text-xs">No table stats available.</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ============================================================================
+  // 6. USER ACCOUNTS & ADMIN PASSWORD MANAGEMENT
+  // ============================================================================
+
+  async function loadUsers() {
+    const tbody = document.getElementById('set-users-table-body');
+    if (tbody) {
+      tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-500"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Loading user accounts...</td></tr>';
+    }
+
+    try {
+      const res = await window.callApi('getUsersList', { forceRefresh: true }, 'GET');
+      if (!res || !res.success) {
+        throw new Error(res?.message || 'User စာရင်း ရယူ၍ မရပါ။');
+      }
+
+      gUsersList = res.data || [];
+      renderUsersTable();
+    } catch (err) {
+      console.error('[Settings] loadUsers error:', err);
+      if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-rose-400">${esc(err.message)}</td></tr>`;
+      toast('ERROR', err.message);
+    }
+  }
+
+  function renderUsersTable() {
+    const tbody = document.getElementById('set-users-table-body');
+    if (!tbody) return;
+
+    if (!gUsersList.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-500">User စာရင်း မရှိပါ။</td></tr>';
+      return;
+    }
+
+    const currentUser = String(localStorage.getItem('golden_user_name') || '').toLowerCase();
+
+    tbody.innerHTML = gUsersList.map((u, idx) => {
+      const isSelf = String(u.username || '').toLowerCase() === currentUser;
+      const isActive = Boolean(u.isActive);
+      const isLocked = Boolean(u.isLocked);
+
+      const statusBadge = isActive
+        ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/15 text-emerald-400">ACTIVE</span>'
+        : '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500/15 text-rose-400">DISABLED</span>';
+
+      const lockBadge = isLocked
+        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500/20 text-rose-300 animate-pulse">LOCKED (${u.failCount || 5})</span>`
+        : (u.failCount > 0
+          ? `<span class="text-[10px] font-mono text-amber-400">${u.failCount} fails</span>`
+          : '<span class="text-[10px] text-slate-500">Normal</span>');
+
+      return `
+        <tr class="hover:bg-slate-800/30 border-b border-slate-800/40 text-xs">
+          <td class="py-2.5 px-3 text-center font-mono text-slate-500">${idx + 1}</td>
+          <td class="py-2.5 px-3 font-mono font-bold text-white">${esc(u.username)}</td>
+          <td class="py-2.5 px-3 font-semibold text-slate-200">${esc(u.name || u.username)}</td>
+          <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 font-bold text-[10px]">${esc(u.role)}</span></td>
+          <td class="py-2.5 px-3 text-center">${statusBadge}</td>
+          <td class="py-2.5 px-3 text-center">${lockBadge}</td>
+          <td class="py-2.5 px-3 text-center">
+            <div class="flex items-center justify-center gap-2">
+              <button type="button" onclick="openUserPwdModal('${escAttr(u.username)}', '${escAttr(u.role)}')"
+                class="px-2 py-1 rounded bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 text-[10px] font-bold transition" title="Reset Password">
+                <i class="fa-solid fa-key mr-1"></i>Reset
+              </button>
+              <button type="button" onclick="toggleUserActiveStatus('${escAttr(u.username)}', ${isActive})"
+                ${isSelf ? 'disabled style="opacity:0.35;pointer-events:none;"' : ''}
+                class="px-2 py-1 rounded ${isActive ? 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300' : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300'} text-[10px] font-bold transition"
+                title="${isSelf ? 'Current Admin cannot be disabled' : (isActive ? 'Disable Account' : 'Enable Account')}">
+                ${isActive ? 'Disable' : 'Enable'}
+              </button>
+              ${(isLocked || u.failCount > 0)
+                ? `<button type="button" onclick="unlockUserLockout('${escAttr(u.username)}')"
+                    class="px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[10px] font-bold transition" title="Unlock Account">
+                    <i class="fa-solid fa-unlock"></i>
+                  </button>`
+                : ''
+              }
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function openUserPwdModal(username, role) {
+    const modal = document.getElementById('user-pwd-modal');
+    if (!modal) return;
+    document.getElementById('pwd-modal-username').value = username || '';
+    document.getElementById('pwd-modal-user-display').textContent = username || '';
+    document.getElementById('pwd-modal-role-display').textContent = role || '';
+    document.getElementById('pwd-modal-input').value = '';
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('pwd-modal-input')?.focus(), 80);
+  }
+
+  function closeUserPwdModal() {
+    document.getElementById('user-pwd-modal')?.classList.add('hidden');
+  }
+
+  function generateRandomPassword() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#$';
+    let pwd = '';
+    const arr = new Uint32Array(12);
+    crypto.getRandomValues(arr);
+    for (let i = 0; i < 12; i++) {
+      pwd += chars[arr[i] % chars.length];
+    }
+    const inp = document.getElementById('pwd-modal-input');
+    if (inp) inp.value = pwd;
+  }
+
+  async function copyPasswordToClipboard() {
+    const val = document.getElementById('pwd-modal-input')?.value || '';
+    if (!val) return toast('ERROR', 'Copy လုပ်ရန် Password မရှိသေးပါ။');
+    try {
+      await navigator.clipboard.writeText(val);
+      toast('SUCCESS', 'Password ကို Clipboard သို့ Copy ကူးပြီးပါပြီ။');
+    } catch (e) {
+      toast('ERROR', 'Clipboard Copy မရပါ — ကိုယ်တိုင် Select မှတ်ပြီး Copy ကူးပါ။');
+    }
+  }
+
+  async function submitAdminUserPassword(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const username = document.getElementById('pwd-modal-username')?.value.trim();
+    const newPassword = document.getElementById('pwd-modal-input')?.value.trim();
+
+    if (!username || !newPassword || newPassword.length < 6) {
+      toast('ERROR', 'Password အသစ်သည် အနည်းဆုံး ၆ လုံး ရှိရပါမည်။');
+      return;
+    }
+
+    try {
+      loading(true);
+      const res = await window.callApi('adminResetUserPassword', { username, newPassword }, 'POST');
+      if (res && res.success) {
+        closeUserPwdModal();
+        toast('SUCCESS', res.message || 'Password Reset ပြီးပါပြီ။');
+        await loadUsers();
+      } else {
+        throw new Error(res?.message || 'Password Reset မအောင်မြင်ပါ။');
+      }
+    } catch (err) {
+      toast('ERROR', err.message);
+    } finally {
+      loading(false);
+    }
+  }
+
+  async function toggleUserActiveStatus(username, currentActive) {
+    const actionLabel = currentActive ? 'ပိတ်သိမ်း (Disable)' : 'ပြန်ဖွင့် (Enable)';
+    if (!confirm(`"${username}" အကောင့်အား ${actionLabel} မည်မှာ သေချာပါသလား?`)) return;
+
+    try {
+      loading(true);
+      const res = await window.callApi('toggleUserActive', { username, isActive: !currentActive }, 'POST');
+      if (res && res.success) {
+        toast('SUCCESS', res.message);
+        await loadUsers();
+      } else {
+        throw new Error(res?.message || 'Status ပြောင်းလဲမှု မအောင်မြင်ပါ။');
+      }
+    } catch (err) {
+      toast('ERROR', err.message);
+    } finally {
+      loading(false);
+    }
+  }
+
+  async function unlockUserLockout(username) {
+    try {
+      loading(true);
+      const res = await window.callApi('unlockUserAccount', { username }, 'POST');
+      if (res && res.success) {
+        toast('SUCCESS', res.message);
+        await loadUsers();
+      } else {
+        throw new Error(res?.message || 'Unlock မအောင်မြင်ပါ။');
+      }
+    } catch (err) {
+      toast('ERROR', err.message);
+    } finally {
+      loading(false);
+    }
+  }
+
+  // ============================================================================
+  // 7. DYNAMIC ROLE PAGE PERMISSIONS MATRIX
+  // ============================================================================
+
+  async function loadRolePolicies() {
+    const box = document.getElementById('set-perm-matrix-container');
+    if (box) {
+      box.innerHTML = '<div class="text-center py-8 text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Loading role permissions...</div>';
+    }
+
+    try {
+      const res = await window.callApi('getAllRolePolicies', { forceRefresh: true }, 'GET');
+      if (!res || !res.success) {
+        throw new Error(res?.message || 'Permission စာရင်း ရယူ၍ မရပါ။');
+      }
+
+      gRolePoliciesState = {
+        pages: res.pages || [],
+        roles: res.roles || [],
+        policies: res.policies || []
+      };
+
+      const sel = document.getElementById('set-perm-role-select');
+      if (sel && gRolePoliciesState.roles.length > 0) {
+        const prev = sel.value;
+        sel.innerHTML = gRolePoliciesState.roles.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
+        if (prev && gRolePoliciesState.roles.includes(prev)) sel.value = prev;
+      }
+
+      renderRolePolicyMatrix();
+    } catch (err) {
+      console.error('[Settings] loadRolePolicies error:', err);
+      if (box) box.innerHTML = `<div class="p-4 text-rose-400 text-xs text-center">${esc(err.message)}</div>`;
+      toast('ERROR', err.message);
+    }
+  }
+
+  function onRolePolicySelectChange() {
+    renderRolePolicyMatrix();
+  }
+
+  function getSelectedRolePolicy() {
+    const roleName = document.getElementById('set-perm-role-select')?.value || gRolePoliciesState.roles[0] || 'Viewer';
+    return gRolePoliciesState.policies.find(p => String(p.role).toLowerCase() === String(roleName).toLowerCase()) || null;
+  }
+
+  function renderRolePolicyMatrix() {
+    const box = document.getElementById('set-perm-matrix-container');
+    if (!box) return;
+
+    const policy = getSelectedRolePolicy();
+    if (!policy) {
+      box.innerHTML = '<div class="text-center py-6 text-slate-500 text-xs">Policy data မတွေ့ပါ။</div>';
+      return;
+    }
+
+    const groups = new Map();
+    (gRolePoliciesState.pages || []).forEach((p) => {
+      const grp = p.group || 'General';
+      if (!groups.has(grp)) groups.set(grp, []);
+      groups.get(grp).push(p);
     });
 
-    if (window.Utils?.downloadCsvFile) {
-      window.Utils.downloadCsvFile(`student_list_${window.Utils.getMMTDateString()}.csv`, csv);
-    }
-  } catch (err) {
-    if (typeof window.showToast === 'function') window.showToast("ERROR", "CSV Export အမှား: " + err.message);
-  } finally {
-    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
+    const capsHtml = `
+      <div class="p-4 rounded-xl bg-[#080d1a] border border-slate-800 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-black uppercase tracking-wider text-teal-400">Action Capabilities — ${esc(policy.role)}</span>
+          <span class="text-[10px] text-slate-500 font-mono">Admin role always has full access</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
+          <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer">
+            <input type="checkbox" ${policy.canEdit ? 'checked' : ''} onchange="window.SettingsModule.permissions.toggleCap('canEdit', this.checked)"
+              class="h-4 w-4 rounded accent-emerald-500 cursor-pointer">
+            <span class="font-bold text-slate-200">Can Add &amp; Edit (ပြင်ဆင်/သွင်း)</span>
+          </label>
+          <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer">
+            <input type="checkbox" ${policy.canDelete ? 'checked' : ''} onchange="window.SettingsModule.permissions.toggleCap('canDelete', this.checked)"
+              class="h-4 w-4 rounded accent-rose-500 cursor-pointer">
+            <span class="font-bold text-slate-200">Can Delete (ဖျက်သိမ်းခွင့်)</span>
+          </label>
+          <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer">
+            <input type="checkbox" ${policy.canExport ? 'checked' : ''} onchange="window.SettingsModule.permissions.toggleCap('canExport', this.checked)"
+              class="h-4 w-4 rounded accent-sky-500 cursor-pointer">
+            <span class="font-bold text-slate-200">Can Export CSV (ထုတ်ယူခွင့်)</span>
+          </label>
+        </div>
+      </div>
+    `;
+
+    let pagesHtml = '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">';
+    groups.forEach((items, grpName) => {
+      pagesHtml += `
+        <div class="p-4 rounded-xl bg-[#080d1a] border border-slate-800 space-y-2.5">
+          <h4 class="text-[11px] font-black uppercase tracking-wider text-indigo-300 border-b border-slate-800 pb-1.5">${esc(grpName)}</h4>
+          <div class="space-y-2">
+            ${items.map((p) => {
+              const checked = Boolean(policy.pages && policy.pages[p.key]);
+              return `
+                <label class="flex items-center justify-between gap-2 text-xs text-slate-200 hover:text-white cursor-pointer">
+                  <span>${esc(p.label)}</span>
+                  <input type="checkbox" ${checked ? 'checked' : ''}
+                    onchange="window.SettingsModule.permissions.togglePage('${escAttr(p.key)}', this.checked)"
+                    class="h-4 w-4 rounded accent-sky-400 cursor-pointer">
+                </label>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    });
+    pagesHtml += '</div>';
+
+    box.innerHTML = capsHtml + pagesHtml;
   }
-}
 
-// ------------------------------------------------------------------------------
-// 🌐 GLOBAL EXPORTS
-// ------------------------------------------------------------------------------
+  function toggleCap(capKey, checked) {
+    const policy = getSelectedRolePolicy();
+    if (!policy) return;
+    policy[capKey] = Boolean(checked);
+  }
 
-window.loadStudentData = loadStudentData;
-window.updateStatsStudent = updateStatsStudent;
-window.populateMainFYFilterStudent = populateMainFYFilterStudent;
-window.onFyFilterChangeStudent = onFyFilterChangeStudent;
-window.onGradeFilterChangeStudent = onGradeFilterChangeStudent;
-window.onSearchInputStudent = onSearchInputStudent;
-window.renderStudentTable = renderStudentTable;
-window.changePageStudent = changePageStudent;
+  function togglePage(pageKey, checked) {
+    const policy = getSelectedRolePolicy();
+    if (!policy) return;
+    policy.pages = policy.pages || {};
+    policy.pages[pageKey] = Boolean(checked);
+  }
 
-window.populateDynamicFYDropdownStudent = populateDynamicFYDropdownStudent;
-window.onStudentStatusChange = onStudentStatusChange;
-window.onOldStudentIdLookup = onOldStudentIdLookup;
+  async function saveCurrentRolePolicy() {
+    const policy = getSelectedRolePolicy();
+    if (!policy) {
+      toast('ERROR', 'သိမ်းဆည်းမည့် Role Policy မတွေ့ပါ။');
+      return;
+    }
 
-window.openAddModalStudent = openAddModalStudent;
-window.closeStudentModal = closeStudentModal;
-window.editStudentEntry = editStudentEntry;
-window.saveStudentForm = saveStudentForm;
-window.deleteStudentEntry = deleteStudentEntry;
-window.exportToCSVStudent = exportToCSVStudent;
+    try {
+      loading(true);
+      const res = await window.callApi('saveRolePolicies', { policies: [policy] }, 'POST');
+      if (res && res.success) {
+        toast('SUCCESS', `${policy.role} ၏ Page Permissions များကို သိမ်းဆည်းပြီးပါပြီ။`);
+      } else {
+        throw new Error(res?.message || 'Permission သိမ်းဆည်းမှု မအောင်မြင်ပါ။');
+      }
+    } catch (err) {
+      toast('ERROR', err.message);
+    } finally {
+      loading(false);
+    }
+  }
+
+  // ============================================================================
+  // 8. MODULE & GLOBAL EXPORTS
+  // ============================================================================
+
+  window.SettingsModule = {
+    initSettingsView,
+    loadSettingsData,
+    switchSettingsSubTab,
+    backup: {
+      exportZipBackup,
+      restoreZipBackup
+    },
+    users: {
+      loadUsers
+    },
+    permissions: {
+      loadRolePolicies,
+      onRolePolicySelectChange,
+      toggleCap,
+      togglePage,
+      saveCurrentRolePolicy
+    }
+  };
+
+  window.switchSettingsSubTab = switchSettingsSubTab;
+  window.loadSettingsData = loadSettingsData;
+  window.exportPackageExcel = exportPackageExcel;
+  window.sendPackageEmail = sendPackageEmail;
+  window.onRolePolicySelectChange = onRolePolicySelectChange;
+  window.saveCurrentRolePolicy = saveCurrentRolePolicy;
+  window.openUserPwdModal = openUserPwdModal;
+  window.closeUserPwdModal = closeUserPwdModal;
+  window.generateRandomPassword = generateRandomPassword;
+  window.copyPasswordToClipboard = copyPasswordToClipboard;
+  window.submitAdminUserPassword = submitAdminUserPassword;
+  window.toggleUserActiveStatus = toggleUserActiveStatus;
+  window.unlockUserLockout = unlockUserLockout;
+
+})(window);
