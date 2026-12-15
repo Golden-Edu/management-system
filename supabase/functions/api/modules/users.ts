@@ -1,10 +1,19 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - USER & ACCESS MANAGEMENT MODULE (V2.0)
+ * GOLDEN ERP SYSTEM - USER & ACCESS MANAGEMENT MODULE (V2.2 HARDENED)
  * File: supabase/functions/api/modules/users.ts
  */
 
 import { hashPassword, verifyPassword, resetLoginAttempts } from "../core/auth.ts";
+
+function parseUtcMs(raw: any): number {
+  if (!raw) return NaN;
+  const s = String(raw).trim();
+  if (s.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(s)) {
+    return Date.parse(s);
+  }
+  return Date.parse(s.replace(" ", "T") + "Z");
+}
 
 export async function changeOwnPassword(db: any, userSession: any, body: any = {}) {
   try {
@@ -23,6 +32,9 @@ export async function changeOwnPassword(db: any, userSession: any, body: any = {
     }
     if (newPassword.length > 100) {
       return { success: false, message: "Password သည် စာလုံး ၁၀၀ ထက် မကျော်လွန်ရပါ။" };
+    }
+    if (newPassword === "Golden@2026") {
+      return { success: false, message: "Default Password (Golden@2026) ကို ပြန်လည်အသုံးပြု၍ မရပါ။" };
     }
 
     const userRow = await db.prepare(
@@ -62,25 +74,44 @@ export async function getUsersList(db: any) {
         u.role,
         u.name,
         u.is_active,
+        u.password_hash,
         u.updated_at,
         u.created_at,
-        COALESCE(la.fail_count, 0) as fail_count,
-        la.locked_until
+        COALESCE(la_agg.max_fail, 0) as fail_count,
+        la_agg.max_locked_until as locked_until
       FROM users u
-      LEFT JOIN login_attempts la ON LOWER(u.username) = la.username
+      LEFT JOIN (
+        SELECT
+          SPLIT_PART(username, '::', 1) as base_user,
+          MAX(fail_count) as max_fail,
+          MAX(locked_until) as max_locked_until
+        FROM login_attempts
+        GROUP BY SPLIT_PART(username, '::', 1)
+      ) la_agg ON LOWER(u.username) = la_agg.base_user
       ORDER BY u.id ASC
     `).all();
 
     const nowMs = Date.now();
-    const list = (res.results || []).map((r: any) => {
+    const rows = res.results || [];
+
+    const list = await Promise.all(rows.map(async (r: any) => {
       let isLocked = false;
       if (r.locked_until) {
-        const lockedMs = Date.parse(String(r.locked_until).replace(" ", "T") + "Z");
+        const lockedMs = parseUtcMs(r.locked_until);
         if (!isNaN(lockedMs) && lockedMs > nowMs) {
           isLocked = true;
         }
       }
-      const isDefaultPasswordWarning = false;
+
+      const rawHash = String(r.password_hash || "");
+      let isDefaultPasswordWarning = !rawHash.startsWith("pbkdf2$");
+      if (!isDefaultPasswordWarning) {
+        try {
+          const checkDef = await verifyPassword("Golden@2026", rawHash);
+          isDefaultPasswordWarning = checkDef.ok;
+        } catch (e) { }
+      }
+
       return {
         id: r.id,
         username: r.username,
@@ -88,13 +119,13 @@ export async function getUsersList(db: any) {
         name: r.name || r.username,
         isActive: Number(r.is_active) === 1,
         is_active: Number(r.is_active),
-        failCount: Number(r.fail_count || 0),
+        failCount: isLocked ? Number(r.fail_count || 0) : 0,
         isLocked,
-        lockedUntil: r.locked_until || null,
+        lockedUntil: isLocked ? r.locked_until : null,
         updatedAt: r.updated_at || r.created_at || "",
         isDefaultPasswordWarning
       };
-    });
+    }));
 
     return { success: true, data: list };
   } catch (err: any) {
@@ -103,7 +134,7 @@ export async function getUsersList(db: any) {
   }
 }
 
-export async function adminResetUserPassword(db: any, userSession: any, body: any = {}) {
+export async function adminResetUserPassword(db: any, _userSession: any, body: any = {}) {
   try {
     const targetUsername = String(body.username || "").trim();
     const newPassword = String(body.newPassword || body.password || "").trim();
@@ -116,6 +147,9 @@ export async function adminResetUserPassword(db: any, userSession: any, body: an
     }
     if (newPassword.length > 100) {
       return { success: false, message: "Password သည် စာလုံး ၁၀၀ ထက် မကျော်လွန်ရပါ။" };
+    }
+    if (newPassword === "Golden@2026") {
+      return { success: false, message: "Default Password (Golden@2026) ကို အသုံးမပြုပါနှင့်။" };
     }
 
     const existing = await db.prepare(
