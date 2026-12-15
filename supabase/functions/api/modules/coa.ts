@@ -53,6 +53,34 @@ function matchesBookScope(rowScopeStr: any, requestedTokens: string[]): boolean 
   return requestedTokens.some((req) => rowTokens.includes(req));
 }
 
+function parseScopeList(rawScope: any): string[] {
+  const tokens = String(rawScope || "")
+    .toUpperCase()
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (tokens.length === 0 || tokens.includes("ALL") || tokens.includes("GLOBAL")) {
+    return ["ALL"];
+  }
+  return Array.from(new Set(tokens));
+}
+
+function mergeBookScopes(existingScope: any, incomingScope: any): { merged: string; changed: boolean } {
+  const exList = parseScopeList(existingScope);
+  const inList = parseScopeList(incomingScope);
+
+  if (exList.includes("ALL")) {
+    return { merged: "ALL", changed: false };
+  }
+  if (inList.includes("ALL")) {
+    return { merged: "ALL", changed: true };
+  }
+
+  const combined = Array.from(new Set([...exList, ...inList]));
+  const changed = combined.length > exList.length;
+  return { merged: combined.join(","), changed };
+}
+
 function formatCoaRow(row: any) {
   if (!row) return null;
   return {
@@ -207,8 +235,11 @@ export async function createCOAAccount(db: any, userSession: any, body: any = {}
     const category = check.cleanCategory;
     const subCategory = check.cleanSubCategory;
     const rawScope = String(body.book_scope || body.bookScope || "ALL").trim().toUpperCase();
-    const bookScope = (rawScope === "GLOBAL" || !rawScope) ? "ALL" : rawScope;
+    const bookScope = parseScopeList(rawScope).join(",");
     const createdBy = userSession?.name || userSession?.username || "Admin";
+    const desiredActive = body.is_active !== undefined
+      ? (Number(body.is_active) ? 1 : 0)
+      : (body.isActive !== undefined ? (body.isActive ? 1 : 0) : 1);
 
     const existing = await db.prepare(`
       SELECT id, account_code, account_type, category, sub_category, book_scope,
@@ -221,17 +252,23 @@ export async function createCOAAccount(db: any, userSession: any, body: any = {}
     `).bind(accountType, category, subCategory).first();
 
     if (existing) {
-      if (Number(existing.is_active) === 0) {
+      const { merged, changed } = mergeBookScopes(existing.book_scope, bookScope);
+      const wasInactive = Number(existing.is_active) === 0;
+
+      if (changed || wasInactive) {
         await db.prepare(`
           UPDATE coa_accounts SET is_active = 1, book_scope = ? WHERE id = ?
-        `).bind(bookScope, existing.id).run();
-        const reactivated = await db.prepare(`SELECT * FROM coa_accounts WHERE id = ?`).bind(existing.id).first();
+        `).bind(merged, existing.id).run();
+        const updatedRow = await db.prepare(`SELECT * FROM coa_accounts WHERE id = ?`).bind(existing.id).first();
         return {
           success: true,
-          reactivated: true,
+          reactivated: wasInactive,
+          mergedScope: changed,
           accountCode: existing.account_code,
-          data: formatCoaRow(reactivated),
-          message: `"${category} - ${subCategory}" (${existing.account_code}) အား ပြန်လည်ဖွင့်လှစ်ပြီးပါပြီ။`
+          data: formatCoaRow(updatedRow),
+          message: changed
+            ? `"${category} - ${subCategory}" (${existing.account_code}) ၏ Book Scope ကို "${merged}" အဖြစ် ပေါင်းထည့်ပြီးပါပြီ။`
+            : `"${category} - ${subCategory}" (${existing.account_code}) အား ပြန်လည်ဖွင့်လှစ်ပြီးပါပြီ။`
         };
       }
 
@@ -247,12 +284,12 @@ export async function createCOAAccount(db: any, userSession: any, body: any = {}
 
       return {
         success: false,
-        message: `"${category} (${subCategory})" [${accountType}] သည် Account Code ${existing.account_code} ဖြင့် ရှိနှင့်ပြီးသား ဖြစ်ပါသည်။`
+        message: `"${category} (${subCategory})" [${accountType}] သည် Account Code ${existing.account_code} (Scope: ${existing.book_scope}) ဖြင့် ရှိနှင့်ပြီးသား ဖြစ်ပါသည်။`
       };
     }
 
     let reportGroup = String(body.report_group || body.reportGroup || "").trim().toUpperCase();
-    if (!reportGroup) {
+    if (!reportGroup || reportGroup === "AUTO") {
       const sibling = await db.prepare(`
         SELECT report_group FROM coa_accounts
         WHERE account_type = ? AND LOWER(TRIM(category)) = LOWER(TRIM(?)) AND report_group != ''
@@ -277,11 +314,11 @@ export async function createCOAAccount(db: any, userSession: any, body: any = {}
       INSERT INTO coa_accounts (
         account_code, account_type, category, sub_category, book_scope,
         report_group, is_pl_impact, is_system_locked, is_active, created_by, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, ?, NOW())
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NOW())
       RETURNING id
     `).bind(
       accountCode, accountType, category, subCategory, bookScope,
-      reportGroup, isPlImpact, createdBy
+      reportGroup, isPlImpact, desiredActive, createdBy
     ).run();
 
     const newId = insertRes?.meta?.last_row_id;
@@ -342,8 +379,11 @@ export async function updateCOAAccount(db: any, _userSession: any, body: any = {
     const newCategory = check.cleanCategory;
     const newSubCategory = check.cleanSubCategory;
     const rawScope = String(body.book_scope || body.bookScope || existing.book_scope || "ALL").trim().toUpperCase();
-    const newBookScope = rawScope === "GLOBAL" ? "ALL" : rawScope;
-    const newReportGroup = String(body.report_group || body.reportGroup || existing.report_group || `CUSTOM_${newType}`).trim().toUpperCase();
+    const newBookScope = parseScopeList(rawScope).join(",");
+    let newReportGroup = String(body.report_group || body.reportGroup || existing.report_group || `CUSTOM_${newType}`).trim().toUpperCase();
+    if (!newReportGroup || newReportGroup === "AUTO") {
+      newReportGroup = `CUSTOM_${newType}`;
+    }
     const isPlImpact = (newType === "REVENUE" || newType === "EXPENSE") ? 1 : 0;
     const isActive = body.is_active !== undefined ? (Number(body.is_active) ? 1 : 0)
       : (body.isActive !== undefined ? (body.isActive ? 1 : 0) : existing.is_active);
