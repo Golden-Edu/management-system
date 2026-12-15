@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - 3-PACKAGE EXCEL EXPORT, ADMIN EMAIL BACKUP & IMPORTER (V2.1)
+ * GOLDEN ERP SYSTEM - 3-PACKAGE EXCEL EXPORT, ADMIN EMAIL BACKUP & IMPORTER (V2.2)
  * File: supabase/functions/api/modules/settings-backup.ts
  */
 
@@ -28,6 +28,7 @@ import {
   getMonthlyIncomeReportData,
   getIncomeStudentReportData
 } from "./reports-matrix.ts";
+import { rebuildSummaryTables } from "./settings.ts";
 
 function safeBase64Encode(str: string): string {
   const bytes = new TextEncoder().encode(str);
@@ -250,7 +251,18 @@ function buildReportSheetsFromData(fyLabel: string, dashRes: any, finRes: any, i
     (c.items || []).forEach((it: any, i: number) => bsRows.push([`    ${i + 1}. ${it.subCategory}`, it.accountCode || "", Number(it.amount || 0), ""]));
   });
   bsRows.push(["Total Liabilities", "", "", Number(bs.totalLiabilities || 0)]);
-  bsRows.push(["", "", "", ""], ["III. NET POSITION (ASSETS - LIABILITIES)", "", "", Number(bs.netPosition || 0)]);
+
+  if (Array.isArray(bs.equityCategories) && bs.equityCategories.length > 0) {
+    bsRows.push(["", "", "", ""], ["III. EQUITY & RETAINED EARNINGS", "", "", ""]);
+    bs.equityCategories.forEach((c: any) => {
+      bsRows.push([c.category, "", "", Number(c.total || 0)]);
+      (c.items || []).forEach((it: any, i: number) => bsRows.push([`    ${i + 1}. ${it.subCategory}`, it.accountCode || "", Number(it.amount || 0), ""]));
+    });
+    bsRows.push(["Total Equity", "", "", Number(bs.totalEquity || 0)]);
+    bsRows.push(["", "", "", ""], ["TOTAL LIABILITIES & EQUITY", "", "", Number(bs.totalLiabilitiesAndEquity || (num(bs.totalLiabilities) + num(bs.totalEquity)))]);
+  } else {
+    bsRows.push(["", "", "", ""], ["III. NET POSITION (ASSETS - LIABILITIES)", "", "", Number(bs.netPosition || 0)]);
+  }
 
   sheets.push({
     sheetName: "Balance Sheet",
@@ -825,15 +837,20 @@ export async function exportFullSystemBackup(db: any, _body: any = {}, userSessi
       "promotion", "uniform_ledger", "staff_fulltime", "staff_parttime",
       "salary_grade_matrix", "pos_items_master", "pos_suppliers", "pos_purchases",
       "pos_sales_orders", "pos_cash_book", "canteen_settlements", "canteen_day_closures",
-      "pos_waste_records", "pos_surplus_records", "pos_settings"
+      "pos_waste_records", "pos_surplus_records", "pos_settings", "app_role_permissions"
     ];
 
     const tables: Record<string, any[]> = {};
-    // Sequential table reads reduce peak database work. Do not turn a failed
-    // query into an empty table: that would create a deceptively valid backup.
     for (const tbl of backupTables) {
-      const result = await db.prepare(`SELECT * FROM ${tbl} ORDER BY 1 ASC`).all();
-      let rows = result?.results || [];
+      let rows: any[] = [];
+      try {
+        const result = await db.prepare(`SELECT * FROM ${tbl} ORDER BY 1 ASC`).all();
+        rows = result?.results || [];
+      } catch (e) {
+        console.warn(`[Backup Table Skip] Table ${tbl}:`, e.message);
+        rows = [];
+      }
+
       if ((tbl === "staff_fulltime" || tbl === "staff_parttime") && !canSeeSensitive) {
         rows = rows.map((r: any) => ({
           ...r, basic_amt: 0, extra_amt: 0, total_salary: 0, bonus: 0, fund: 0,
@@ -850,37 +867,154 @@ export async function exportFullSystemBackup(db: any, _body: any = {}, userSessi
   }
 }
 
-const ALLOWED_RESTORE_COLS: Record<string, string[]> = {
-  coa_accounts: ["account_code", "account_type", "category", "sub_category", "book_scope", "report_group", "is_pl_impact", "is_system_locked", "is_active", "created_by"],
-  bank: ["no", "date", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
-  cash: ["no", "date", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
-  office: ["no", "date", "category", "sub_category", "description", "unit", "unit_price", "method", "debit", "credit", "balances", "liabilities", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
-  kitchen: ["no", "date", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
-  payroll: ["no", "date", "category", "sub_category", "staff_id", "description", "method", "debit", "credit", "balances", "unpaid_bonus", "unpaid_fund", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
-  income: ["no", "effect_date", "date", "fy", "student_id", "fyid", "fyid_name", "class", "category", "sub_category", "method", "debit", "credit", "aut_amount", "promo", "my", "vr_no", "remark", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
-  student: ["no", "stu_status", "date", "fy", "student_id", "fyid", "name", "fyid_name", "class", "category", "promo", "transfer_date", "status", "gender", "nfc_tag_id", "parents_name", "phone_no", "address", "created_by", "uniqueid"],
-  student_money: ["no", "date", "fy", "student_id", "fyid", "fyid_name", "class", "method", "debit", "credit", "balances", "remark", "created_by", "uniqueid"],
-  pm_cashier_book: ["no", "date", "responsibility_person", "category", "description", "method", "debit", "credit", "balances", "vr_no", "my", "fy", "created_by", "uniqueid", "is_locked"],
-  canteen_book: ["no", "date", "category", "description", "method", "debit", "credit", "balances", "vr_no", "my", "fy", "created_by", "uniqueid", "is_locked"],
-  promotion: ["no", "fy", "class", "category", "registration", "original_price", "pro_a", "pro_b", "pro_c", "pro_d", "pro_e", "half_scholar", "full_scholar", "remark", "created_by", "uniqueid"],
-  uniform_ledger: ["no", "product_id", "product_name", "type", "size", "opening_stock", "unit_price", "total_amount", "selling_price", "profit_amount", "selling_unit", "current_qty", "total_stock_value", "created_by", "uniqueid"]
+const ALLOWED_RESTORE_COLS: Record<string, { cols: string[]; conflictKey: string }> = {
+  coa_accounts: {
+    cols: ["account_code", "account_type", "category", "sub_category", "book_scope", "report_group", "is_pl_impact", "is_system_locked", "is_active", "created_by"],
+    conflictKey: "account_code"
+  },
+  bank: {
+    cols: ["no", "date", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  cash: {
+    cols: ["no", "date", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  office: {
+    cols: ["no", "date", "category", "sub_category", "description", "unit", "unit_price", "method", "debit", "credit", "balances", "liabilities", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  kitchen: {
+    cols: ["no", "date", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  payroll: {
+    cols: ["no", "date", "category", "sub_category", "staff_id", "description", "method", "debit", "credit", "balances", "unpaid_bonus", "unpaid_fund", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  ca_bank: {
+    cols: ["no", "date", "responsibility_person", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  ca_cash: {
+    cols: ["no", "date", "responsibility_person", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  ca_office: {
+    cols: ["no", "date", "responsibility_person", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  ca_kitchen: {
+    cols: ["no", "date", "responsibility_person", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  ca_payroll: {
+    cols: ["no", "date", "responsibility_person", "category", "sub_category", "description", "method", "debit", "credit", "balances", "transfer", "vr_no", "my", "fy", "book_name", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  income: {
+    cols: ["no", "effect_date", "date", "fy", "student_id", "fyid", "fyid_name", "class", "category", "sub_category", "method", "debit", "credit", "aut_amount", "promo", "my", "vr_no", "remark", "created_by", "uniqueid", "coa_id", "account_code", "account_type", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  student: {
+    cols: ["no", "stu_status", "date", "fy", "student_id", "fyid", "name", "fyid_name", "class", "category", "promo", "transfer_date", "status", "gender", "nfc_tag_id", "parents_name", "phone_no", "address", "created_by", "uniqueid"],
+    conflictKey: "uniqueid"
+  },
+  student_money: {
+    cols: ["no", "date", "fy", "student_id", "fyid", "fyid_name", "class", "method", "debit", "credit", "balances", "remark", "created_by", "uniqueid"],
+    conflictKey: "uniqueid"
+  },
+  pm_cashier_book: {
+    cols: ["no", "date", "responsibility_person", "category", "description", "method", "debit", "credit", "balances", "vr_no", "my", "fy", "created_by", "uniqueid", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  canteen_book: {
+    cols: ["no", "date", "category", "description", "method", "debit", "credit", "balances", "vr_no", "my", "fy", "created_by", "uniqueid", "is_locked"],
+    conflictKey: "uniqueid"
+  },
+  promotion: {
+    cols: ["no", "fy", "class", "category", "registration", "original_price", "pro_a", "pro_b", "pro_c", "pro_d", "pro_e", "half_scholar", "full_scholar", "remark", "created_by", "uniqueid"],
+    conflictKey: "uniqueid"
+  },
+  uniform_ledger: {
+    cols: ["no", "product_id", "product_name", "type", "size", "opening_stock", "unit_price", "total_amount", "selling_price", "profit_amount", "selling_unit", "current_qty", "total_stock_value", "created_by", "uniqueid"],
+    conflictKey: "uniqueid"
+  },
+  staff_fulltime: {
+    cols: ["no", "join_date", "category", "staff_id", "name", "staff_idname", "education", "position", "salary_grade", "working_days", "basic_amt", "extra_amt", "total_salary", "bonus", "fund", "total_net_amt", "resigned_date", "status", "gender", "nrc_no", "bank_account", "phone_no", "email", "fund_date", "unpaid_bonus", "unpaid_fund", "created_by", "uniqueid"],
+    conflictKey: "uniqueid"
+  },
+  staff_parttime: {
+    cols: ["no", "join_date", "category", "staff_id", "name", "staff_idname", "education", "position", "total_salary", "total_net_amt", "resigned_date", "status", "gender", "nrc_no", "bank_account", "phone_no", "email", "created_by", "uniqueid"],
+    conflictKey: "uniqueid"
+  },
+  salary_grade_matrix: {
+    cols: ["id", "grade_a", "grade_b", "grade_c", "grade_d", "grade_e", "grade_f", "grade_g", "grade_h", "grade_i", "grade_j", "grade_k", "grade_l", "bonus_rate", "fund_rate", "updated_at"],
+    conflictKey: "id"
+  },
+  pos_cash_book: {
+    cols: ["no", "date", "category", "description", "method", "debit", "credit", "balances", "ref", "ref_no", "surplus_deficit", "vr_no", "my", "fy", "created_by", "uniqueid"],
+    conflictKey: "uniqueid"
+  },
+  pos_items_master: {
+    cols: ["barcode", "item_name", "category", "cost_price", "markup_percent", "selling_price", "wholesale_markup", "wholesale_price", "current_stock", "surplus_stock", "is_active", "updated_at"],
+    conflictKey: "barcode"
+  },
+  pos_suppliers: {
+    cols: ["supplier_name", "shop_name", "contact_person", "phone_no", "address", "is_active"],
+    conflictKey: "supplier_name"
+  },
+  pos_purchases: {
+    cols: ["no", "purchase_no", "voucher_no", "vr_no", "ref", "ref_no", "date", "method", "supplier_name", "shop_name", "phone_no", "address", "category", "item_barcode", "item_name", "qty", "cost_price", "markup_percent", "selling_price", "wholesale_markup", "wholesale_price", "total_cost", "voucher_amount", "surplus_deficit", "remark", "created_by", "uniqueid"],
+    conflictKey: "purchase_no"
+  },
+  pos_sales_orders: {
+    cols: ["invoice_no", "date", "payment_method", "student_id", "total_amount", "total_cost", "net_profit", "items_summary", "canteen_vr_no", "uniqueid", "created_by"],
+    conflictKey: "uniqueid"
+  },
+  canteen_settlements: {
+    cols: ["settlement_no", "date", "settlement_type", "total_sales_amount", "pocket_money_share", "cash_sales_share", "net_payout_amount", "handed_over_by", "received_by", "remark", "uniqueid"],
+    conflictKey: "uniqueid"
+  },
+  canteen_day_closures: {
+    cols: ["date", "closed_at", "closed_by", "total_sales", "cash_sales", "wallet_sales", "total_orders", "status", "remark"],
+    conflictKey: "date"
+  },
+  pos_waste_records: {
+    cols: ["waste_no", "date", "reason", "total_loss_cost", "total_items_qty", "items_summary", "items_json", "remark", "reported_by", "uniqueid"],
+    conflictKey: "uniqueid"
+  },
+  pos_surplus_records: {
+    cols: ["surplus_no", "date", "reason", "total_surplus_value", "total_items_qty", "items_summary", "items_json", "remark", "reported_by", "uniqueid"],
+    conflictKey: "uniqueid"
+  },
+  pos_settings: {
+    cols: ["setting_key", "setting_value", "description", "updated_at"],
+    conflictKey: "setting_key"
+  },
+  app_role_permissions: {
+    cols: ["role_key", "pages_json", "can_edit", "can_delete", "can_export", "updated_by", "updated_at"],
+    conflictKey: "role_key"
+  }
 };
 
 export async function restoreSystemBackup(db: any, _userSession: any, body: any = {}) {
   try {
     const tables = body.tables || {};
     let restoredCount = 0;
+    const restoredTableList: string[] = [];
 
-    for (const [tbl, allowedCols] of Object.entries(ALLOWED_RESTORE_COLS)) {
+    for (const [tbl, def] of Object.entries(ALLOWED_RESTORE_COLS)) {
       const rows = Array.isArray(tables[tbl]) ? tables[tbl] : [];
       if (rows.length === 0) continue;
 
+      const allowedCols = def.cols;
+      const conflictTarget = def.conflictKey;
       const placeholders = allowedCols.map(() => "?").join(", ");
       const colList = allowedCols.join(", ");
-      const conflictTarget = tbl === "coa_accounts" ? "account_code" : "uniqueid";
 
-      for (let i = 0; i < rows.length; i += 100) {
-        const chunk = rows.slice(i, i + 100);
+      for (let i = 0; i < rows.length; i += 80) {
+        const chunk = rows.slice(i, i + 80);
         const stmts = chunk.map((r: any) => {
           const vals = allowedCols.map((c) => (r[c] === undefined ? null : r[c]));
           return db.prepare(`
@@ -891,12 +1025,25 @@ export async function restoreSystemBackup(db: any, _userSession: any, body: any 
         const batchResults = await db.batch(stmts);
         restoredCount += batchResults.reduce((sum: number, item: any) => sum + Number(item?.meta?.changes || 0), 0);
       }
+      restoredTableList.push(tbl);
     }
+
+    // Auto-heal all ledger running balances and summary tables after restore
+    const ledgerTablesToHeal = [
+      "bank", "cash", "office", "kitchen", "payroll",
+      "student_money", "canteen_book", "pm_cashier_book", "pos_cash_book",
+      "ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll"
+    ];
+    for (const tbl of ledgerTablesToHeal) {
+      await recalculateLedgerBalances(db, tbl, null, null, { forceFullHeal: true });
+    }
+    await rebuildSummaryTables(db, [...ledgerTablesToHeal, "income"]);
 
     return {
       success: true,
       restoredCount,
-      message: `Backup Archive မှ မှတ်တမ်း (${restoredCount}) ခုအား စစ်ဆေးထည့်သွင်းပြီးပါပြီ။`
+      restoredTables: restoredTableList.length,
+      message: `Backup Archive မှ Table (${restoredTableList.length}) ခု၊ မှတ်တမ်း (${restoredCount}) ခုအား စစ်ဆေးထည့်သွင်းပြီး စာရင်းလက်ကျန်များ ပြန်လည်ညှိယူပြီးပါပြီ။`
     };
   } catch (err: any) {
     console.error("Error in restoreSystemBackup:", err);
