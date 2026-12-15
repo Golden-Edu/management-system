@@ -1,14 +1,7 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM — CANTEEN POS TERMINAL & CHECKOUT ENGINE
+ * GOLDEN ERP SYSTEM — CANTEEN POS TERMINAL & CHECKOUT ENGINE (V2.1)
  * File: frontend/js/modules/canteen/canteen-pos.js
- * 
- * Modernized V2.0 Features:
- *   1. Aligns with window.Utils & css/theme.css (zero duplicate helpers).
- *   2. Dual-Layer Resilient Scanner (RAM Cache + IndexedDB Fallback - 0 D1 Read).
- *   3. Offline-Aware Student Wallet Radar with Dynamic Daily Cap Protection.
- *   4. Offline Pending Queue Commit (Zero Data Loss on Network Drop).
- *   5. XSS-Hardened 80mm Thermal Receipt Printer with Strict MMT Timestamp.
  * ==============================================================================
  */
 
@@ -20,9 +13,6 @@
   const escAttr = (s) => (typeof Utils.escapeJsAttr === 'function' ? Utils.escapeJsAttr(s) : (window.escAttr ? window.escAttr(s) : String(s || '')));
   const getTodayMMT = () => (typeof Utils.getMMTDateString === 'function' ? Utils.getMMTDateString() : (window.getMMTDateString ? window.getMMTDateString() : new Date().toISOString().slice(0, 10)));
 
-  // ----------------------------------------------------------------------------
-  // 1. PAYMENT MODE CONTROLLER
-  // ----------------------------------------------------------------------------
   function setPaymentMode(mode) {
     window.gPaymentMode = mode;
     const btnWallet = document.getElementById('btn-mode-wallet');
@@ -51,15 +41,11 @@
     }
   }
 
-  // ----------------------------------------------------------------------------
-  // 2. STUDENT POCKET MONEY RADAR (ONLINE WITH OFFLINE DB FALLBACK)
-  // ----------------------------------------------------------------------------
   async function lookupStudentRadar() {
     const input = document.getElementById('pos-student-input');
     const val = (input?.value || '').trim();
     if (!val) return;
 
-    // 1. Online Lookup
     if (navigator.onLine) {
       try {
         const res = await window.callApi('lookupStudentForPos', { studentId: val, _t: Date.now() }, 'POST');
@@ -78,7 +64,6 @@
       }
     }
 
-    // 2. Offline Fallback (IndexedDB)
     if (typeof window.dbGetStudent === 'function') {
       const offlineStu = await window.dbGetStudent(val);
       if (offlineStu) {
@@ -190,9 +175,6 @@
     }
   }
 
-  // ----------------------------------------------------------------------------
-  // 3. RESILIENT BARCODE SCANNER (RAM + INDEXED-DB DUAL-LAYER LOOKUP)
-  // ----------------------------------------------------------------------------
   function handleBarcodeInput(e) {
     const val = (e.target.value || '').trim();
     const dropdown = document.getElementById('pos-search-dropdown');
@@ -305,9 +287,6 @@
     if (typeof window.focusScanner === 'function') window.focusScanner();
   }
 
-  // ----------------------------------------------------------------------------
-  // 4. THEME-ADAPTIVE CART RENDERER & BILL CALCULATIONS
-  // ----------------------------------------------------------------------------
   function renderCart() {
     const list = document.getElementById('pos-cart-list');
     const emptyBox = document.getElementById('pos-cart-empty');
@@ -422,9 +401,14 @@
     return (window.gCart || []).reduce((acc, ci) => acc + (ci.qty * ci.price), 0);
   }
 
-  // ----------------------------------------------------------------------------
-  // 5. CHECKOUT EXECUTION (ONLINE WITH OFFLINE PENDING QUEUE COMMIT)
-  // ----------------------------------------------------------------------------
+  function isGenuineNetworkFailure(err) {
+    if (!navigator.onLine) return true;
+    if (!err) return false;
+    if (err.name === 'TypeError') return true;
+    const msg = String(err.message || '');
+    return /Failed to fetch|NetworkError|Load failed|ERR_NETWORK|ERR_INTERNET|network/i.test(msg);
+  }
+
   async function executeCheckout() {
     if (window.isSubmitting) return;
     const cart = window.gCart || [];
@@ -485,6 +469,7 @@
 
     try {
       let orderSuccess = false;
+      let shouldEnqueueOffline = !navigator.onLine;
 
       if (navigator.onLine) {
         try {
@@ -492,30 +477,35 @@
           if (res && res.success) {
             orderSuccess = true;
             window.showToast('SUCCESS', `အရောင်း အောင်မြင်ပါပြီ! Invoice: ${res.invoiceNo || invoiceNo}`);
-          } else if (res && res.message && (res.message.includes('ဆိုင်ပိတ်') || res.message.includes('မလုံလောက်') || res.message.includes('လက်ကျန်'))) {
-            window.showToast('ERROR', res.message);
+          } else {
+            // Explicit server validation / business rule rejection — NEVER queue offline
+            window.showToast('ERROR', res?.message || 'အရောင်း မအောင်မြင်ပါ။');
             return;
           }
-        } catch (netErr) {
-          console.warn('[Checkout] Online attempt failed, committing to offline pending queue:', netErr.message);
+        } catch (err) {
+          if (isGenuineNetworkFailure(err)) {
+            shouldEnqueueOffline = true;
+          } else {
+            window.showToast('ERROR', err.message || 'Server error during checkout.');
+            return;
+          }
         }
       }
 
-      if (!orderSuccess) {
+      if (!orderSuccess && shouldEnqueueOffline) {
         payload.uniqueId = `OFF_${rawUniqueId}`;
         payload.isOffline = true;
         payload.created_at = new Date().toISOString();
 
         if (typeof window.dbSavePendingOrder === 'function') await window.dbSavePendingOrder(payload);
-        if (window.gPaymentMode === 'Student Pocket Money' && stu && typeof window.dbDeductStudentWallet === 'function') {
-          await window.dbDeductStudentWallet(stu.studentId, totalAmount);
-        }
-
         window.showToast('SUCCESS', `အရောင်း မှတ်တမ်းတင်ပြီးပါပြီ (Offline Pending: ${invoiceNo})`);
         if (typeof window.updatePendingBadgeCount === 'function') await window.updatePendingBadgeCount();
       }
 
-      // Deduct stocks locally in both RAM Cache and IndexedDB
+      if (window.gPaymentMode === 'Student Pocket Money' && stu && typeof window.dbDeductStudentWallet === 'function') {
+        await window.dbDeductStudentWallet(stu.studentId, totalAmount);
+      }
+
       for (const sd of stockDeductions) {
         const item = (window.gItemsCache || []).find((it) => it.barcode === sd.barcode);
         if (item) item.currentStock = Math.max(0, Number(item.currentStock || 0) - sd.qty);
@@ -538,9 +528,6 @@
     }
   }
 
-  // ----------------------------------------------------------------------------
-  // 6. POS THERMAL RECEIPT PRINTER (XSS-SAFE & STRICT MMT TIMESTAMP)
-  // ----------------------------------------------------------------------------
   function printPosReceipt(invoiceNo, totalAmt, itemsSummary, method, student) {
     const formattedDateTime = typeof window.getMMTFullDateTimeString === 'function' ? window.getMMTFullDateTimeString() : getTodayMMT();
     const cashierName = (window.gSession && window.gSession.name) || 'Cashier';
@@ -592,9 +579,6 @@
     setTimeout(() => { w.focus(); w.print(); w.close(); }, 350);
   }
 
-  // ----------------------------------------------------------------------------
-  // 7. WINDOW GLOBAL EXPORTS
-  // ----------------------------------------------------------------------------
   window.setPaymentMode = setPaymentMode;
   window.lookupStudentRadar = lookupStudentRadar;
   window.renderStudentCard = renderStudentCard;
