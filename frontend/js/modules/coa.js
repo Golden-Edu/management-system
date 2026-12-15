@@ -1,7 +1,7 @@
 /**
  * ==============================================================================
  * GOLDEN ERP SYSTEM - DYNAMIC CHART OF ACCOUNTS (COA) MODULE (V2.0)
- * File: frontend/js/modules/coa.js 
+ * File: frontend/js/modules/coa.js
  * ==============================================================================
  */
 
@@ -18,12 +18,26 @@
   const esc = (s) => (window.Utils?.escapeHtml ? window.Utils.escapeHtml(s) : String(s || ''));
   const escAttr = (s) => (window.Utils?.escapeJsAttr ? window.Utils.escapeJsAttr(s) : String(s || '').replace(/'/g, "\\'"));
 
+  function canManageCoa() {
+    if (typeof window.hasPermission === 'function') {
+      return window.hasPermission('can_manage_coa');
+    }
+    const normRole = typeof window.normalizeRole === 'function'
+      ? window.normalizeRole()
+      : String(localStorage.getItem('golden_user_role') || '').trim().toLowerCase().replace(/[\s_-]/g, '');
+    return ['admin', 'finance', 'hr', 'hrstaff'].includes(normRole);
+  }
+
   // ============================================================================
   // 1. INITIALIZATION & DATA LOADING
   // ============================================================================
 
   async function init() {
     coaPage = 1;
+    const addBtn = document.querySelector('button[onclick*="openAddModalCOA"]');
+    if (addBtn) {
+      addBtn.classList.toggle('hidden', !canManageCoa());
+    }
     await loadCoaData(false, false);
   }
 
@@ -71,7 +85,7 @@
       if (res && res.success) {
         coaActiveData = res.data || [];
         coaTotalRows = Number(res.totalRows ?? coaActiveData.length ?? 0);
-        
+
         renderCoaKPIs(res);
         renderCoaTable();
       } else {
@@ -95,7 +109,7 @@
 
   function renderCoaKPIs(res) {
     const list = res.data || [];
-    
+
     const totalEl = document.getElementById('coa-kpi-total');
     if (totalEl) totalEl.textContent = Number(res.totalRows || list.length).toLocaleString();
 
@@ -118,6 +132,12 @@
 
     tbody.innerHTML = '';
 
+    const canManage = canManageCoa();
+    const addBtn = document.querySelector('button[onclick*="openAddModalCOA"]');
+    if (addBtn) {
+      addBtn.classList.toggle('hidden', !canManage);
+    }
+
     if (!coaActiveData || coaActiveData.length === 0) {
       tbody.innerHTML = '<tr><td colspan="9" class="text-center py-8 text-slate-500 font-bold">ရှာဖွေမှုနှင့် ကိုက်ညီသော COA စာရင်း မရှိပါ။</td></tr>';
       if (window.UI?.renderPaginationBar) {
@@ -129,12 +149,6 @@
       return;
     }
 
-    const normRole = typeof window.normalizeRole === 'function'
-      ? window.normalizeRole()
-      : String(localStorage.getItem('golden_user_role') || '').trim().toLowerCase().replace(/[\s_-]/g, '');
-
-    const canManage = ['admin', 'owner', 'finance'].includes(normRole);
-
     let html = '';
     coaActiveData.forEach((row, idx) => {
       const displayNo = (coaPage - 1) * coaLimit + idx + 1;
@@ -143,7 +157,7 @@
       const isPl = Number(row.is_pl_impact ?? (row.isPlImpact ? 1 : 0)) === 1;
       const rawType = String(row.account_type || row.accountType || 'EXPENSE').toUpperCase();
 
-      // 🎯 Account Type အရောင်များ သတ်မှတ်ခြင်း (ASSET နှင့် LIABILITY လုံးဝ မတူတော့ပါ)
+      // 🎯 Account Type အရောင်များ သတ်မှတ်ခြင်း
       let typeColor = 'text-slate-400';
       if (rawType === 'REVENUE') typeColor = 'text-emerald-400';
       else if (rawType === 'EXPENSE') typeColor = 'text-rose-400';
@@ -267,6 +281,11 @@
   }
 
   function openAddModalCOA() {
+    if (!canManageCoa()) {
+      window.showToast?.('ERROR', 'COA ကို Admin, Finance နှင့် HR တို့သာ ထည့်သွင်းခွင့် ရှိပါသည်။');
+      return;
+    }
+
     const form = document.getElementById('coa-page-form');
     if (form) form.reset();
 
@@ -293,6 +312,11 @@
   }
 
   function editCoaEntry(id) {
+    if (!canManageCoa()) {
+      window.showToast?.('ERROR', 'COA ကို Admin, Finance နှင့် HR တို့သာ ပြင်ဆင်ခွင့် ရှိပါသည်။');
+      return;
+    }
+
     const row = coaActiveData.find(r => Number(r.id) === Number(id));
     if (!row) return;
 
@@ -303,7 +327,7 @@
     document.getElementById('coa-entry-subcategory').value = row.sub_category || row.subCategory || '';
     document.getElementById('coa-entry-scope').value = row.book_scope || row.bookScope || 'GLOBAL';
     document.getElementById('coa-entry-reportgroup').value = row.report_group || row.reportGroup || '';
-    
+
     const isActive = Number(row.is_active ?? (row.isActive ? 1 : 0)) === 1;
     const activeCb = document.getElementById('coa-entry-active');
     if (activeCb) {
@@ -325,6 +349,10 @@
 
   async function saveCoaForm(e) {
     if (e && e.preventDefault) e.preventDefault();
+    if (!canManageCoa()) {
+      window.showToast?.('ERROR', 'COA ကို Admin, Finance နှင့် HR တို့သာ သိမ်းဆည်းခွင့် ရှိပါသည်။');
+      return;
+    }
     if (isCoaSubmitting) return;
     isCoaSubmitting = true;
 
@@ -383,6 +411,11 @@
   }
 
   async function deleteCoaEntry(id, accountCode) {
+    if (!canManageCoa()) {
+      window.showToast?.('ERROR', 'COA ကို Admin, Finance နှင့် HR တို့သာ ဖျက်သိမ်းခွင့် ရှိပါသည်။');
+      return;
+    }
+
     if (!confirm(`Account (${accountCode}) ကို ဖျက်သိမ်းမည်မှာ သေချာပါသလား?\n\nသတိပြုရန်: စာရင်းဟောင်းများတွင် သုံးစွဲထားပြီးဖြစ်ပါက စာရင်းမပျက်စေရန် အလိုအလျောက် Archive (Disabled) အဖြစ် သိမ်းဆည်းပေးပါမည်။`)) {
       return;
     }
