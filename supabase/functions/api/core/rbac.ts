@@ -1,7 +1,6 @@
 // @ts-nocheck
-
 /**
- * GOLDEN ERP SYSTEM - ROLE-BASED ACCESS CONTROL (RBAC) & DYNAMIC PAGE PERMISSIONS (V2.1)
+ * GOLDEN ERP SYSTEM - ROLE-BASED ACCESS CONTROL (RBAC) & DYNAMIC PAGE PERMISSIONS (V2.2)
  * File: supabase/functions/api/core/rbac.ts
  */
 
@@ -261,22 +260,13 @@ export function buildDefaultPagePolicyForRole(rawRole: any) {
     pages,
     canEdit: norm === "admin" ? true : !isReadOnly,
     canDelete: norm === "admin" ? true : !isReadOnly,
-    canExport: norm === "admin" ? true : true
+    canExport: true
   };
 }
 
-export async function ensureRolePermissionsTable(db: any) {
-  await db.prepare(`
-    CREATE TABLE IF NOT EXISTS app_role_permissions (
-      role_key TEXT PRIMARY KEY,
-      pages_json TEXT NOT NULL,
-      can_edit INTEGER NOT NULL DEFAULT 1,
-      can_delete INTEGER NOT NULL DEFAULT 1,
-      can_export INTEGER NOT NULL DEFAULT 1,
-      updated_by TEXT DEFAULT 'Admin',
-      updated_at TIMESTAMPTZ DEFAULT NOW()
-    )
-  `).run();
+// No-op: table is managed via SQL migration 0002_hardening_and_journal.sql with RLS enabled.
+export async function ensureRolePermissionsTable(_db: any) {
+  return;
 }
 
 export async function getEffectiveRolePolicy(db: any, rawRole: any) {
@@ -284,13 +274,11 @@ export async function getEffectiveRolePolicy(db: any, rawRole: any) {
   const norm = roleKey.toLowerCase().replace(/[\s_-]/g, "");
   const def = buildDefaultPagePolicyForRole(roleKey);
 
-  // Admin always has unrestricted full ERP access
   if (norm === "admin") {
     return { ...def, settingsAccess: true };
   }
 
   try {
-    await ensureRolePermissionsTable(db);
     const row = await db.prepare(
       `SELECT pages_json, can_edit, can_delete, can_export FROM app_role_permissions WHERE LOWER(role_key) = LOWER(?) LIMIT 1`
     ).bind(roleKey).first();
@@ -321,10 +309,16 @@ export async function getEffectiveRolePolicy(db: any, rawRole: any) {
 }
 
 export async function getAllRolePolicies(db: any) {
-  await ensureRolePermissionsTable(db);
-  const res = await db.prepare(`SELECT role_key, pages_json, can_edit, can_delete, can_export, updated_at FROM app_role_permissions`).all();
+  let rows: any[] = [];
+  try {
+    const res = await db.prepare(`SELECT role_key, pages_json, can_edit, can_delete, can_export, updated_at FROM app_role_permissions`).all();
+    rows = res?.results || [];
+  } catch (e) {
+    rows = [];
+  }
+
   const dbMap = new Map<string, any>();
-  (res?.results || []).forEach((r: any) => {
+  rows.forEach((r: any) => {
     dbMap.set(String(r.role_key || "").toLowerCase(), r);
   });
 
@@ -361,7 +355,6 @@ export async function getAllRolePolicies(db: any) {
 }
 
 export async function saveRolePolicies(db: any, userSession: any, body: any = {}) {
-  await ensureRolePermissionsTable(db);
   const updatedBy = userSession?.name || userSession?.username || "Admin";
   const incoming = Array.isArray(body.policies)
     ? body.policies
@@ -410,31 +403,53 @@ export async function saveRolePolicies(db: any, userSession: any, body: any = {}
   };
 }
 
-export function isActionAllowedByPolicy(action: string, policy: any): { allowed: boolean; message?: string } {
+export function isActionAllowedByPolicy(action: string, policy: any, body: any = {}): { allowed: boolean; message?: string } {
   if (!policy || String(policy.role || "").toLowerCase() === "admin") {
     return { allowed: true };
   }
 
   const p = policy.pages || {};
+  const bookRaw = String(body?.bookName || body?.book || "").trim().toLowerCase();
+
+  // Export guard
+  const isExportReq = body?.isExport === true || body?.isExport === "true" || /^export/i.test(action);
+  if (isExportReq && policy.canExport === false) {
+    return { allowed: false, message: "ဤ Role အတွက် Export ထုတ်ယူခွင့် ပိတ်ထားပါသည်။" };
+  }
 
   // Delete guard
   if (/^delete/i.test(action) && !policy.canDelete) {
     return { allowed: false, message: "ဤ Role အတွက် စာရင်းဖျက်သိမ်းခွင့် (Delete) ပိတ်ထားပါသည်။" };
   }
 
-  // Save/Update/Create guard
+  // Save/Update/Create guard (except self password change)
   if (/^(save|update|create)/i.test(action) && !/^saveRolePolicies/i.test(action) && !policy.canEdit) {
     return { allowed: false, message: "ဤ Role အတွက် ပြင်ဆင်/ထည့်သွင်းခွင့် (Add/Edit) ပိတ်ထားပါသည်။" };
   }
 
-  // Page-level API guards
+  // Granular Page-level API guards
   if (action === "getDashboardData" && p.dashboard === false) {
     return { allowed: false, message: "Home Dashboard ကြည့်ရှုခွင့် ပိတ်ထားပါသည်။" };
   }
-  if (/BankCash/.test(action) && p.bank === false && p.cash === false) {
-    return { allowed: false, message: "Main Bank/Cash Book ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+  if (/BankCash/.test(action)) {
+    const wantsBank = bookRaw.includes("bank");
+    const wantsCash = bookRaw.includes("cash") || !bookRaw;
+    if ((wantsBank && p.bank === false) || (wantsCash && p.cash === false) || (p.bank === false && p.cash === false)) {
+      return { allowed: false, message: "Main Bank/Cash Book ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+    }
   }
-  if (/Income(Entry|Data)/.test(action) && p.income === false) {
+  if (/Expense(Entry|Data)/.test(action)) {
+    if (bookRaw.includes("payroll") && p.hr === false) {
+      return { allowed: false, message: "HR Payroll Book ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+    }
+    if (bookRaw.includes("kitchen") && p.kitchen === false) {
+      return { allowed: false, message: "Kitchen Exp Book ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+    }
+    if (!bookRaw.includes("payroll") && !bookRaw.includes("kitchen") && p.office === false) {
+      return { allowed: false, message: "Office Exp Book ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
+    }
+  }
+  if ((/Income(Entry|Data)/.test(action) || /(IncomeDetail|MonthlyIncome|IncomeStudent)ReportData/.test(action)) && p.income === false) {
     return { allowed: false, message: "Main Income Book ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
   }
   if (/(Payroll|HrSalaryReport|FundReport)/.test(action) && p.hr === false) {
@@ -458,11 +473,11 @@ export function isActionAllowedByPolicy(action: string, policy: any): { allowed:
   if (/(StudentMoney|CanteenBook|PmCashier|SpmmsReconciliation)/.test(action) && p["student-money"] === false) {
     return { allowed: false, message: "Student Money ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
   }
-  if (/(FinancialReportData|IncomeReportData|ExpenseReportData|CashFlowReportData)/.test(action) && p["report-financial"] === false) {
+  if (/(FinancialReportData|IncomeReportData|ExpenseReportData|CashFlowReportData|TrialBalanceData)/.test(action) && p["report-financial"] === false) {
     return { allowed: false, message: "Financial Reports ဝင်ရောက်ခွင့် ပိတ်ထားပါသည်။" };
   }
-  if (/(save|create|update|delete|toggle)COA/i.test(action) && p.coa === false) {
-    return { allowed: false, message: "Chart of Accounts ပြင်ဆင်ခွင့် ပိတ်ထားပါသည်။" };
+  if ((action === "getCoaAccountsList" || /(save|create|update|delete|toggle)COA/i.test(action)) && p.coa === false) {
+    return { allowed: false, message: "Chart of Accounts ဝင်ရောက်/ပြင်ဆင်ခွင့် ပိတ်ထားပါသည်။" };
   }
 
   return { allowed: true };
