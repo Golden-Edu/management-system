@@ -44,6 +44,16 @@ function buildCorsHeaders(request: Request): Record<string, string> {
   };
 }
 
+function jsonResponse(data: any, status = 200, corsHeaders: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      ...corsHeaders
+    }
+  });
+}
+
 Deno.serve(async (request: Request) => {
   const corsHeaders = buildCorsHeaders(request);
 
