@@ -1,15 +1,7 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM — CATALOG MODULE (Uniform Ledger + Promotion Rates)
+ * GOLDEN ERP SYSTEM — CATALOG MODULE (Uniform Ledger + Promotion Rates V2.1)
  * File: frontend/js/modules/catalog.js
- *
- * Works with: views/uniform.html, views/promotion.html
- * Backend actions: getUniformData, saveUniformEntry, updateUniformEntry,
- *                  deleteUniformEntry, getPromotionData, savePromotionEntry,
- *                  updatePromotionEntry, deletePromotionEntry
- *
- * The views call global functions from inline handlers (loadUniformData,
- * openAddModalUniform, savePromotionForm ...). They are defined at the bottom.
  * ==============================================================================
  */
 (function (window) {
@@ -17,7 +9,6 @@
 
   const Utils = window.Utils || {};
 
-  /* ------------------------------ helpers ---------------------------------- */
   const $ = (id) => document.getElementById(id);
   const esc = (s) => {
     const v = String(s === null || s === undefined ? '' : s);
@@ -45,7 +36,11 @@
     : (Utils.getDynamicFiscalYears ? Utils.getDynamicFiscalYears() : ['2025-2026', '2026-2027', '2027-2028']));
 
   function cfgList(key, fallback) {
-    const c = window.CONFIG && window.CONFIG.student && window.CONFIG.student[key];
+    const c = (window.DROPDOWNS && window.DROPDOWNS.student && window.DROPDOWNS.student[key]) ||
+              (window.CONFIG && window.CONFIG.student && window.CONFIG.student[key]);
+    if (key === 'class' && Array.isArray(c)) {
+      return c.filter(v => v && v !== 'Non');
+    }
     return Array.isArray(c) && c.length ? c : fallback;
   }
 
@@ -86,7 +81,8 @@
       this.state.page = 1;
       this.state.search = '';
       const tbody = $('uniform-table-body');
-      if (tbody) {
+      if (tbody && !tbody.dataset.bound) {
+        tbody.dataset.bound = '1';
         tbody.addEventListener('click', (e) => {
           const btn = e.target.closest('button[data-act]');
           if (!btn) return;
@@ -250,7 +246,8 @@
       fillSelect('promo-filter-fy', fiscalYears(), this.state.fy, true);
       fillSelect('promo-filter-cat', cfgList('category', ['Boarder', 'Semi Boarder', 'Day Student']), '', true);
       const tbody = $('promo-table-body');
-      if (tbody) {
+      if (tbody && !tbody.dataset.bound) {
+        tbody.dataset.bound = '1';
         tbody.addEventListener('click', (e) => {
           const btn = e.target.closest('button[data-act]');
           if (!btn) return;
@@ -315,7 +312,10 @@
       const isEdit = !!row;
       setText('promo-form-title', isEdit ? 'Edit Promotion Rate' : 'Add Promotion Rate');
       fillSelect('promo-fy', fiscalYears(), isEdit ? row.fy : (this.state.fy || currentFy()), false);
-      fillSelect('promo-class', cfgList('class', ['Pre School', 'KG Student', 'Grade 1']), isEdit ? row.class : '', false);
+      fillSelect('promo-class', cfgList('class', [
+        'Pre School', 'KG Student', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4',
+        'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'
+      ]), isEdit ? row.class : '', false);
       fillSelect('promo-category', cfgList('category', ['Boarder', 'Semi Boarder', 'Day Student']), isEdit ? row.category : '', false);
       setVal('promo-uniqueId', isEdit ? row.uniqueId : '');
       setVal('promo-registration', isEdit ? row.registration : 0);
@@ -403,9 +403,6 @@
     }
   };
 
-  /* ==========================================================================
-   * GLOBAL HANDLERS (called by inline onclick/oninput in views + app.js)
-   * ========================================================================== */
   const reloadUniformSearch = debounce(() => {
     Uniform.state.search = getVal('uniform-search');
     Uniform.state.page = 1;
@@ -417,7 +414,6 @@
     Promotion.load(true);
   }, 350);
 
-  // Uniform
   window.loadUniformData = function (force) { return Uniform.load(force !== true); };
   window.onSearchInputUniform = function () { reloadUniformSearch(); };
   window.changePageUniform = function (dir) {
@@ -432,7 +428,6 @@
   window.saveUniformForm = function (ev) { return Uniform.save(ev); };
   window.exportToCSVUniform = function () { return Uniform.exportCsv(); };
 
-  // Promotion
   window.loadPromotionData = function (force) { return Promotion.load(force !== true); };
   window.onSearchInputPromotion = function () { reloadPromoSearch(); };
   window.applyPromotionFilters = function () {
