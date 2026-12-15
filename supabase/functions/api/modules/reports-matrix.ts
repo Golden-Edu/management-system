@@ -8,9 +8,9 @@ import {
   normalizeFyStr,
   normalizeFyClean,
   getCurrentAcademicYear,
-  parseCleanIntId,
-  toEnglishDigits
+  parseCleanIntId
 } from "../core/utils.ts";
+import { toEnglishDigits } from "../core/validation.ts";
 
 const REPORT_MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
