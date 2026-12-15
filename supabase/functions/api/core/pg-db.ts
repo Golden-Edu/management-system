@@ -1,26 +1,24 @@
-// @ts-nocheck
+/ @ts-nocheck
 import postgres from "https://deno.land/x/postgresjs@v3.4.4/mod.js";
 
 let _sqlClient: any = null;
 
 export function getSqlClient() {
   if (_sqlClient) return _sqlClient;
-  
-  // အရေးကြီး: Cloudflare သို့မဟုတ် Supabase Secrets ထဲမှာ DATABASE_URL ကို အဓိကထားဖတ်ပါ
+
   const dbUrl = Deno.env.get("DATABASE_URL") || Deno.env.get("SUPABASE_DB_URL");
-  
+
   if (!dbUrl) {
     throw new Error("Database URL environment variable is missing.");
   }
 
   _sqlClient = postgres(dbUrl, {
-    prepare: false, // Required for Supabase Transaction Pooler
+    prepare: false,
     max: 5,
     idle_timeout: 20,
     connect_timeout: 15,
-    // BigInt & Numeric handling
     types: {
-      bigint: postgres.BigInt,
+      bigint: postgres.BigInt
     }
   });
   return _sqlClient;
@@ -56,7 +54,6 @@ function normalizeRow(row: any) {
     if (v instanceof Date) {
       out[k] = v.toISOString().replace("T", " ").slice(0, 19);
     } else if (typeof v === "bigint") {
-      // Preserve values outside JS safe-integer range (important for IDs/counters).
       out[k] = v <= BigInt(Number.MAX_SAFE_INTEGER) && v >= BigInt(Number.MIN_SAFE_INTEGER)
         ? Number(v)
         : v.toString();
@@ -69,6 +66,13 @@ function normalizeRow(row: any) {
 
 function sanitizeParams(params: any[]) {
   return params.map((p) => (p === undefined ? null : p));
+}
+
+function getAffectedCount(rows: any): number {
+  if (rows && typeof rows.count === "number" && Number.isFinite(rows.count)) {
+    return rows.count;
+  }
+  return Array.isArray(rows) ? rows.length : 0;
 }
 
 class PreparedStatement {
@@ -100,7 +104,7 @@ class PreparedStatement {
     return {
       results: normalized,
       success: true,
-      meta: { changes: rows.length }
+      meta: { changes: getAffectedCount(rows) }
     };
   }
 
@@ -123,7 +127,7 @@ class PreparedStatement {
       success: true,
       meta: {
         last_row_id: firstId,
-        changes: rows.length
+        changes: getAffectedCount(rows)
       }
     };
   }
@@ -146,7 +150,7 @@ export function createPgDb() {
           results.push({
             results: normalized,
             success: true,
-            meta: { last_row_id: normalized[0]?.id ?? null, changes: rows.length }
+            meta: { last_row_id: normalized[0]?.id ?? null, changes: getAffectedCount(rows) }
           });
         }
         return results;
