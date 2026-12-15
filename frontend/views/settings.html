@@ -1,13 +1,13 @@
-<!-- views/settings.html (System Settings, COA Manager, Importer & ZIP Backup V2.0) -->
+<!-- views/settings.html (Admin Control Center, 3-Package Excel/Mail Backup, Supabase 500MB Monitor & Permissions V2.1) -->
 <div class="space-y-3 max-w-7xl mx-auto">
 
-  <!-- 💡 0. Auto-Initializer (Supports 4 Sub-Tabs: balances, coa, export, d1) -->
+  <!-- 💡 0. Auto-Initializer (Supports 5 Clean Tabs: mindfulness, export, supabase, users, permissions) -->
   <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" onerror="
          window.switchSettingsSubTab = function(tabName) {
-           tabName = tabName || 'balances';
-           var activeBtn = 'px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 bg-sky-500/10 text-white shadow-sm';
-           var inactiveBtn = 'px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30';
-           var tabs = ['balances', 'coa', 'export', 'd1'];
+           tabName = tabName || 'mindfulness';
+           var activeBtn = 'px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 bg-sky-500/10 text-white shadow-sm';
+           var inactiveBtn = 'px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30';
+           var tabs = ['mindfulness', 'export', 'supabase', 'users', 'permissions'];
            tabs.forEach(function(k) {
              var panel = document.getElementById('panel-settings-' + k);
              var btn = document.getElementById('btn-settings-tab-' + k);
@@ -17,6 +17,9 @@
                btn.style.border = (k === tabName) ? '1.5px solid #38bdf8' : '1.5px solid transparent';
              }
            });
+           if (tabName === 'users' && window.SettingsModule?.users?.loadUsers) window.SettingsModule.users.loadUsers();
+           if (tabName === 'permissions' && window.SettingsModule?.permissions?.loadPolicies) window.SettingsModule.permissions.loadPolicies();
+           if (tabName === 'supabase' && window.SettingsModule?.monitor?.loadHealthStats) window.SettingsModule.monitor.loadHealthStats();
          };
          this.remove();
        " class="hidden" style="display:none;" />
@@ -26,107 +29,80 @@
     class="p-4 rounded-xl shadow-lg flex items-center justify-between gap-3 bg-[#0c1322] border border-indigo-500/30">
     <div class="flex items-center gap-3">
       <div class="p-2.5 rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">
-        <i class="fa-solid fa-gears text-base"></i>
+        <i class="fa-solid fa-screwdriver-wrench text-base"></i>
       </div>
       <div>
-        <h2 class="text-xs font-black tracking-wide uppercase text-indigo-300">System Settings, COA &amp; Migration Controls</h2>
-        <p class="text-[10px] mt-0.5 leading-relaxed text-slate-400">Chart of Accounts (COA) စီမံခန့်ခွဲခြင်း၊ Excel Multi-Tab Import၊ Yearly ZIP Backup/Restore နှင့် Cloudflare D1 Quota စောင့်ကြည့်စင်တာ</p>
+        <h2 class="text-xs font-black tracking-wide uppercase text-indigo-300">Admin System Control &amp; Maintenance Center</h2>
+        <p class="text-[10px] mt-0.5 leading-relaxed text-slate-400">
+          3-Package Styled Excel Export &amp; Admin Email Backup၊ Supabase 500 MB သိုလှောင်မှုစောင့်ကြည့်ခြင်း၊ User Passwords စီမံခန့်ခွဲခြင်း နှင့် Role Page Permissions ထိန်းချုပ်စင်တာ
+        </p>
       </div>
     </div>
 
-    <button type="button" onclick="window.SettingsModule ? window.SettingsModule.initSettingsView() : (window.loadSettingsData ? window.loadSettingsData(true) : location.reload())"
-      class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-2"
-      title="Refresh All Data">
+    <button type="button" onclick="window.SettingsModule ? window.SettingsModule.initSettingsView() : location.reload()"
+      class="g-act-btn border border-slate-700" title="Refresh Settings Data">
       <i class="fa-solid fa-rotate text-xs"></i>
       <span class="hidden sm:inline">Refresh Data</span>
     </button>
   </div>
 
-  <!-- 💡 2. Settings Sub-Tab Navigation Bar -->
-  <div class="flex flex-wrap items-center gap-2 pb-1 border-b border-slate-800/80">
-    <!-- Tab 1: Balances & Mindfulness -->
-    <button type="button" id="btn-settings-tab-balances" onclick="switchSettingsSubTab('balances')"
-      style="border: 1.5px solid #38bdf8;"
-      class="px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 bg-sky-500/10 text-white shadow-sm">
-      <i class="fa-solid fa-scale-balanced text-sm text-sky-400"></i>
-      <span>Balances &amp; Mindfulness</span>
-    </button>
+  <!-- 💡 2. Settings Sub-Tab Navigation Bar (5 Clean Tabs) -->
+  <div class="bg-[#0c1322] border border-slate-800 p-1.5 rounded-xl shadow-lg overflow-x-auto">
+    <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;"
+      class="w-full min-w-[700px] xl:min-w-0">
 
-    <!-- Tab 2: Chart of Accounts Manager (NEW) -->
-    <button type="button" id="btn-settings-tab-coa" onclick="switchSettingsSubTab('coa')"
-      style="border: 1.5px solid transparent;"
-      class="px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30">
-      <i class="fa-solid fa-sitemap text-sm text-indigo-400"></i>
-      <span>Chart of Accounts (COA)</span>
-    </button>
+      <!-- Tab 1: Mindfulness & Tools -->
+      <button type="button" id="btn-settings-tab-mindfulness" onclick="switchSettingsSubTab('mindfulness')"
+        style="border: 1.5px solid #38bdf8;"
+        class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 bg-sky-500/10 text-white shadow-sm whitespace-nowrap">
+        <i class="fa-solid fa-dharmachakra text-amber-400 text-xs"></i>
+        <span>Mindfulness &amp; Tools</span>
+      </button>
 
-    <!-- Tab 3: Import / ZIP Backup & Restore Center -->
-    <button type="button" id="btn-settings-tab-export" onclick="switchSettingsSubTab('export')"
-      style="border: 1.5px solid transparent;"
-      class="px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30">
-      <i class="fa-solid fa-file-zipper text-sm text-emerald-400"></i>
-      <span>Import &amp; ZIP Backup/Restore</span>
-    </button>
+      <!-- Tab 2: Export, Backup & Mail -->
+      <button type="button" id="btn-settings-tab-export" onclick="switchSettingsSubTab('export')"
+        style="border: 1.5px solid transparent;"
+        class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+        <i class="fa-solid fa-file-excel text-emerald-400 text-xs"></i>
+        <span>Export &amp; Backup</span>
+      </button>
 
-    <!-- Tab 4: D1 Database Monitor -->
-    <button type="button" id="btn-settings-tab-d1" onclick="switchSettingsSubTab('d1')"
-      style="border: 1.5px solid transparent;"
-      class="px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30">
-      <i class="fa-solid fa-server text-sm text-amber-400"></i>
-      <span>D1 Health &amp; Quota</span>
-      <span id="d1-tab-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-1"></span>
-    </button>
+      <!-- Tab 3: Supabase 500MB Monitor & Billing -->
+      <button type="button" id="btn-settings-tab-supabase" onclick="switchSettingsSubTab('supabase')"
+        style="border: 1.5px solid transparent;"
+        class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+        <i class="fa-solid fa-database text-sky-400 text-xs"></i>
+        <span>Supabase Usage</span>
+        <span id="supa-tab-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-0.5"></span>
+      </button>
+
+      <!-- Tab 4: Users & Password Control -->
+      <button type="button" id="btn-settings-tab-users" onclick="switchSettingsSubTab('users')"
+        style="border: 1.5px solid transparent;"
+        class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+        <i class="fa-solid fa-users-gear text-purple-400 text-xs"></i>
+        <span>Users &amp; Passwords</span>
+      </button>
+
+      <!-- Tab 5: Role Page Permissions Matrix -->
+      <button type="button" id="btn-settings-tab-permissions" onclick="switchSettingsSubTab('permissions')"
+        style="border: 1.5px solid transparent;"
+        class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+        <i class="fa-solid fa-shield-halved text-teal-400 text-xs"></i>
+        <span>Page Permissions</span>
+      </button>
+
+    </div>
   </div>
 
   <!-- ============================================================================== -->
-  <!-- 💡 TAB 1 PANEL: BALANCES CONTROL & MINDFULNESS -->
+  <!-- 💡 TAB 1 PANEL: MINDFULNESS & SYSTEM MAINTENANCE TOOLS                         -->
   <!-- ============================================================================== -->
-  <div id="panel-settings-balances" class="space-y-5">
-    <div
-      class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#0c1322] border border-slate-800 text-xs">
-      <div class="flex items-center gap-2 text-slate-300">
-        <i class="fa-solid fa-circle-info text-sky-400"></i>
-        <span class="text-[11px] text-slate-400">စာရင်းကိုင် (Accountant) နှင့် ငွေကိုင် (Cashier) စာအုပ်များအကြား
-          လက်ကျန် ကွာဟမှုများကို တိုက်ဆိုင်စစ်ဆေးသည့် ဇယား ဖြစ်ပါသည်။</span>
-      </div>
-      <button type="button" id="btn-recalculate-balances"
-        class="px-3.5 py-1.5 rounded-lg text-xs font-black transition-all bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20 flex items-center gap-2">
-        <i class="fa-solid fa-calculator"></i>
-        <span>Auto Recalculate All Balances</span>
-      </button>
-    </div>
+  <div id="panel-settings-mindfulness" class="space-y-4">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
-      <!-- LEFT: BALANCES CONTROL -->
-      <div class="p-5 rounded-2xl shadow-xl flex flex-col space-y-3.5 h-full bg-[#0c1322] border border-slate-800">
-        <div class="flex justify-between items-center pb-2.5 border-b border-slate-800">
-          <h3 class="text-xs font-black uppercase tracking-wider flex items-center gap-2 text-sky-400">
-            <i class="fa-solid fa-scale-balanced text-sm"></i> Balances Control (Real-Time Comparison)
-          </h3>
-        </div>
-
-        <div class="overflow-x-auto table-container flex-grow">
-          <table class="w-full text-left border-collapse text-xs min-w-[380px]">
-            <thead>
-              <tr class="text-slate-400 font-bold uppercase text-[10px] bg-[#0e172a] border-b border-slate-800">
-                <th class="py-2.5 px-3">Book Name</th>
-                <th class="py-2.5 px-3 text-right">Accountant</th>
-                <th class="py-2.5 px-3 text-right">Cashier</th>
-                <th class="py-2.5 px-3 text-right">Control</th>
-              </tr>
-            </thead>
-            <tbody id="settings-balances-table-body" class="divide-y divide-slate-800/30 text-slate-200">
-              <tr>
-                <td colspan="4" class="py-6 text-center italic text-slate-500">Balances Control အချက်အလက်များ ဖတ်ယူနေပါသည်...</td>
-              </tr>
-            </tbody>
-            <tfoot id="settings-balances-table-foot"></tfoot>
-          </table>
-        </div>
-      </div>
-
-      <!-- RIGHT: ALWAYS BE MINDFUL -->
-      <div class="p-5 rounded-2xl shadow-xl flex flex-col space-y-3 relative overflow-hidden h-full justify-between"
+      <!-- LEFT: ALWAYS BE MINDFUL (Preserved Mindfulness in Action Poem) -->
+      <div class="lg:col-span-7 p-6 rounded-2xl shadow-xl flex flex-col justify-between space-y-4 relative overflow-hidden"
         style="background: linear-gradient(145deg, #0c1322 0%, #18192d 50%, #1c1508 100%); border: 1px solid rgba(245, 158, 11, 0.35);">
         <div>
           <div class="flex items-center gap-2.5 pb-2.5" style="border-bottom: 1px solid rgba(245, 158, 11, 0.2);">
@@ -140,7 +116,7 @@
             </div>
           </div>
 
-          <div class="p-4 rounded-xl space-y-2.5 font-serif italic text-xs sm:text-sm shadow-inner mt-3"
+          <div class="p-4 rounded-xl space-y-2 font-serif italic text-xs sm:text-sm shadow-inner mt-3"
             style="background-color: rgba(9, 13, 22, 0.7); border: 1px solid rgba(245, 158, 11, 0.25);">
             <p style="color: #fef08a;" class="leading-relaxed">In every sight, -- မင်း ဘာပဲမြင်မြင် ... </p>
             <p style="color: #7dd3fc;" class="leading-relaxed">In every sound, -- မင်း ဘာပဲကြားကြား ... </p>
@@ -148,8 +124,9 @@
             <p style="color: #fda4af;" class="leading-relaxed">In every taste, -- မင်း ဘာပဲစားစား ... </p>
             <p style="color: #5eead4;" class="leading-relaxed">In every touch, -- မင်း ဘာနဲ့ပဲ ထိတွေ့ရပါစေ ... </p>
             <p style="color: #fbbf24; border-top: 1px solid rgba(245, 158, 11, 0.25);"
-              class="font-extrabold not-italic pt-2 text-xs sm:text-sm leading-relaxed">In every thought -- မင်း ဘာပဲ
-              တွေးတွေး... —stay mindful. -- အမြဲသတိ ထားပါလေ ...</p>
+              class="font-extrabold not-italic pt-2 text-xs sm:text-sm leading-relaxed">
+              In every thought -- မင်း ဘာပဲ တွေးတွေး... —stay mindful. -- အမြဲသတိ ထားပါလေ ...
+            </p>
           </div>
         </div>
 
@@ -158,346 +135,317 @@
           <span class="font-black" style="color: #fbbf24;">Appamadena sampadetha <span
               class="font-sans font-normal italic text-[10px]" style="color: #f59e0b;">— The Buddha</span></span>
           <span class="text-[9px] font-black px-3 py-1 rounded-full font-sans uppercase"
-            style="background-color: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);">ERP
-            Wisdom</span>
+            style="background-color: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);">
+            ERP Wisdom
+          </span>
         </div>
       </div>
+
+      <!-- RIGHT: SYSTEM MAINTENANCE & RECALCULATE ENGINE -->
+      <div class="lg:col-span-5 p-6 rounded-2xl shadow-xl bg-[#0c1322] border border-slate-800 flex flex-col justify-between space-y-4">
+        <div class="space-y-3">
+          <div class="flex items-center gap-2 pb-2 border-b border-slate-800">
+            <i class="fa-solid fa-calculator text-emerald-400 text-sm"></i>
+            <h3 class="text-xs font-black uppercase tracking-wider text-slate-200">System Balance Engine</h3>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            စာရင်းသွင်း/ပြင်ဆင်မှုများအပြီး စာအုပ်များအားလုံး၏ Running Balance နှင့် စာရင်းချုပ်များကို ၁၀၀% ကိုက်ညီစေရန် တစ်ချက်နှိပ်ရုံဖြင့် အလိုအလျောက် ပြန်လည်ညှိယူပေးနိုင်ပါသည်။
+          </p>
+
+          <div class="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl space-y-1">
+            <span class="text-[10px] font-bold uppercase text-emerald-400 block">Covered Ledgers:</span>
+            <p class="text-[11px] font-mono text-slate-300">Main Bank, Cash, Income, Office, Kitchen, HR Payroll &amp; SPMMS</p>
+          </div>
+        </div>
+
+        <button type="button" id="btn-recalculate-balances"
+          class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black text-xs shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2">
+          <i class="fa-solid fa-calculator text-sm"></i>
+          <span>Auto Recalculate All Balances Now</span>
+        </button>
+      </div>
+
     </div>
   </div>
 
   <!-- ============================================================================== -->
-  <!-- 💡 TAB 2 PANEL: CHART OF ACCOUNTS (COA) MANAGER (NEW)                          -->
+  <!-- 💡 TAB 2 PANEL: 3-PACKAGE EXCEL EXPORT, ADMIN EMAIL & ARCHIVE BACKUP           -->
   <!-- ============================================================================== -->
-  <div id="panel-settings-coa" class="hidden space-y-3">
-    <!-- COA Toolbar -->
+  <div id="panel-settings-export" class="hidden space-y-4">
+    <!-- FY Selector & Admin Email Strip -->
     <div class="g-toolbar">
       <div class="g-toolbar-left">
-        <div class="g-search-wrap">
-          <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
-          <input type="text" id="coa-search-input" placeholder="Search code, category, sub-category..." class="g-search-input">
+        <div class="flex items-center gap-2 text-xs font-extrabold text-indigo-300 uppercase px-1">
+          <i class="fa-solid fa-file-excel text-emerald-400"></i>
+          <span>Select Academic Year:</span>
         </div>
-
         <div class="g-fy-pill">
-          <select id="coa-type-filter" class="g-fy-select">
-            <option value="ALL">All Types</option>
-            <option value="REVENUE">REVENUE</option>
-            <option value="EXPENSE">EXPENSE</option>
-            <option value="ASSET">ASSET</option>
-            <option value="LIABILITY">LIABILITY</option>
-            <option value="EQUITY">EQUITY</option>
-            <option value="TRANSFER">TRANSFER</option>
-          </select>
-          <i class="fa-solid fa-chevron-down g-fy-caret"></i>
-        </div>
-
-        <div class="g-fy-pill">
-          <select id="coa-scope-filter" class="g-fy-select">
-            <option value="ALL">All Scopes</option>
-            <option value="GLOBAL">GLOBAL</option>
-            <option value="BANK">BANK</option>
-            <option value="CASH">CASH</option>
-            <option value="OFFICE">OFFICE</option>
-            <option value="KITCHEN">KITCHEN</option>
-            <option value="INCOME">INCOME</option>
-            <option value="PAYROLL">PAYROLL</option>
-            <option value="CASHIER">CASHIER</option>
-          </select>
-          <i class="fa-solid fa-chevron-down g-fy-caret"></i>
-        </div>
-
-        <div class="g-fy-pill">
-          <select id="coa-status-filter" class="g-fy-select">
-            <option value="ALL">All Status</option>
-            <option value="1">Active Only</option>
-            <option value="0">Disabled Only</option>
+          <i class="fa-regular fa-calendar-days text-indigo-400 text-xs"></i>
+          <select id="set-export-fy" class="g-fy-select">
+            <option value="ALL">All Academic Years</option>
           </select>
           <i class="fa-solid fa-chevron-down g-fy-caret"></i>
         </div>
       </div>
+      <div class="g-toolbar-right text-xs font-mono text-slate-400">
+        <i class="fa-solid fa-envelope text-amber-400 mr-1"></i>
+        <span>Admin Email:</span>
+        <strong id="set-admin-email-display" class="text-slate-200 ml-1">goldeneduprivateschool@gmail.com</strong>
+      </div>
+    </div>
 
+    <!-- 3-Package Styled Excel Cards Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+
+      <!-- PACKAGE 1 -->
+      <div class="p-5 rounded-2xl bg-[#0c1322] border border-slate-800 shadow-xl flex flex-col justify-between space-y-3">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+            <span class="text-[10px] font-black uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">Package 1</span>
+            <i class="fa-solid fa-chart-line text-emerald-400 text-sm"></i>
+          </div>
+          <h3 class="text-xs font-black text-white uppercase">Finance, Lists, COA &amp; Reports</h3>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Dashboard၊ Main Books (၆ အုပ်)၊ ကျောင်းသား/ဆရာ Lists၊ COA နှင့် P&amp;L/Balance Sheet အပါအဝင် Report အားလုံး (Cashier &amp; Student Money မပါ)။
+          </p>
+          <p class="text-[10px] font-mono text-slate-500">20 Sheets · Row 5 Header · Styled Excel</p>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-slate-800">
+          <button type="button" onclick="exportPackageExcel('main')"
+            class="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-download"></i> Download Excel (.xlsx)
+          </button>
+          <button type="button" onclick="sendPackageEmail('main')"
+            class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-bold border border-slate-700 transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-paper-plane text-emerald-400"></i> Send to Admin Email
+          </button>
+        </div>
+      </div>
+
+      <!-- PACKAGE 2 -->
+      <div class="p-5 rounded-2xl bg-[#0c1322] border border-slate-800 shadow-xl flex flex-col justify-between space-y-3">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+            <span class="text-[10px] font-black uppercase tracking-wider text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/20">Package 2</span>
+            <i class="fa-solid fa-cash-register text-sky-400 text-sm"></i>
+          </div>
+          <h3 class="text-xs font-black text-white uppercase">Cashier Books &amp; Student Money</h3>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Cashier Sub-Books (၅ အုပ်)၊ Student Money Ledger၊ PM Cashier Book၊ Canteen Book နှင့် Evening Settlement စာရင်းများ။
+          </p>
+          <p class="text-[10px] font-mono text-slate-500">9 Sheets · Row 5 Header · Styled Excel</p>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-slate-800">
+          <button type="button" onclick="exportPackageExcel('cashier')"
+            class="w-full py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-download"></i> Download Excel (.xlsx)
+          </button>
+          <button type="button" onclick="sendPackageEmail('cashier')"
+            class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-bold border border-slate-700 transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-paper-plane text-sky-400"></i> Send to Admin Email
+          </button>
+        </div>
+      </div>
+
+      <!-- PACKAGE 3 -->
+      <div class="p-5 rounded-2xl bg-[#0c1322] border border-slate-800 shadow-xl flex flex-col justify-between space-y-3">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+            <span class="text-[10px] font-black uppercase tracking-wider text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">Package 3</span>
+            <i class="fa-solid fa-utensils text-amber-400 text-sm"></i>
+          </div>
+          <h3 class="text-xs font-black text-white uppercase">Canteen POS System</h3>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            POS Cash Book၊ Items &amp; Stock Master၊ Purchases၊ Sales Orders၊ Waste/Surplus၊ Suppliers နှင့် Day Closures စာရင်းများ။
+          </p>
+          <p class="text-[10px] font-mono text-slate-500">8 Sheets · Row 5 Header · Styled Excel</p>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-slate-800">
+          <button type="button" onclick="exportPackageExcel('pos')"
+            class="w-full py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-download"></i> Download Excel (.xlsx)
+          </button>
+          <button type="button" onclick="sendPackageEmail('pos')"
+            class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-bold border border-slate-700 transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-paper-plane text-amber-400"></i> Send to Admin Email
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ZIP Backup & Excel Import Section (Collapsible/Clean) -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+      <div class="p-4 rounded-xl bg-[#0c1322] border border-slate-800 flex items-center justify-between gap-3">
+        <div>
+          <span class="text-xs font-bold text-slate-200 flex items-center gap-2">
+            <i class="fa-solid fa-file-zipper text-emerald-400"></i> Full System Yearly ZIP Archive
+          </span>
+          <p class="text-[10px] text-slate-500 mt-0.5">Database တစ်ခုလုံးရှိ Table ၃၂ ခုလုံးအား JSON ZIP အဖြစ် Backup ထုတ်ယူ/Restore တင်သွင်းရန်</p>
+        </div>
+        <div class="flex gap-2 shrink-0">
+          <button type="button" id="zip-btn-export-backup" class="g-act-btn border border-slate-700 text-xs">
+            <i class="fa-solid fa-download text-emerald-400"></i> ZIP Backup
+          </button>
+          <label class="g-act-btn border border-slate-700 text-xs cursor-pointer">
+            <i class="fa-solid fa-upload text-rose-400"></i> Restore
+            <input type="file" id="zip-restore-file" accept=".zip" class="hidden" onchange="window.SettingsModule?.backup?.restoreZipBackup()">
+          </label>
+        </div>
+      </div>
+
+      <div class="p-4 rounded-xl bg-[#0c1322] border border-slate-800 flex items-center justify-between gap-3">
+        <div>
+          <span class="text-xs font-bold text-slate-200 flex items-center gap-2">
+            <i class="fa-solid fa-file-import text-indigo-400"></i> Legacy Multi-Tab Excel Importer
+          </span>
+          <p class="text-[10px] text-slate-500 mt-0.5">Excel အဟောင်းများအား 150 rows/chunk စနစ်ဖြင့် တင်သွင်းရန်</p>
+        </div>
+        <label class="g-act-btn border border-slate-700 text-xs cursor-pointer shrink-0">
+          <i class="fa-solid fa-folder-open text-indigo-400"></i> Import .xlsx
+          <input type="file" id="excel-import-file" accept=".xlsx,.xls" class="hidden">
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================================== -->
+  <!-- 💡 TAB 3 PANEL: SUPABASE 500MB POSTGRES USAGE & BILLING ALERT                  -->
+  <!-- ============================================================================== -->
+  <div id="panel-settings-supabase" class="hidden space-y-4">
+    <!-- Supabase Free Plan Metrics & Health Alert -->
+    <div id="supa-stats-container">
+      <div class="text-center py-10 text-slate-500 text-xs">
+        <i class="fa-solid fa-spinner fa-spin mr-2"></i> Loading Supabase PostgreSQL metrics...
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================================== -->
+  <!-- 💡 TAB 4 PANEL: USERS & PASSWORD MANAGEMENT (ADMIN)                            -->
+  <!-- ============================================================================== -->
+  <div id="panel-settings-users" class="hidden space-y-4">
+    <div class="g-toolbar">
+      <div class="g-toolbar-left">
+        <div class="flex items-center gap-2 text-xs font-extrabold text-purple-300 uppercase px-1">
+          <i class="fa-solid fa-users-gear text-purple-400"></i>
+          <span>User Accounts &amp; Password Control</span>
+        </div>
+      </div>
       <div class="g-toolbar-right">
-        <button type="button" id="coa-btn-add"
-          onclick="document.getElementById('coa-modal')?.classList.remove('hidden')"
-          class="g-add-btn">
-          <i class="fa-solid fa-plus" style="font-size: 11px;"></i> Add Account / Sub-Category
+        <button type="button" onclick="window.SettingsModule?.users?.loadUsers()" class="g-act-btn border border-slate-700">
+          <i class="fa-solid fa-rotate text-xs"></i> Refresh Users
         </button>
       </div>
     </div>
 
-    <!-- COA Table -->
-    <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
-      <table class="w-full text-left border-collapse min-w-[1150px]">
+    <!-- Users Table -->
+    <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto rounded-xl">
+      <table class="w-full text-left border-collapse text-xs min-w-[750px]">
         <thead>
-          <tr class="bg-[#0e172a] text-slate-400 font-bold uppercase text-[11px] border-b border-slate-800" style="height: 48px;">
-            <th class="w-12 text-center px-2">NO</th>
-            <th class="w-28 px-3">CODE</th>
-            <th class="w-28 px-3">TYPE</th>
-            <th class="w-48 px-3">CATEGORY</th>
-            <th class="min-w-[200px] px-3">SUB-CATEGORY</th>
-            <th class="w-28 px-3">BOOK SCOPE</th>
-            <th class="w-28 text-center px-3">P&amp;L IMPACT</th>
-            <th class="w-28 text-center px-3">STATUS</th>
-            <th class="w-32 text-center px-3">ACTION</th>
+          <tr class="bg-[#0e172a] text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+            <th class="py-2.5 px-3 w-12 text-center">NO</th>
+            <th class="py-2.5 px-3 w-36">USERNAME</th>
+            <th class="py-2.5 px-3 min-w-[160px]">FULL NAME</th>
+            <th class="py-2.5 px-3 w-32">ROLE</th>
+            <th class="py-2.5 px-3 w-28 text-center">STATUS</th>
+            <th class="py-2.5 px-3 w-28 text-center">LOCK</th>
+            <th class="py-2.5 px-3 w-44 text-center">ACTIONS</th>
           </tr>
         </thead>
-        <tbody id="coa-table-body" class="divide-y divide-slate-800/40 text-slate-300 text-xs"></tbody>
+        <tbody id="set-users-table-body" class="divide-y divide-slate-800/40 text-slate-200">
+          <tr><td colspan="7" class="py-8 text-center text-slate-500">Loading user accounts...</td></tr>
+        </tbody>
       </table>
     </div>
-
-    <!-- COA Pagination -->
-    <div class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
-      <div id="coa-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">Showing entries...</div>
-      <div class="flex items-center gap-2">
-        <button type="button" id="coa-prev-page"
-          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
-          <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
-        </button>
-        <button type="button" id="coa-next-page"
-          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
-          Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
-        </button>
-      </div>
-    </div>
   </div>
 
   <!-- ============================================================================== -->
-  <!-- 💡 TAB 3 PANEL: EXCEL MIGRATION IMPORTER & YEARLY ZIP BACKUP / RESTORE         -->
+  <!-- 💡 TAB 5 PANEL: DYNAMIC ROLE PAGE PERMISSIONS MATRIX                           -->
   <!-- ============================================================================== -->
-  <div id="panel-settings-export" class="hidden space-y-5">
-
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      <!-- 1. OLD MULTI-TAB EXCEL IMPORTER (.xlsx 13 Tabs / 5 Tabs) -->
-      <div class="bg-[#0c1322] border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
-        <div class="border-b border-slate-800 pb-3">
-          <h3 class="text-xs font-black text-indigo-400 uppercase tracking-wider flex items-center gap-2">
-            <i class="fa-solid fa-file-excel text-base text-emerald-400"></i> Legacy Multi-Tab Excel Importer (.xlsx)
-          </h3>
-          <p class="text-[11px] text-slate-400 mt-1">စာရင်းအဟောင်း Excel Workbook (13 Tabs / 5 Tabs) များကို D1 Database သို့ 150 rows/batch စနစ်ဖြင့် Auto-COA Mapping ပြုလုပ်ပြီး တင်သွင်းနိုင်ပါသည်။</p>
-        </div>
-
-        <div class="space-y-3 text-xs">
-          <div class="p-3.5 bg-[#0f172a] border border-dashed border-slate-700 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <i class="fa-solid fa-upload text-indigo-400 text-base"></i>
-              <span id="excel-file-name-display" class="text-slate-300 font-semibold truncate">No file chosen (.xlsx / .xls)</span>
-            </div>
-            <label class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-lg cursor-pointer shrink-0 transition">
-              Browse File
-              <input type="file" id="excel-import-file" accept=".xlsx,.xls" class="hidden">
-            </label>
-          </div>
-
-          <button type="button" id="excel-btn-start-import"
-            class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-black text-xs shadow-lg shadow-indigo-600/20 transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-cloud-arrow-up"></i> Start Chunked Batch Import (150 rows/batch)
-          </button>
-
-          <!-- Progress Bar -->
-          <div class="space-y-1.5 pt-1">
-            <div class="w-full bg-slate-800 rounded-full h-3 overflow-hidden border border-slate-700">
-              <div id="excel-import-progress-bar" class="h-full bg-emerald-500 text-[9px] font-black text-center text-white transition-all duration-300" style="width: 0%;" aria-valuenow="0">0%</div>
-            </div>
-            <p id="excel-import-status-text" class="text-[11px] text-slate-400 font-mono">Ready to import.</p>
-          </div>
-
-          <!-- Logs Console -->
-          <div id="excel-import-logs" class="bg-[#090d16] border border-slate-800 rounded-xl p-3 h-32 overflow-y-auto font-mono text-[11px] space-y-1">
-            <div class="text-slate-500">Import execution logs will appear here...</div>
-          </div>
+  <div id="panel-settings-permissions" class="hidden space-y-4">
+    <div class="g-toolbar">
+      <div class="g-toolbar-left">
+        <span class="text-xs font-bold text-teal-400 uppercase flex items-center gap-1.5 px-1">
+          <i class="fa-solid fa-user-shield"></i> Configure Role:
+        </span>
+        <div class="g-fy-pill">
+          <select id="set-perm-role-select" onchange="onRolePolicySelectChange()" class="g-fy-select font-bold">
+            <option value="Accountant">Accountant</option>
+            <option value="Cashier">Cashier</option>
+            <option value="HR">HR</option>
+            <option value="Finance">Finance</option>
+            <option value="Staff">Staff</option>
+            <option value="Viewer">Viewer</option>
+            <option value="Owner">Owner</option>
+          </select>
+          <i class="fa-solid fa-chevron-down g-fy-caret"></i>
         </div>
       </div>
-
-      <!-- 2. YEARLY ZIP BACKUP & RESTORE (JSZip) -->
-      <div class="bg-[#0c1322] border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4 flex flex-col justify-between">
-        <div class="space-y-4">
-          <div class="border-b border-slate-800 pb-3">
-            <h3 class="text-xs font-black text-emerald-400 uppercase tracking-wider flex items-center gap-2">
-              <i class="fa-solid fa-file-zipper text-base"></i> Yearly Full System ZIP Backup &amp; Restore
-            </h3>
-            <p class="text-[11px] text-slate-400 mt-1">JSZip Engine ဖြင့် စနစ်တစ်ခုလုံးရှိ Database Tables များကို `.zip` ဖိုင်တစ်ခုတည်းအဖြစ် Backup ထုတ်ယူခြင်း နှင့် ပြန်လည် Restore တင်ခြင်း။</p>
-          </div>
-
-          <!-- Backup Export Box -->
-          <div class="p-4 bg-emerald-500/5 border border-emerald-500/20 rounded-xl space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-emerald-300">1. Download Full Yearly Archive (.zip)</span>
-              <span class="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded">JSZip DEFLATE</span>
-            </div>
-            <button type="button" id="zip-btn-export-backup"
-              class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black text-xs shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2">
-              <i class="fa-solid fa-download"></i> Generate &amp; Download Full ZIP Backup
-            </button>
-          </div>
-
-          <!-- Restore Upload Box -->
-          <div class="p-4 bg-rose-500/5 border border-rose-500/20 rounded-xl space-y-3">
-            <span class="text-xs font-bold text-rose-400 block">2. Restore Database from Backup Archive (.zip)</span>
-            <input type="file" id="zip-restore-file" accept=".zip"
-              class="w-full text-xs text-slate-300 bg-[#0f172a] border border-slate-800 rounded-lg p-2 file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-bold file:bg-slate-800 file:text-white hover:file:bg-slate-700 cursor-pointer">
-            <button type="button" id="zip-btn-start-restore"
-              class="w-full py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-black text-xs shadow-lg shadow-rose-600/20 transition flex items-center justify-center gap-2">
-              <i class="fa-solid fa-rotate-left"></i> Restore System from ZIP Archive
-            </button>
-          </div>
-        </div>
-
-        <div class="text-[10px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-lg">
-          ⚠️ <strong>သတိပြုရန်:</strong> Restore ပြုလုပ်ခြင်းသည် Backup ဖိုင်ထဲမှ မှတ်တမ်းများကို Database ထဲသို့ ထည့်သွင်းမည်ဖြစ်ပါသည်။
-        </div>
+      <div class="g-toolbar-right">
+        <button type="button" onclick="saveCurrentRolePolicy()" class="g-add-btn">
+          <i class="fa-solid fa-floppy-disk text-xs"></i> Save Role Permissions
+        </button>
       </div>
     </div>
 
-    <!-- 3. FY Data Export Table (Legacy Compatibility) -->
-    <div class="bg-[#0c1322] border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
-      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-slate-800 pb-3 gap-2">
-        <h3 class="text-xs font-black text-sky-400 uppercase tracking-wider flex items-center gap-2">
-          <i class="fa-solid fa-file-csv text-base"></i> Individual Book FY Export Matrix
-        </h3>
-      </div>
-
-      <div class="w-full overflow-x-auto">
-        <table class="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr class="bg-[#0e172a] text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
-              <th class="py-3 px-2 w-10 text-center">NO</th>
-              <th class="py-3 px-3 min-w-[260px]">LEDGER / BOOK GROUP NAME</th>
-              <th class="py-3 px-2 w-32 text-center">CATEGORY</th>
-              <th class="py-3 px-2 w-40 text-center">SELECT FY</th>
-              <th class="py-3 px-3 w-60 text-center">ACTIONS</th>
-            </tr>
-          </thead>
-          <tbody id="settings-export-table-body" class="divide-y divide-slate-800/40 text-slate-200">
-            <tr>
-              <td colspan="5" class="py-6 text-center italic text-slate-500">Use Full ZIP Backup above or wait for export rows...</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- ============================================================================== -->
-  <!-- 💡 TAB 4 PANEL: CLOUDFLARE D1 DATABASE HEALTH & QUOTA MONITOR                  -->
-  <!-- ============================================================================== -->
-  <div id="panel-settings-d1" class="hidden space-y-4">
-    <div class="bg-[#0c1322] border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
-      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-slate-800 pb-3 gap-3">
-        <div>
-          <h3 class="text-xs font-black text-amber-400 uppercase tracking-wider flex items-center gap-2">
-            <i class="fa-solid fa-database text-base"></i> Cloudflare D1 Quota &amp; Table Health Monitor
-          </h3>
-          <p class="text-[11px] text-slate-400 mt-0.5">Free Tier Guard: 5,000,000 Reads/day | 100,000 Writes/day | 5 GB Storage</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <button type="button" id="d1-btn-refresh-stats"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition flex items-center gap-1.5">
-            <i class="fa-solid fa-rotate text-[11px]"></i> Refresh D1 Stats
-          </button>
-          <a href="https://dash.cloudflare.com" target="_blank" rel="noopener noreferrer"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
-            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i> Cloudflare Dashboard
-          </a>
-        </div>
-      </div>
-
-      <!-- Dynamic D1 Stats Container populated by js/modules/settings.js (D1Monitor) -->
-      <div id="d1-stats-container" class="min-h-[200px]">
-        <div class="text-center py-8 text-slate-500 text-xs">Loading Cloudflare D1 database statistics...</div>
-      </div>
+    <!-- Permissions Matrix Card -->
+    <div id="set-perm-matrix-container" class="bg-[#0c1322] border border-slate-800 rounded-2xl p-5 shadow-xl space-y-5">
+      <div class="text-center py-8 text-slate-500 text-xs">Loading role permissions...</div>
     </div>
   </div>
 
 </div>
 
-<!-- ============================================================================== -->
-<!-- 💡 COA ACCOUNT CREATE / EDIT MODAL (#coa-modal)                                -->
-<!-- ============================================================================== -->
-<div id="coa-modal"
+<!-- 💡 ADMIN RESET PASSWORD MODAL (#user-pwd-modal) -->
+<div id="user-pwd-modal"
   class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
   <div
-    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
-
-    <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
-      <h3 id="coa-modal-title" class="text-sm font-black text-white uppercase tracking-wider">Create Chart of Account Entry</h3>
-      <button type="button" onclick="document.getElementById('coa-modal')?.classList.add('hidden')" class="text-slate-500 hover:text-white transition">
+    class="bg-[#0c1322] border border-purple-500/40 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
+    <div class="px-5 py-3.5 bg-[#0e172a] border-b border-slate-800 flex justify-between items-center shrink-0">
+      <h3 class="text-xs font-black text-purple-200 uppercase tracking-wider flex items-center gap-2">
+        <i class="fa-solid fa-key text-purple-400"></i> Admin Reset Password
+      </h3>
+      <button type="button" onclick="closeUserPwdModal()" class="text-slate-400 hover:text-white transition">
         <i class="fa-solid fa-xmark text-sm"></i>
       </button>
     </div>
 
-    <form id="coa-form" onsubmit="setTimeout(() => document.getElementById('coa-modal')?.classList.add('hidden'), 150)" class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
-      <input type="hidden" id="coa-account-id" value="">
-
-      <div class="grid grid-cols-2 gap-4">
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Account Code (Auto if blank)</label>
-          <input type="text" id="coa-form-code" placeholder="e.g. 5301"
-            class="w-full font-mono font-bold bg-[#0f172a] border border-slate-800 text-indigo-300 rounded-lg p-2.5 outline-none focus:border-indigo-500">
-        </div>
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-indigo-400 uppercase tracking-wide">Account Type</label>
-          <select id="coa-form-type" required
-            class="w-full font-bold bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
-            <option value="REVENUE">REVENUE</option>
-            <option value="EXPENSE" selected>EXPENSE</option>
-            <option value="ASSET">ASSET</option>
-            <option value="LIABILITY">LIABILITY</option>
-            <option value="EQUITY">EQUITY</option>
-            <option value="TRANSFER">TRANSFER</option>
-          </select>
+    <form onsubmit="submitAdminUserPassword(event)" class="p-5 space-y-4 text-xs">
+      <input type="hidden" id="pwd-modal-username">
+      <div>
+        <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Target Account:</label>
+        <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
+          <span id="pwd-modal-user-display" class="font-bold text-white text-sm">Username</span>
+          <span id="pwd-modal-role-display" class="font-mono text-[10px] text-purple-300 bg-purple-500/10 px-2 py-0.5 rounded">Role</span>
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-4">
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Category (အဓိက ခေါင်းစဉ်)</label>
-          <input type="text" id="coa-form-category" required placeholder="e.g. Admin Exp"
-            class="w-full font-bold bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between">
+          <label class="text-[10px] font-bold text-slate-300 uppercase">New Password (အသစ်)</label>
+          <button type="button" onclick="generateRandomPassword()" class="text-[10px] font-bold text-emerald-400 hover:underline flex items-center gap-1">
+            <i class="fa-solid fa-wand-magic-sparkles text-[9px]"></i> Auto-Generate
+          </button>
         </div>
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Sub-Category (ခေါင်းစဉ်ခွဲ)</label>
-          <input type="text" id="coa-form-subcategory" required placeholder="e.g. Stationery"
-            class="w-full font-bold bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+        <div class="relative">
+          <input type="text" id="pwd-modal-input" required placeholder="Type or generate password..."
+            class="w-full bg-[#080e1c] border border-slate-700 rounded-xl px-3 py-2 font-mono font-bold text-white outline-none focus:border-purple-500">
+          <button type="button" onclick="copyPasswordToClipboard()" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white" title="Copy to Clipboard">
+            <i class="fa-regular fa-copy text-xs"></i>
+          </button>
         </div>
+        <p class="text-[10px] text-slate-500">အသစ်ပြောင်းပြီးပါက ထို Password ဖြင့် အသုံးပြုသူအား ချက်ချင်းပေး၍ ဝင်ရောက်စေနိုင်ပါသည်။</p>
       </div>
 
-      <div class="grid grid-cols-2 gap-4">
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Book Scope</label>
-          <select id="coa-form-scope"
-            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-bold">
-            <option value="GLOBAL">GLOBAL</option>
-            <option value="BANK">BANK</option>
-            <option value="CASH">CASH</option>
-            <option value="OFFICE">OFFICE</option>
-            <option value="KITCHEN">KITCHEN</option>
-            <option value="INCOME">INCOME</option>
-            <option value="PAYROLL">PAYROLL</option>
-            <option value="CASHIER">CASHIER</option>
-          </select>
-        </div>
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Report Group (Optional)</label>
-          <input type="text" id="coa-form-reportgroup" placeholder="e.g. Operating Expenses"
-            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
-        </div>
-      </div>
-
-      <div class="grid grid-cols-2 gap-4 pt-1">
-        <label class="flex items-center gap-2 p-2.5 bg-[#0f172a] border border-slate-800 rounded-lg cursor-pointer">
-          <input type="checkbox" id="coa-form-pl" checked class="h-4 w-4">
-          <span class="font-bold text-emerald-400">Impact P&amp;L Statement (1)</span>
-        </label>
-        <label class="flex items-center gap-2 p-2.5 bg-[#0f172a] border border-slate-800 rounded-lg cursor-pointer">
-          <input type="checkbox" id="coa-form-active" checked class="h-4 w-4">
-          <span class="font-bold text-sky-400">Active Status (1)</span>
-        </label>
-      </div>
-
-      <div class="flex justify-end items-center gap-3 pt-4 border-t border-slate-800">
-        <button type="button" onclick="document.getElementById('coa-modal')?.classList.add('hidden')"
-          class="px-4 py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">Cancel</button>
-        <button type="submit"
-          class="px-5 py-2 rounded-lg text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 transition-all">Save Account</button>
+      <div class="flex justify-end items-center gap-2.5 pt-3 border-t border-slate-800">
+        <button type="button" onclick="closeUserPwdModal()" class="g-act-btn border border-slate-700">Cancel</button>
+        <button type="submit" class="g-add-btn" style="background:#7c3aed;border-color:#8b5cf6;">
+          <i class="fa-solid fa-check text-xs"></i> Set New Password
+        </button>
       </div>
     </form>
   </div>
