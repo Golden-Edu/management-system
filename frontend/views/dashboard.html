@@ -1,59 +1,59 @@
-<!-- views/dashboard.html (Executive Financial Dashboard V2.2 - Ultra-Clean Compact Matrix) -->
+<!-- views/dashboard.html (Executive Financial Dashboard V2.3 - Pro Ultra-Balanced & Sleek) -->
 <div class="space-y-3 max-w-[1920px] mx-auto">
 
-  <!-- 💡 ၁။ Top 4 Executive KPI Cards (တစ်တန်းတည်း ၄ ခု ညီညာစွာ ထားရှိခြင်း) -->
-  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+  <!-- 💡 ၁။ Top 4 Executive KPI Cards (CSS Fixed 4-Column: စခရင်တိုင်းတွင် ၁ တန်းတည်း မကျိုးမကျဲ အပြည့်ပြမည်) -->
+  <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;">
     <!-- 1. Total Cash & Bank Balance -->
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
+    <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
       <div class="p-2.5 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
-        <i class="fa-solid fa-landmark text-lg"></i>
+        <i class="fa-solid fa-landmark text-base"></i>
       </div>
       <div class="min-w-0 flex-1">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Cash &amp; Bank (MMK)</p>
-        <h3 id="dash-kpi-total-balance" class="text-base sm:text-lg font-extrabold font-mono tabular-nums text-sky-400 mt-0.5 truncate">0</h3>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Cash &amp; Bank</p>
+        <h3 id="dash-kpi-total-balance" class="text-sm sm:text-base font-extrabold font-mono tabular-nums text-sky-400 mt-0.5 truncate">0</h3>
       </div>
     </div>
 
     <!-- 2. Operating Revenue -->
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
+    <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
       <div class="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
-        <i class="fa-solid fa-arrow-trend-up text-lg"></i>
+        <i class="fa-solid fa-arrow-trend-up text-base"></i>
       </div>
       <div class="min-w-0 flex-1">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Operating Revenue (MMK)</p>
-        <h3 id="dash-kpi-revenue" class="text-base sm:text-lg font-extrabold font-mono tabular-nums text-emerald-400 mt-0.5 truncate">0</h3>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Operating Revenue</p>
+        <h3 id="dash-kpi-revenue" class="text-sm sm:text-base font-extrabold font-mono tabular-nums text-emerald-400 mt-0.5 truncate">0</h3>
       </div>
     </div>
 
     <!-- 3. Operating Expense -->
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
+    <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
       <div class="p-2.5 rounded-lg bg-rose-500/10 text-rose-400 shrink-0">
-        <i class="fa-solid fa-arrow-trend-down text-lg"></i>
+        <i class="fa-solid fa-arrow-trend-down text-base"></i>
       </div>
       <div class="min-w-0 flex-1">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Operating Expense (MMK)</p>
-        <h3 id="dash-kpi-expense" class="text-base sm:text-lg font-extrabold font-mono tabular-nums text-rose-400 mt-0.5 truncate">0</h3>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Operating Expense</p>
+        <h3 id="dash-kpi-expense" class="text-sm sm:text-base font-extrabold font-mono tabular-nums text-rose-400 mt-0.5 truncate">0</h3>
       </div>
     </div>
 
     <!-- 4. Net Surplus / (Deficit) -->
-    <div class="stats-card p-4 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
+    <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
       <div class="p-2.5 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
-        <i class="fa-solid fa-scale-balanced text-lg"></i>
+        <i class="fa-solid fa-scale-balanced text-base"></i>
       </div>
       <div class="min-w-0 flex-1">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Net Surplus (MMK)</p>
-        <h3 id="dash-kpi-net" class="text-base sm:text-lg font-extrabold font-mono tabular-nums text-white mt-0.5 truncate">0</h3>
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Net Surplus (Profit)</p>
+        <h3 id="dash-kpi-net" class="text-sm sm:text-base font-extrabold font-mono tabular-nums text-white mt-0.5 truncate">0</h3>
       </div>
     </div>
   </div>
 
-  <!-- 💡 ၂။ Control Bar (FY + Date Filter + Refresh Live Data) -->
+  <!-- 💡 ၂။ Control Bar (This Month ဘေးတွင် HR Book ခလုတ် အသစ် တွဲဖက်ထားသည်) -->
   <div class="g-toolbar">
     <div class="g-toolbar-left">
       <div class="flex items-center gap-2 text-xs font-extrabold text-indigo-300 uppercase tracking-wider px-1">
         <i class="fa-solid fa-chart-line text-indigo-400"></i>
-        <span>Executive Financial Overview</span>
+        <span>Financial Overview</span>
       </div>
 
       <!-- FY Filter -->
@@ -76,6 +76,7 @@
           <i class="fa-regular fa-calendar"></i>
         </button>
 
+        <!-- Floating Popover -->
         <div id="dash-custom-date-popover" class="g-date-popover" onclick="event.stopPropagation()">
           <div class="g-date-field">
             <span>From:</span>
@@ -88,6 +89,15 @@
           <button type="button" onclick="window.clearDateFilterDashboard && window.clearDateFilterDashboard()" class="g-popover-reset">Reset</button>
         </div>
       </div>
+
+      <!-- 🌟 This Month ဘေးရှိ HR BOOK Tab Button (Modal Pop-up ပွင့်မည်) -->
+      <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.remove('hidden')"
+        class="g-qdate-btn flex items-center gap-1.5 font-bold cursor-pointer"
+        style="background: rgba(168, 85, 247, 0.12); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35);"
+        title="View HR Payroll Exp Book Summary">
+        <i class="fa-solid fa-hand-holding-dollar text-purple-400 text-xs"></i>
+        <span>HR Book</span>
+      </button>
     </div>
 
     <div class="g-toolbar-right">
@@ -99,10 +109,10 @@
     </div>
   </div>
 
-  <!-- 💡 ၃။ Main Balanced 2-Column Financial Grid (စခရင်တစ်ခုတည်းမှာ အားလုံးမြင်နိုင်ရန်) -->
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
+  <!-- 💡 ၃။ Main Balanced 2-Column Financial Grid (ဘယ် ၂ ခု vs ညာ ၂ ခု တိတိကျကျ ညီညာစွာ ထားရှိခြင်း) -->
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;" class="items-start">
 
-    <!-- ==================== LEFT COLUMN (3 TABLES) ==================== -->
+    <!-- ==================== LEFT COLUMN (2 TABLES) ==================== -->
     <div class="space-y-3.5">
 
       <!-- [1] Daily Balances (Account vs Cashier) -->
@@ -155,30 +165,6 @@
         </div>
       </div>
 
-      <!-- [3] HR Payroll Exp Book -->
-      <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
-        <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
-          <h3 class="text-xs font-black uppercase tracking-wider text-purple-300 flex items-center gap-2">
-            <i class="fa-solid fa-hand-holding-dollar text-purple-400"></i> HR Payroll Exp Book
-          </h3>
-          <span class="text-[9px] font-mono text-slate-400 font-bold">Accrued &amp; Balance</span>
-        </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr class="bg-slate-900/70 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
-                <th class="py-2 px-3">HR Payroll Exp Book</th>
-                <th class="py-2 px-3 text-right">Amount (MMK)</th>
-              </tr>
-            </thead>
-            <tbody id="dash-hr-breakdown-body" class="divide-y divide-slate-800/40 text-slate-200">
-              <tr><td colspan="2" class="py-4 text-center text-slate-500">Loading...</td></tr>
-            </tbody>
-            <tfoot id="dash-hr-breakdown-foot"></tfoot>
-          </table>
-        </div>
-      </div>
-
     </div>
 
     <!-- ==================== RIGHT COLUMN (PAYABLES + STUDENT MONEY) ==================== -->
@@ -208,7 +194,7 @@
         </div>
       </div>
 
-      <!-- [2] Student Money Balances (ကျစ်ကျစ်လျစ်လျစ် လှပသော Card ပုံစံ) -->
+      <!-- [2] Student Money Balances (ကျစ်ကျစ်လျစ်လျစ် လှပသော Card ပုံစံ - စာသားရှည်ကြီး ဖြုတ်ထားသည်) -->
       <div class="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 shadow-md flex items-center justify-between">
         <div class="flex items-center gap-3">
           <div class="p-2.5 rounded-lg bg-amber-500/15 text-amber-400 shrink-0">
@@ -228,4 +214,47 @@
 
   </div>
 
+</div>
+
+<!-- 💡 ၄။ HR PAYROLL EXP BOOK MODAL (This Month ဘေးက 'HR Book' နှိပ်ရင် ပေါ်မည်) -->
+<div id="dash-hr-modal"
+  class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
+
+    <div class="px-5 py-3.5 bg-[#0e172a] border-b border-slate-800 flex justify-between items-center shrink-0">
+      <h3 class="text-xs font-black text-purple-300 uppercase tracking-wider flex items-center gap-2">
+        <i class="fa-solid fa-hand-holding-dollar text-purple-400 text-sm"></i>
+        <span>HR Payroll Exp Book Summary</span>
+      </h3>
+      <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.add('hidden')"
+        class="text-slate-400 hover:text-white transition p-1">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <div class="p-4 space-y-3">
+      <div class="overflow-x-auto rounded-xl border border-slate-800">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-900/80 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+              <th class="py-2.5 px-3.5">HR Payroll Exp Book</th>
+              <th class="py-2.5 px-3.5 text-right">Amount (MMK)</th>
+            </tr>
+          </thead>
+          <tbody id="dash-hr-breakdown-body" class="divide-y divide-slate-800/40 text-slate-200">
+            <tr><td colspan="2" class="py-4 text-center text-slate-500">Loading...</td></tr>
+          </tbody>
+          <tfoot id="dash-hr-breakdown-foot"></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div class="px-5 py-3 border-t border-slate-800 bg-[#0e172a] flex justify-end">
+      <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.add('hidden')"
+        class="px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition">
+        Close
+      </button>
+    </div>
+  </div>
 </div>
