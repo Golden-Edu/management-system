@@ -1,4 +1,4 @@
-<!-- views/coa.html (Chart of Accounts Master Hub V2.0 - Refined UI) -->
+<!-- views/coa.html (Chart of Accounts Master Hub V2.0 - Multi-Scope & Smart Report Group) -->
 <div class="space-y-2">
 
   <!-- 💡 ၁။ Top 4 KPI Stats Cards Grid -->
@@ -73,7 +73,7 @@
         <i class="fa-solid fa-chevron-down g-fy-caret"></i>
       </div>
 
-      <!-- Scope Filter (Cashier စာအုပ်ခွဲများ အပြည့်အစုံ ထည့်သွင်းထားသည်) -->
+      <!-- Scope Filter -->
       <div class="g-fy-pill">
         <i class="fa-solid fa-book-bookmark" style="color: #38bdf8; font-size: 11px;"></i>
         <select id="coa-scope-filter" onchange="onCoaFilterChange()" class="g-fy-select">
@@ -165,11 +165,11 @@
 
 </div>
 
-<!-- 💡 ၅။ ENTRY MODAL (AUTO CODE, GRANULAR SCOPES & SLEEK SWITCH) -->
+<!-- 💡 ၅။ ENTRY MODAL (MULTI-SELECT BOOK SCOPE & SMART AUTO REPORT GROUP) -->
 <div id="coa-page-modal"
   class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
   <div
-    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+    class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-200">
 
     <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-[#0e172a] shrink-0">
       <h3 id="coa-page-form-title" class="text-sm font-black text-white uppercase tracking-wider">
@@ -182,6 +182,7 @@
 
     <form id="coa-page-form" onsubmit="saveCoaForm(event)" class="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
       <input type="hidden" id="coa-entry-id" value="">
+      <input type="hidden" id="coa-entry-scope" value="GLOBAL">
 
       <!-- Row 1: Account Code (Auto/ReadOnly) & Account Type -->
       <div class="grid grid-cols-2 gap-4">
@@ -221,35 +222,141 @@
         </div>
       </div>
 
-      <!-- Row 3: Book Scope (Cashier စာအုပ်ခွဲများ ပါဝင်သည်) & Report Group -->
-      <div class="grid grid-cols-2 gap-4">
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Book Scope</label>
-          <select id="coa-entry-scope"
-            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500 font-bold">
-            <option value="GLOBAL">GLOBAL (စာအုပ်အားလုံး)</option>
-            <option value="BANK">Main Bank Book</option>
-            <option value="CASH">Main Cash Book</option>
-            <option value="OFFICE">Office Exp Book</option>
-            <option value="KITCHEN">Kitchen Exp Book</option>
-            <option value="INCOME">Main Income Book</option>
-            <option value="PAYROLL">HR Payroll Book</option>
-            <option value="CASHIER">CASHIER (ငွေကိုင်စာအုပ်အားလုံး)</option>
-            <option value="CA_BANK">Cashier Bank (CABank)</option>
-            <option value="CA_CASH">Cashier Cash (CACash)</option>
-            <option value="CA_OFFICE">Cashier Office (CAOffice)</option>
-            <option value="CA_KITCHEN">Cashier Kitchen (CAKitchen)</option>
-            <option value="CA_PAYROLL">Cashier Payroll (CAPayroll)</option>
-          </select>
+      <!-- Row 3: Multi-Select Book Scope Checkboxes -->
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center justify-between">
+          <label class="font-bold text-sky-400 uppercase tracking-wide">Book Scope (စာအုပ် ၂ အုပ်နှင့်အထက် တွဲရွေးနိုင်သည်)</label>
+          <span id="coa-scope-preview" class="text-[10px] font-mono font-bold text-sky-300 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded">GLOBAL</span>
         </div>
-        <div class="flex flex-col gap-1">
-          <label class="font-bold text-slate-400 uppercase tracking-wide">Report Group (Optional)</label>
-          <input type="text" id="coa-entry-reportgroup" placeholder="e.g. OFFICE_ADMIN, CUSTOM_EXPENSE"
-            class="w-full bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+
+        <div id="coa-scope-checkboxes" class="bg-[#080d1a] border border-slate-800 rounded-xl p-3 space-y-2.5">
+          <!-- Global Option -->
+          <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-black text-amber-300 pb-2 border-b border-slate-800/80 w-full">
+            <input type="checkbox" value="GLOBAL" checked onchange="onCoaScopeCheckboxChange(this)"
+              class="coa-scope-cb h-3.5 w-3.5 rounded accent-amber-400 cursor-pointer">
+            <span>GLOBAL (စာအုပ်အားလုံးတွင် သုံးမည်)</span>
+          </label>
+
+          <!-- Main Books -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <label class="flex items-center gap-2 cursor-pointer text-slate-200 hover:text-white">
+              <input type="checkbox" value="BANK" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-sky-400 cursor-pointer">
+              <span>Main Bank Book</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-slate-200 hover:text-white">
+              <input type="checkbox" value="CASH" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-sky-400 cursor-pointer">
+              <span>Main Cash Book</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-slate-200 hover:text-white">
+              <input type="checkbox" value="OFFICE" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-sky-400 cursor-pointer">
+              <span>Office Exp Book</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-slate-200 hover:text-white">
+              <input type="checkbox" value="KITCHEN" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-sky-400 cursor-pointer">
+              <span>Kitchen Exp Book</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-slate-200 hover:text-white">
+              <input type="checkbox" value="INCOME" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-sky-400 cursor-pointer">
+              <span>Main Income Book</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-slate-200 hover:text-white">
+              <input type="checkbox" value="PAYROLL" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-sky-400 cursor-pointer">
+              <span>HR Payroll Book</span>
+            </label>
+          </div>
+
+          <!-- Cashier Books -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-800/80">
+            <label class="flex items-center gap-2 cursor-pointer text-emerald-300 hover:text-emerald-200 font-semibold">
+              <input type="checkbox" value="CASHIER" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-emerald-400 cursor-pointer">
+              <span>All Cashier Books</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-slate-300 hover:text-white">
+              <input type="checkbox" value="CA_BANK" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-emerald-400 cursor-pointer">
+              <span>CABank</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-slate-300 hover:text-white">
+              <input type="checkbox" value="CA_CASH" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-emerald-400 cursor-pointer">
+              <span>CACash</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-slate-300 hover:text-white">
+              <input type="checkbox" value="CA_OFFICE" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-emerald-400 cursor-pointer">
+              <span>CAOffice</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-slate-300 hover:text-white">
+              <input type="checkbox" value="CA_KITCHEN" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-emerald-400 cursor-pointer">
+              <span>CAKitchen</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-slate-300 hover:text-white">
+              <input type="checkbox" value="CA_PAYROLL" onchange="onCoaScopeCheckboxChange(this)" class="coa-scope-cb h-3.5 w-3.5 rounded accent-emerald-400 cursor-pointer">
+              <span>CAPayroll</span>
+            </label>
+          </div>
         </div>
       </div>
 
-      <!-- Row 4: Clean Custom Indicators (No Huge Deformed Checkbox) -->
+      <!-- Row 4: Smart Auto Report Group Dropdown -->
+      <div class="flex flex-col gap-1">
+        <label class="font-bold text-slate-400 uppercase tracking-wide flex items-center justify-between">
+          <span>Report Group (Financial Report အုပ်စု)</span>
+          <span class="text-[9px] text-emerald-400 font-mono">● Auto-Mapped</span>
+        </label>
+        <select id="coa-entry-reportgroup"
+          class="w-full font-bold bg-[#0f172a] border border-slate-800 text-slate-100 rounded-lg p-2.5 outline-none focus:border-indigo-500">
+          <option value="">AUTO (စနစ်မှ Account Type / Book အလိုက် အလိုအလျောက် သတ်မှတ်မည်)</option>
+          <optgroup label="Expense - Office">
+            <option value="OFFICE_ADMIN">OFFICE_ADMIN (Admin Expenses)</option>
+            <option value="OFFICE_VEHICLE">OFFICE_VEHICLE (Vehicle Expenses)</option>
+            <option value="OFFICE_DONATION">OFFICE_DONATION (Donation &amp; Social)</option>
+            <option value="OFFICE_ASSETS">OFFICE_ASSETS (Assets &amp; Materials)</option>
+            <option value="OFFICE_CONST">OFFICE_CONST (Construction)</option>
+            <option value="OFFICE_BENEFIT">OFFICE_BENEFIT (HR Staff Benefit)</option>
+            <option value="OFFICE_FERRY">OFFICE_FERRY (Ferry Payment)</option>
+            <option value="STUDENT_REFUND">STUDENT_REFUND (Student Refund)</option>
+          </optgroup>
+          <optgroup label="Expense - Kitchen">
+            <option value="KIT_RICE">KIT_RICE (Rice &amp; Oil)</option>
+            <option value="KIT_MEAT">KIT_MEAT (Fish, Meat &amp; Eggs)</option>
+            <option value="KIT_VEG">KIT_VEG (Beans &amp; Vegetables)</option>
+            <option value="KIT_HOME1">KIT_HOME1 (Home 1 Exp)</option>
+            <option value="KIT_HOME2">KIT_HOME2 (Home 2 Exp)</option>
+            <option value="KIT_OTHER">KIT_OTHER (Kitchen Others)</option>
+          </optgroup>
+          <optgroup label="Expense - HR Payroll">
+            <option value="PAYROLL_FT_SAL">PAYROLL_FT_SAL (Full-Time Salary)</option>
+            <option value="PAYROLL_PT_SAL">PAYROLL_PT_SAL (Part-Time Salary)</option>
+            <option value="PAYROLL_FT_BON">PAYROLL_FT_BON (Full-Time Bonus)</option>
+            <option value="PAYROLL_FT_FND">PAYROLL_FT_FND (Full-Time Fund)</option>
+            <option value="HR_INTEREST">HR_INTEREST (Bank Interest)</option>
+            <option value="HR_OTHER">HR_OTHER (HR Other)</option>
+          </optgroup>
+          <optgroup label="Revenue (ဝင်ငွေ)">
+            <option value="UNIFORM_PROFIT">UNIFORM_PROFIT (Uniform Profit)</option>
+            <option value="OTHER_INCOME">OTHER_INCOME (Other Income)</option>
+            <option value="CUSTOM_REVENUE">CUSTOM_REVENUE (Custom Revenue)</option>
+          </optgroup>
+          <optgroup label="Assets / Receivables">
+            <option value="ADV_SNACK">ADV_SNACK (Advance Snack Shop)</option>
+            <option value="ADV_UNIFORM">ADV_UNIFORM (Advance Uniform)</option>
+            <option value="ADV_OTHER">ADV_OTHER (Other Advance / Adv &amp; Ref)</option>
+            <option value="CUSTOM_ASSET">CUSTOM_ASSET (Custom Asset)</option>
+          </optgroup>
+          <optgroup label="Liabilities (ပေးရန်တာဝန်)">
+            <option value="BANK_LOAN">BANK_LOAN (Bank Loan)</option>
+            <option value="CASH_LOAN">CASH_LOAN (Cash Loan)</option>
+            <option value="CUSTOM_LIABILITY">CUSTOM_LIABILITY (Custom Liability)</option>
+          </optgroup>
+          <optgroup label="Equity &amp; Transfer">
+            <option value="DRAWING_1">DRAWING_1 (Drawing Account 1)</option>
+            <option value="DRAWING_2">DRAWING_2 (Drawing Account 2)</option>
+            <option value="CUSTOM_EQUITY">CUSTOM_EQUITY (Custom Equity)</option>
+            <option value="CUSTOM_TRANSFER">CUSTOM_TRANSFER (Inter-Book Transfer)</option>
+            <option value="CUSTOM_EXPENSE">CUSTOM_EXPENSE (Custom Expense)</option>
+          </optgroup>
+        </select>
+      </div>
+
+      <!-- Row 5: Clean Custom Indicators -->
       <div class="grid grid-cols-2 gap-4 pt-1">
         <!-- 🎯 P&L Indicator -->
         <div class="p-3 bg-[#080d1a] border border-slate-800 rounded-xl flex items-center justify-between">
@@ -263,7 +370,7 @@
           </div>
         </div>
 
-        <!-- 🎯 Active Status Switch (Clean Compact Slider) -->
+        <!-- 🎯 Active Status Switch -->
         <div class="p-3 bg-[#080d1a] border border-slate-800 rounded-xl flex items-center justify-between">
           <div>
             <span class="text-[10px] text-slate-400 uppercase font-bold block">Account Status</span>
