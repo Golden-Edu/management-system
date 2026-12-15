@@ -23,21 +23,25 @@
       'can_view', 'can_add', 'can_edit', 'can_delete', 'can_manage_grades',
       'can_manage_coa', 'can_backup', 'can_access_hr', 'pos_admin', 'pos_sell', 'canteen_settle'
     ],
-    ALL_LEDGERS_RW: [
+    FINANCE_RW: [
       'can_view', 'can_add', 'can_edit', 'can_delete', 'can_manage_grades',
       'can_manage_coa', 'can_access_hr', 'can_backup', 'canteen_settle', 'pos_sell'
     ],
+    HR_LEDGERS_RW: [
+      'can_view', 'can_add', 'can_edit', 'can_delete', 'can_manage_grades',
+      'can_access_hr', 'can_backup', 'canteen_settle', 'pos_sell'
+    ],
     GENERAL_LEDGERS_RW: [
-      'can_view', 'can_add', 'can_edit', 'can_delete', 'can_manage_coa', 'pos_sell'
+      'can_view', 'can_add', 'can_edit', 'can_delete', 'pos_sell'
     ],
     VIEW_ONLY: ['can_view']
   };
 
   const NORMALIZED_ROLE_PERMS = {
     admin: PERM_GROUPS.ADMIN_FULL,
-    finance: PERM_GROUPS.ALL_LEDGERS_RW,
-    hr: PERM_GROUPS.ALL_LEDGERS_RW,
-    hrstaff: PERM_GROUPS.ALL_LEDGERS_RW,
+    finance: PERM_GROUPS.FINANCE_RW,
+    hr: PERM_GROUPS.HR_LEDGERS_RW,
+    hrstaff: PERM_GROUPS.HR_LEDGERS_RW,
     accountant: PERM_GROUPS.GENERAL_LEDGERS_RW,
     cashier: PERM_GROUPS.GENERAL_LEDGERS_RW,
     maincashier: PERM_GROUPS.GENERAL_LEDGERS_RW,
@@ -45,7 +49,7 @@
     owner: PERM_GROUPS.VIEW_ONLY,
     viewer: PERM_GROUPS.VIEW_ONLY
   };
-
+  
   function getNormRole(roleOverride = null) {
     const raw = roleOverride || window.AppState?.currentUserRole || localStorage.getItem('golden_user_role') || 'Viewer';
     return String(raw).trim().toLowerCase().replace(/[\s_-]/g, '');
