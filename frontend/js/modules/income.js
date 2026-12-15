@@ -1,22 +1,11 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - MAIN INCOME BOOK MODULE (V2.0 QUOTA-SHIELD & COA)
+ * GOLDEN ERP SYSTEM - MAIN INCOME BOOK MODULE (V2.1 QUOTA-SHIELD, COA & REPORTS)
  * File: js/modules/income.js (Location: frontend/js/modules/income.js)
  *
  * 💡 Architecture Parity:
- *   Direct frontend counterpart to Backend `src/modules/income.js`.
- *   Powers `views/income.html`.
- *
- * 💡 Features:
- *   - Replaced legacy `account_name` with universal `sub_category`
- *   - Dynamic COA Combobox Integration (`COAUI.bindCoaPicker` + Auto Account Code/Type)
- *   - Student Lookup with Debounced Race-Condition Protection (`lookupStudentById`)
- *   - Auto AUT Amount Calculation via Promotion Rate Matrix (FY + Class + Promo)
- *   - Split Payment Support (Cash + Bank with automatic amount distribution)
- *   - A4 Landscape Dual A5 Portrait Side-by-Side Thermal/Laser Print Engine
- *   - Server-Side 20-Row Pagination (`limit: 20` saves 99% D1 Read Quota)
- *   - Display No Formula `(page - 1) * limit + idx + 1` (Zero `no` rewrites on delete)
- *   - On-Demand Chunked CSV Export (`isExport: true`, max 5,000 rows per chunk)
+ *   Direct frontend counterpart to Backend `src/modules/income.js` & `reports-matrix.ts`.
+ *   Powers `views/income.html` (Ledger + Integrated Reports: Detail, Summary, Student).
  * ==============================================================================
  */
 
@@ -31,6 +20,18 @@ var isIncomeSubmitting = false;
 var incomeFyFilter = '';
 var gIncStudentLookupTimer = null;
 var gIncStudentLookupSeq = 0;
+
+// Integrated Reports State
+var incRepActiveTab = 'detail'; // 'detail' | 'summary' | 'student'
+var incRepPage = 1;
+var incRepLimit = 50;
+var incRepTotalRows = 0;
+var incRepModel = null;
+
+function isIncomeReportsActive() {
+  const repWrap = document.getElementById('inc-reports-view-wrap');
+  return Boolean(repWrap && !repWrap.classList.contains('hidden'));
+}
 
 function updateIncKpiLabels() {
   if (window.UI?.updateKpiLabels) {
@@ -52,8 +53,13 @@ window.addEventListener('resize', adjustIncKpiFontSizes);
 function setQuickDateIncome(mode) {
   if (window.UI?.applyQuickDateFilter) {
     window.UI.applyQuickDateFilter('inc', 'income-date-from', 'income-date-to', 'inc-custom-date-popover', mode, () => {
-      incomePage = 1;
-      loadIncomeData(true, false);
+      if (isIncomeReportsActive()) {
+        incRepPage = 1;
+        loadIncomeReportTab(false);
+      } else {
+        incomePage = 1;
+        loadIncomeData(true, false);
+      }
     });
   }
 }
@@ -69,8 +75,13 @@ function onCustomDateChangeIncome() {
   if (window.UI?.updateQuickDateCustomState) {
     window.UI.updateQuickDateCustomState('inc', 'income-date-from', 'income-date-to');
   }
-  incomePage = 1;
-  loadIncomeData(true, false);
+  if (isIncomeReportsActive()) {
+    incRepPage = 1;
+    loadIncomeReportTab(false);
+  } else {
+    incomePage = 1;
+    loadIncomeData(true, false);
+  }
 }
 
 function clearDateFilterIncome() {
@@ -81,6 +92,11 @@ function onSearchInputIncome() {
   if (searchTimeoutIncome) clearTimeout(searchTimeoutIncome);
   searchTimeoutIncome = setTimeout(() => {
     const q = (document.getElementById('income-search')?.value || '').trim();
+    if (isIncomeReportsActive()) {
+      incRepPage = 1;
+      loadIncomeReportTab(false);
+      return;
+    }
     if (q.length > 0 && !/^\d+$/.test(q) && Array.from(q).length < 2) return;
     incomePage = 1;
     loadIncomeData(true, false);
@@ -98,8 +114,13 @@ function onFyFilterChangeIncome() {
   const select = document.getElementById('income-filter-fy');
   if (select && select.value) {
     incomeFyFilter = select.value;
-    incomePage = 1;
-    loadIncomeData(false, false);
+    if (isIncomeReportsActive()) {
+      incRepPage = 1;
+      loadIncomeReportTab(false);
+    } else {
+      incomePage = 1;
+      loadIncomeData(false, false);
+    }
   }
 }
 
@@ -288,6 +309,498 @@ function changePageIncome(dir) {
 }
 
 // ------------------------------------------------------------------------------
+// 📊 2B. INTEGRATED MAIN INCOME REPORTS (Income Detail, Income Summary, Income Student)
+// ------------------------------------------------------------------------------
+
+function syncIncomeReportSubTabsUi() {
+  const tabs = ['detail', 'summary', 'student'];
+  tabs.forEach((key) => {
+    const btn = document.getElementById(`inc-rep-tab-${key}`);
+    if (!btn) return;
+    const isActive = incRepActiveTab === key;
+    btn.className = `inc-rep-sub-tab w-full px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
+      isActive
+        ? 'bg-sky-500/10 text-white shadow-sm'
+        : 'text-slate-400 hover:text-white hover:bg-slate-800/30'
+    }`;
+    btn.style.border = isActive ? '1.5px solid #38bdf8' : 'none';
+  });
+
+  const gradeWrap = document.getElementById('inc-rep-grade-wrap');
+  if (gradeWrap) {
+    gradeWrap.classList.toggle('hidden', !(isIncomeReportsActive() && incRepActiveTab === 'detail'));
+  }
+}
+
+function toggleIncomeReportsMode(forceState) {
+  const ledgerWrap = document.getElementById('inc-ledger-view-wrap');
+  const repWrap = document.getElementById('inc-reports-view-wrap');
+  const btn = document.getElementById('inc-btn-reports');
+  if (!ledgerWrap || !repWrap) return;
+
+  const nextActive = typeof forceState === 'boolean' ? forceState : repWrap.classList.contains('hidden');
+
+  ledgerWrap.classList.toggle('hidden', nextActive);
+  repWrap.classList.toggle('hidden', !nextActive);
+  if (btn) btn.classList.toggle('is-active', nextActive);
+
+  syncIncomeReportSubTabsUi();
+
+  if (nextActive) {
+    loadIncomeReportTab(false);
+  }
+}
+
+function switchIncomeReportTab(tabKey) {
+  incRepActiveTab = ['detail', 'summary', 'student'].includes(tabKey) ? tabKey : 'detail';
+  incRepPage = 1;
+  syncIncomeReportSubTabsUi();
+  loadIncomeReportTab(false);
+}
+
+function onIncomeReportGradeChange() {
+  incRepPage = 1;
+  loadIncomeReportTab(false);
+}
+
+function changeIncomeReportPage(dir) {
+  const totalPages = Math.max(1, Math.ceil(incRepTotalRows / incRepLimit));
+  const nextPage = incRepPage + dir;
+  if (nextPage >= 1 && nextPage <= totalPages) {
+    incRepPage = nextPage;
+    loadIncomeReportTab(false);
+  }
+}
+
+async function loadIncomeReportTab(forceRefresh = false) {
+  const box = document.getElementById('inc-rep-content-container');
+  if (!box) return;
+
+  const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
+  box.innerHTML = '<div class="text-center py-12 text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Report ပြုစုနေပါသည်...</div>';
+  if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
+
+  try {
+    const selectedFy = ensureIncomeFyFilterDropdown();
+    const searchVal = (document.getElementById('income-search')?.value || '').trim();
+    const dateFrom = document.getElementById('income-date-from')?.value || '';
+    const dateTo = document.getElementById('income-date-to')?.value || '';
+
+    if (incRepActiveTab === 'detail') {
+      const gradeVal = document.getElementById('inc-rep-grade-filter')?.value || 'ALL';
+      const grade = gradeVal === 'ALL' ? '' : gradeVal;
+
+      const res = await window.callApi('getIncomeDetailReportData', {
+        fy: selectedFy,
+        grade,
+        searchVal,
+        page: incRepPage,
+        limit: incRepLimit,
+        forceRefresh: Boolean(forceRefresh)
+      }, 'POST');
+
+      if (!res || !res.success) throw new Error(res?.message || 'Income Detail Report ရယူ၍ မရပါ။');
+      incRepTotalRows = Number(res.totalRows || 0);
+      incRepModel = { tab: 'detail', res };
+      renderIncomeDetailReport(box, res);
+    } else if (incRepActiveTab === 'summary') {
+      const res = await window.callApi('getMonthlyIncomeReportData', {
+        fy: selectedFy,
+        forceRefresh: Boolean(forceRefresh)
+      }, 'POST');
+
+      if (!res || !res.success) throw new Error(res?.message || 'Income Summary Report ရယူ၍ မရပါ။');
+      incRepModel = { tab: 'summary', res };
+      renderIncomeSummaryReport(box, res);
+    } else if (incRepActiveTab === 'student') {
+      const curAcadFy = window.Utils?.getCurrentAcademicYear ? window.Utils.getCurrentAcademicYear() : '2026-2027';
+      const cleanSel = String(selectedFy || '').replace(/^FY\s*/i, '').trim();
+      const startY = parseInt(String(curAcadFy).split('-')[0], 10) || 2026;
+      const defaultPrev = `${startY - 1}-${startY}`;
+      const compareFy = (!cleanSel || cleanSel === curAcadFy) ? defaultPrev : cleanSel;
+
+      const res = await window.callApi('getIncomeStudentReportData', {
+        fy: compareFy,
+        compareFy,
+        dateFrom,
+        dateTo,
+        forceRefresh: Boolean(forceRefresh)
+      }, 'POST');
+
+      if (!res || !res.success) throw new Error(res?.message || 'Income Student Report ရယူ၍ မရပါ။');
+      incRepModel = { tab: 'student', res };
+      renderIncomeStudentReport(box, res);
+    }
+  } catch (err) {
+    console.error('[IncomeReports] error:', err);
+    incRepModel = null;
+    box.innerHTML = `<div class="p-4 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs"><i class="fa-solid fa-triangle-exclamation mr-2"></i>Report Error: ${esc(err.message)}</div>`;
+    if (typeof window.showToast === 'function') window.showToast('ERROR', 'Report Error: ' + err.message);
+  } finally {
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
+  }
+}
+
+function formatReportCell(v, header, isTotal = false) {
+  const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
+  const fmtMoney = (n) => (window.Utils ? window.Utils.formatMoney(n, 0) : Number(n).toLocaleString('en-US'));
+  const rawCols = /^(NO|ID|FYID|FY)$/i;
+  const isRaw = rawCols.test(String(header || '').trim());
+
+  if (typeof v === 'number' && !isRaw) {
+    return `<td class="px-3 py-1.5 text-right font-mono whitespace-nowrap ${isTotal ? 'font-extrabold text-white' : 'text-slate-200'}">${esc(fmtMoney(v))}</td>`;
+  }
+  return `<td class="px-3 py-1.5 whitespace-nowrap ${isTotal ? 'font-extrabold text-white' : 'text-slate-300'}">${esc(v)}</td>`;
+}
+
+function renderMatrixSectionHtml(title, headers, rows, totalRow) {
+  const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
+  const rawCols = /^(NO|ID|FYID|FY|STUDENT NAME|CLASS|STATUS|PROMO|JOIN DATE|TRANSFER MONTH|ACCOUNT \/ CATEGORY)$/i;
+
+  const headHtml = (headers || []).map((h) => {
+    const align = rawCols.test(String(h || '').trim()) ? 'text-left' : 'text-right';
+    return `<th class="px-3 py-2.5 ${align} text-[10px] font-extrabold uppercase tracking-wider text-slate-400 whitespace-nowrap">${esc(h)}</th>`;
+  }).join('');
+
+  const bodyHtml = (rows || []).map((r) => {
+    const arr = Array.isArray(r) ? r : Object.values(r);
+    return `<tr class="border-t border-slate-800/70 hover:bg-slate-800/30">${arr.map((v, i) => formatReportCell(v, headers[i], false)).join('')}</tr>`;
+  }).join('') || `<tr><td colspan="${Math.max(1, (headers || []).length)}" class="px-3 py-6 text-center text-slate-500">ဒေတာ မရှိပါ။</td></tr>`;
+
+  let footHtml = '';
+  if (totalRow) {
+    const arr = Array.isArray(totalRow) ? totalRow : Object.values(totalRow);
+    footHtml = `<tfoot><tr class="border-t-2 border-slate-600 bg-[#0e172a]">${arr.map((v, i) => formatReportCell(v, headers[i], true)).join('')}</tr></tfoot>`;
+  }
+
+  return `
+    <div class="mb-5 last:mb-0">
+      ${title ? `<h4 class="text-xs font-black uppercase tracking-wider text-sky-300 mb-2">${esc(title)}</h4>` : ''}
+      <div class="overflow-x-auto rounded-xl border border-slate-800">
+        <table class="w-full text-xs">
+          <thead class="bg-[#0e172a]"><tr>${headHtml}</tr></thead>
+          <tbody>${bodyHtml}</tbody>
+          ${footHtml}
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderIncomeDetailReport(box, res) {
+  const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
+  const page = Number(res.page || 1);
+  const limit = Number(res.limit || incRepLimit);
+  const total = Number(res.totalRows || 0);
+  const pages = Math.max(1, Math.ceil(total / limit));
+
+  box.innerHTML = `
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+        <h3 class="text-sm font-black text-white flex items-center">
+          <i class="fa-solid fa-table-cells text-sky-400 mr-2"></i>
+          Income Detail (InDetail) — ${esc(res.fy || '')}
+        </h3>
+        <span class="text-xs font-mono text-slate-400">စုစုပေါင်း ${esc(total)} ဦး · စာမျက်နှာ ${page}/${pages}</span>
+      </div>
+
+      ${renderMatrixSectionHtml('', res.headers || [], res.data || [], res.grandTotalRow || null)}
+
+      <div class="flex items-center justify-between text-xs text-slate-400 pt-1">
+        <span>Showing ${total === 0 ? 0 : ((page - 1) * limit + 1)} to ${Math.min(page * limit, total)} of ${total} students</span>
+        <div class="flex gap-2">
+          <button type="button" onclick="changeIncomeReportPage(-1)" class="g-act-btn border border-slate-800" ${page <= 1 ? 'disabled style="opacity:0.35;pointer-events:none;"' : ''}>
+            <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+          </button>
+          <button type="button" onclick="changeIncomeReportPage(1)" class="g-act-btn border border-slate-800" ${page >= pages ? 'disabled style="opacity:0.35;pointer-events:none;"' : ''}>
+            Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderIncomeSummaryReport(box, res) {
+  const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
+  const t1 = res.table1 || {};
+  const t2 = res.table2 || {};
+
+  box.innerHTML = `
+    <div class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+        <h3 class="text-sm font-black text-white flex items-center">
+          <i class="fa-solid fa-chart-pie text-purple-400 mr-2"></i>
+          Income Summary (InRep) — ${esc(res.fy || '')}
+        </h3>
+      </div>
+
+      ${renderMatrixSectionHtml('1. Account (Sub-Category) အလိုက် လစဉ်ဝင်ငွေ', t1.headers || [], t1.data || [], t1.totalRow || null)}
+      ${renderMatrixSectionHtml('2. Student Category အလိုက် လစဉ်ဝင်ငွေ', t2.headers || [], t2.data || [], t2.totalRow || null)}
+    </div>
+  `;
+}
+
+function renderIncomeStudentReport(box, res) {
+  const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
+  const fmtMoney = (n) => {
+    const v = Number(n || 0);
+    return v === 0 ? '-' : (window.Utils ? window.Utils.formatMoney(v, 0) : v.toLocaleString('en-US'));
+  };
+  const fmtTot = (n) => (window.Utils ? window.Utils.formatMoney(Number(n || 0), 0) : Number(n || 0).toLocaleString('en-US'));
+
+  const comp = res.comparison || {};
+  const selFy = comp.dropdownFy || '';
+  const curFy = comp.currentFy || '';
+  const rows = comp.rows || [];
+  const totSel = comp.totals?.selected || {};
+  const totCur = comp.totals?.current || {};
+
+  // Table 1: Category Income Comparison (Previous/Selected FY vs Current FY)
+  const t1Body = rows.map((r) => {
+    const s = r.selected || {};
+    const c = r.current || {};
+    return `
+      <tr class="hover:bg-slate-800/30 text-slate-300">
+        <td class="text-center font-mono text-slate-500">${r.no}</td>
+        <td class="font-bold text-slate-100 whitespace-nowrap">${esc(r.className)}</td>
+        <td class="text-right font-mono">${fmtMoney(s.act_b)}</td>
+        <td class="text-right font-mono">${fmtMoney(s.act_sb)}</td>
+        <td class="text-right font-mono">${fmtMoney(s.act_ds)}</td>
+        <td class="text-right font-mono font-bold text-emerald-400">${fmtMoney(s.act_cat_tot)}</td>
+        <td class="text-right font-mono text-slate-400">${fmtMoney(s.inact_b)}</td>
+        <td class="text-right font-mono text-slate-400">${fmtMoney(s.inact_sb)}</td>
+        <td class="text-right font-mono text-slate-400">${fmtMoney(s.inact_ds)}</td>
+        <td class="text-right font-mono font-bold text-rose-400">${fmtMoney(s.inact_cat_tot)}</td>
+        <td class="text-right font-mono rep-cell-cur">${fmtMoney(c.act_b)}</td>
+        <td class="text-right font-mono rep-cell-cur">${fmtMoney(c.act_sb)}</td>
+        <td class="text-right font-mono rep-cell-cur">${fmtMoney(c.act_ds)}</td>
+        <td class="text-right font-mono font-bold text-emerald-300 rep-cell-cur">${fmtMoney(c.act_cat_tot)}</td>
+        <td class="text-right font-mono text-slate-400 rep-cell-cur">${fmtMoney(c.inact_b)}</td>
+        <td class="text-right font-mono text-slate-400 rep-cell-cur">${fmtMoney(c.inact_sb)}</td>
+        <td class="text-right font-mono text-slate-400 rep-cell-cur">${fmtMoney(c.inact_ds)}</td>
+        <td class="text-right font-mono font-bold text-rose-300 rep-cell-cur">${fmtMoney(c.inact_cat_tot)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  // Table 2: Gender Income Comparison (Previous/Selected FY vs Current FY)
+  const t2Body = rows.map((r) => {
+    const s = r.selected || {};
+    const c = r.current || {};
+    return `
+      <tr class="hover:bg-slate-800/30 text-slate-300">
+        <td class="text-center font-mono text-slate-500">${r.no}</td>
+        <td class="font-bold text-slate-100 whitespace-nowrap">${esc(r.className)}</td>
+        <td class="text-right font-mono">${fmtMoney(s.act_m)}</td>
+        <td class="text-right font-mono">${fmtMoney(s.act_f)}</td>
+        <td class="text-right font-mono font-bold text-emerald-400">${fmtMoney(s.act_gen_tot)}</td>
+        <td class="text-right font-mono text-slate-400">${fmtMoney(s.inact_m)}</td>
+        <td class="text-right font-mono text-slate-400">${fmtMoney(s.inact_f)}</td>
+        <td class="text-right font-mono font-bold text-rose-400">${fmtMoney(s.inact_gen_tot)}</td>
+        <td class="text-right font-mono rep-cell-cur">${fmtMoney(c.act_m)}</td>
+        <td class="text-right font-mono rep-cell-cur">${fmtMoney(c.act_f)}</td>
+        <td class="text-right font-mono font-bold text-emerald-300 rep-cell-cur">${fmtMoney(c.act_gen_tot)}</td>
+        <td class="text-right font-mono text-slate-400 rep-cell-cur">${fmtMoney(c.inact_m)}</td>
+        <td class="text-right font-mono text-slate-400 rep-cell-cur">${fmtMoney(c.inact_f)}</td>
+        <td class="text-right font-mono font-bold text-rose-300 rep-cell-cur">${fmtMoney(c.inact_gen_tot)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  box.innerHTML = `
+    <div class="space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+        <h3 class="text-sm font-black text-white flex items-center">
+          <i class="fa-solid fa-users-rectangle text-amber-400 mr-2"></i>
+          Income Student Comparison Report (MMK)
+        </h3>
+        <span class="text-xs font-mono font-bold text-sky-300">
+          FY ${esc(selFy)} vs FY ${esc(curFy)}
+        </span>
+      </div>
+
+      <!-- TABLE 1: BY CATEGORY (MMK) -->
+      <div class="space-y-2">
+        <h4 class="text-xs font-black uppercase tracking-wider text-sky-300">
+          1. Student Income by Category (Active &amp; Inactive — MMK)
+        </h4>
+        <div class="overflow-x-auto rounded-xl border border-slate-800">
+          <table class="w-full stu-rep-table border-collapse min-w-[1300px]">
+            <thead>
+              <tr>
+                <th rowspan="3" class="w-10">NO</th>
+                <th rowspan="3" class="rep-col-left min-w-[120px]">CLASS</th>
+                <th colspan="8" class="rep-fy-sel">FY ${esc(selFy)} (MMK)</th>
+                <th colspan="8" class="rep-fy-cur">FY ${esc(curFy)} (MMK)</th>
+              </tr>
+              <tr>
+                <th colspan="4" class="rep-sub-act">Active Students Income</th>
+                <th colspan="4" class="rep-sub-inact">Inactive / Transfer Income</th>
+                <th colspan="4" class="rep-sub-act">Active Students Income</th>
+                <th colspan="4" class="rep-sub-inact">Inactive / Transfer Income</th>
+              </tr>
+              <tr>
+                <th>Boarder</th><th>Semi</th><th>Day</th><th class="text-emerald-300">Total</th>
+                <th>Boarder</th><th>Semi</th><th>Day</th><th class="text-rose-300">Total</th>
+                <th>Boarder</th><th>Semi</th><th>Day</th><th class="text-emerald-300">Total</th>
+                <th>Boarder</th><th>Semi</th><th>Day</th><th class="text-rose-300">Total</th>
+              </tr>
+            </thead>
+            <tbody>${t1Body}</tbody>
+            <tfoot>
+              <tr>
+                <td colspan="2" class="text-white">Total (MMK)</td>
+                <td class="text-right font-mono">${fmtTot(totSel.act_b)}</td>
+                <td class="text-right font-mono">${fmtTot(totSel.act_sb)}</td>
+                <td class="text-right font-mono">${fmtTot(totSel.act_ds)}</td>
+                <td class="text-right font-mono text-emerald-400">${fmtTot(totSel.act_cat_tot)}</td>
+                <td class="text-right font-mono">${fmtTot(totSel.inact_b)}</td>
+                <td class="text-right font-mono">${fmtTot(totSel.inact_sb)}</td>
+                <td class="text-right font-mono">${fmtTot(totSel.inact_ds)}</td>
+                <td class="text-right font-mono text-rose-400">${fmtTot(totSel.inact_cat_tot)}</td>
+                <td class="text-right font-mono">${fmtTot(totCur.act_b)}</td>
+                <td class="text-right font-mono">${fmtTot(totCur.act_sb)}</td>
+                <td class="text-right font-mono">${fmtTot(totCur.act_ds)}</td>
+                <td class="text-right font-mono text-emerald-300">${fmtTot(totCur.act_cat_tot)}</td>
+                <td class="text-right font-mono">${fmtTot(totCur.inact_b)}</td>
+                <td class="text-right font-mono">${fmtTot(totCur.inact_sb)}</td>
+                <td class="text-right font-mono">${fmtTot(totCur.inact_ds)}</td>
+                <td class="text-right font-mono text-rose-300">${fmtTot(totCur.inact_cat_tot)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
+      <!-- TABLE 2: BY GENDER (MMK) -->
+      <div class="space-y-2">
+        <h4 class="text-xs font-black uppercase tracking-wider text-indigo-300">
+          2. Student Income by Gender (Active &amp; Inactive — MMK)
+        </h4>
+        <div class="overflow-x-auto rounded-xl border border-slate-800">
+          <table class="w-full stu-rep-table border-collapse min-w-[1050px]">
+            <thead>
+              <tr>
+                <th rowspan="3" class="w-10">NO</th>
+                <th rowspan="3" class="rep-col-left min-w-[120px]">CLASS</th>
+                <th colspan="6" class="rep-fy-sel">FY ${esc(selFy)} (MMK)</th>
+                <th colspan="6" class="rep-fy-cur">FY ${esc(curFy)} (MMK)</th>
+              </tr>
+              <tr>
+                <th colspan="3" class="rep-sub-act">Active Students Income</th>
+                <th colspan="3" class="rep-sub-inact">Inactive / Transfer Income</th>
+                <th colspan="3" class="rep-sub-act">Active Students Income</th>
+                <th colspan="3" class="rep-sub-inact">Inactive / Transfer Income</th>
+              </tr>
+              <tr>
+                <th>Male</th><th>Female</th><th class="text-emerald-300">Total</th>
+                <th>Male</th><th>Female</th><th class="text-rose-300">Total</th>
+                <th>Male</th><th>Female</th><th class="text-emerald-300">Total</th>
+                <th>Male</th><th>Female</th><th class="text-rose-300">Total</th>
+              </tr>
+            </thead>
+            <tbody>${t2Body}</tbody>
+            <tfoot>
+              <tr>
+                <td colspan="2" class="text-white">Total (MMK)</td>
+                <td class="text-right font-mono">${fmtTot(totSel.act_m)}</td>
+                <td class="text-right font-mono">${fmtTot(totSel.act_f)}</td>
+                <td class="text-right font-mono text-emerald-400">${fmtTot(totSel.act_gen_tot)}</td>
+                <td class="text-right font-mono">${fmtTot(totSel.inact_m)}</td>
+                <td class="text-right font-mono">${fmtTot(totSel.inact_f)}</td>
+                <td class="text-right font-mono text-rose-400">${fmtTot(totSel.inact_gen_tot)}</td>
+                <td class="text-right font-mono">${fmtTot(totCur.act_m)}</td>
+                <td class="text-right font-mono">${fmtTot(totCur.act_f)}</td>
+                <td class="text-right font-mono text-emerald-300">${fmtTot(totCur.act_gen_tot)}</td>
+                <td class="text-right font-mono">${fmtTot(totCur.inact_m)}</td>
+                <td class="text-right font-mono">${fmtTot(totCur.inact_f)}</td>
+                <td class="text-right font-mono text-rose-300">${fmtTot(totCur.inact_gen_tot)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function exportIncomeReportCsv() {
+  if (!incRepModel || !incRepModel.res) {
+    if (typeof window.showToast === 'function') window.showToast('ERROR', 'Export လုပ်ရန် Report ဒေတာ မရှိသေးပါ။');
+    return;
+  }
+
+  const safe = window.Utils ? window.Utils.safeCsvCell : (v => `"${String(v === null || v === undefined ? '' : v).replace(/"/g, '""')}"`);
+  const lines = [];
+  const pushRow = (arr) => lines.push(arr.map(safe).join(','));
+
+  if (incRepModel.tab === 'detail') {
+    const r = incRepModel.res;
+    if (r.headers) pushRow(r.headers);
+    (r.data || []).forEach(pushRow);
+    if (r.grandTotalRow) pushRow(r.grandTotalRow);
+  } else if (incRepModel.tab === 'summary') {
+    const r = incRepModel.res;
+    const t1 = r.table1 || {};
+    const t2 = r.table2 || {};
+    pushRow(['INCOME SUMMARY BY SUB-CATEGORY', r.fy || '']);
+    if (t1.headers) pushRow(t1.headers);
+    (t1.data || []).forEach(pushRow);
+    if (t1.totalRow) pushRow(t1.totalRow);
+    lines.push('');
+    pushRow(['INCOME SUMMARY BY CATEGORY', r.fy || '']);
+    if (t2.headers) pushRow(t2.headers);
+    (t2.data || []).forEach(pushRow);
+    if (t2.totalRow) pushRow(t2.totalRow);
+  } else if (incRepModel.tab === 'student') {
+    const comp = incRepModel.res.comparison || {};
+    const selFy = comp.dropdownFy || '';
+    const curFy = comp.currentFy || '';
+    pushRow(['INCOME STUDENT COMPARISON (BY CATEGORY - MMK)', `FY ${selFy} vs FY ${curFy}`]);
+    pushRow([
+      'NO', 'CLASS',
+      `${selFy} Act Boarder`, `${selFy} Act Semi`, `${selFy} Act Day`, `${selFy} Act Total`,
+      `${selFy} Inact Boarder`, `${selFy} Inact Semi`, `${selFy} Inact Day`, `${selFy} Inact Total`,
+      `${curFy} Act Boarder`, `${curFy} Act Semi`, `${curFy} Act Day`, `${curFy} Act Total`,
+      `${curFy} Inact Boarder`, `${curFy} Inact Semi`, `${curFy} Inact Day`, `${curFy} Inact Total`
+    ]);
+    (comp.rows || []).forEach((r) => {
+      const s = r.selected || {}, c = r.current || {};
+      pushRow([
+        r.no, r.className,
+        s.act_b, s.act_sb, s.act_ds, s.act_cat_tot,
+        s.inact_b, s.inact_sb, s.inact_ds, s.inact_cat_tot,
+        c.act_b, c.act_sb, c.act_ds, c.act_cat_tot,
+        c.inact_b, c.inact_sb, c.inact_ds, c.inact_cat_tot
+      ]);
+    });
+    lines.push('');
+    pushRow(['INCOME STUDENT COMPARISON (BY GENDER - MMK)', `FY ${selFy} vs FY ${curFy}`]);
+    pushRow([
+      'NO', 'CLASS',
+      `${selFy} Act Male`, `${selFy} Act Female`, `${selFy} Act Total`,
+      `${selFy} Inact Male`, `${selFy} Inact Female`, `${selFy} Inact Total`,
+      `${curFy} Act Male`, `${curFy} Act Female`, `${curFy} Act Total`,
+      `${curFy} Inact Male`, `${curFy} Inact Female`, `${curFy} Inact Total`
+    ]);
+    (comp.rows || []).forEach((r) => {
+      const s = r.selected || {}, c = r.current || {};
+      pushRow([
+        r.no, r.className,
+        s.act_m, s.act_f, s.act_gen_tot, s.inact_m, s.inact_f, s.inact_gen_tot,
+        c.act_m, c.act_f, c.act_gen_tot, c.inact_m, c.inact_f, c.inact_gen_tot
+      ]);
+    });
+  }
+
+  const todayStr = window.Utils?.getMMTDateString ? window.Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
+  if (window.Utils?.downloadCsvFile) {
+    window.Utils.downloadCsvFile(`income_report_${incRepModel.tab}_${todayStr}.csv`, lines.join('\n'));
+  }
+}
+
+// ------------------------------------------------------------------------------
 // 🎓 3. LIVE STUDENT RADAR & AUT AMOUNT PRICING ENGINE
 // ------------------------------------------------------------------------------
 
@@ -344,7 +857,6 @@ async function onStudentIdOrFYChangeIncome() {
     } catch (e) { }
   }
 
-  // Offline / Cache fallback
   if (!student) {
     if (!studentsByFyCache[fyVal]) {
       try {
@@ -534,7 +1046,6 @@ async function populateDropdownsIncome(existingCategory = '', existingSubCategor
     `;
   }
 
-  // Dynamic COA Combobox Integration (Scoped to 'INCOME')
   if (window.COAUI?.bindCoaPicker) {
     await window.COAUI.bindCoaPicker({
       bookScope: 'INCOME',
@@ -545,7 +1056,7 @@ async function populateDropdownsIncome(existingCategory = '', existingSubCategor
       typeDisplayId: 'inc-account-type',
       defaultCategory: existingCategory || 'Boarder',
       defaultSubCategory: existingSubCategory || 'Registration',
-      onChange: async (matchedAcc, cat, sub) => {
+      onChange: async () => {
         await onSubCategoryOrCategoryChangeIncome();
       }
     });
@@ -683,6 +1194,7 @@ async function saveIncomeForm(e) {
       }
       if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
       await loadIncomeData(true, true);
+      if (isIncomeReportsActive()) await loadIncomeReportTab(true);
     } else {
       throw new Error(res?.message || "သိမ်းဆည်းမှု မအောင်မြင်ပါ။");
     }
@@ -760,6 +1272,7 @@ async function deleteIncomeEntry(uniqueId) {
       if (typeof window.showToast === 'function') window.showToast("SUCCESS", "ဝင်ငွေစာရင်း ဖျက်သိမ်းခြင်း အောင်မြင်ပါသည်။");
       if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
       await loadIncomeData(true, true);
+      if (isIncomeReportsActive()) await loadIncomeReportTab(true);
     } else {
       throw new Error(res?.message || "ဖျက်သိမ်းမှု မအောင်မြင်ပါ။");
     }
@@ -963,7 +1476,7 @@ window.onFyFilterChangeIncome = onFyFilterChangeIncome;
 
 window.onStudentIdOrFYChangeIncome = onStudentIdOrFYChangeIncome;
 window.onSubCategoryOrCategoryChangeIncome = onSubCategoryOrCategoryChangeIncome;
-window.onAccountNameOrCategoryChangeIncome = onSubCategoryOrCategoryChangeIncome; // Backward compatibility
+window.onAccountNameOrCategoryChangeIncome = onSubCategoryOrCategoryChangeIncome;
 window.toggleSplitPaymentIncome = toggleSplitPaymentIncome;
 window.updateSplitAmountsIncome = updateSplitAmountsIncome;
 
@@ -975,3 +1488,12 @@ window.deleteIncomeEntry = deleteIncomeEntry;
 window.printInvoice = printInvoice;
 window.exportToCSVIncome = exportToCSVIncome;
 window.preloadPromotionMatrix = preloadPromotionMatrix;
+
+// Integrated Reports Exports
+window.isIncomeReportsActive = isIncomeReportsActive;
+window.toggleIncomeReportsMode = toggleIncomeReportsMode;
+window.switchIncomeReportTab = switchIncomeReportTab;
+window.loadIncomeReportTab = loadIncomeReportTab;
+window.onIncomeReportGradeChange = onIncomeReportGradeChange;
+window.changeIncomeReportPage = changeIncomeReportPage;
+window.exportIncomeReportCsv = exportIncomeReportCsv;
