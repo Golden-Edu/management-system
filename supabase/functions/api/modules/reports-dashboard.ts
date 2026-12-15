@@ -25,45 +25,173 @@ function countUnknownGenderRows(rows: any[] = []) {
 
 export async function getDashboardData(db: any, body: any = {}) {
   try {
-    const activeFy = normalizeFyClean(body.fy || getCurrentAcademicYear());
-    const fyPrefixed = `FY ${activeFy}`;
+    const rawFy = String(body.fy || "").trim();
+    const isAllFy = rawFy.toLowerCase() === "all";
+    const activeFy = isAllFy ? "" : normalizeFyClean(rawFy || getCurrentAcademicYear());
+    const fyPrefixed = isAllFy ? "" : `FY ${activeFy}`;
+    const demoFy = isAllFy ? normalizeFyClean(getCurrentAcademicYear()) : activeFy;
+
+    const dateFrom = String(body.dateFrom || body.fromDate || "").trim();
+    const dateTo = String(body.dateTo || body.toDate || "").trim();
+    const hasDateFilter = Boolean(dateFrom || dateTo);
 
     const todayMmt = getMyanmarDateString();
     const todayMs = new Date(`${todayMmt}T00:00:00Z`).getTime();
     const sevenDaysAgo = new Date(todayMs - 6 * 86400000).toISOString().slice(0, 10);
 
-    const batchResults = await db.batch([
-      // [0] Materialized Ledger Meta Stats for Active FY
-      db.prepare(`
-        SELECT table_name, total_rows, total_debit, total_credit
-        FROM ledger_meta_stats
-        WHERE (table_name IN ('income', 'bank', 'cash', 'office', 'kitchen', 'payroll', 'ca_bank', 'ca_cash', 'ca_office', 'ca_kitchen', 'ca_payroll') AND fy = ?)
-           OR (table_name = 'student_money' AND fy = ?)
-      `).bind(fyPrefixed, activeFy),
+    const trendStart = dateFrom || sevenDaysAgo;
+    const trendEnd = dateTo || todayMmt;
 
-      // [1] COA-Driven All-Time Receivables, Loans & HR Interest/Other
+    // 1. Period Flow Filters (for Revenue, Expense, Chart)
+    const periodClauses: string[] = [];
+    const periodParams: any[] = [];
+    if (!isAllFy) {
+      periodClauses.push(`d.fy = ?`);
+      periodParams.push(fyPrefixed);
+    }
+    if (dateFrom) {
+      periodClauses.push(`d.date >= ?`);
+      periodParams.push(dateFrom);
+    }
+    if (dateTo) {
+      periodClauses.push(`d.date <= ?`);
+      periodParams.push(dateTo);
+    }
+    const periodWhereSql = periodClauses.length > 0 ? `AND ${periodClauses.join(" AND ")}` : "";
+
+    // 2. As-Of Balance Filters (for Receivables & Payables up to dateTo)
+    const asOfJoinClauses: string[] = [];
+    const asOfJoinParams: any[] = [];
+    if (!isAllFy) {
+      asOfJoinClauses.push(`d.fy = ?`);
+      asOfJoinParams.push(fyPrefixed);
+    }
+    if (dateTo) {
+      asOfJoinClauses.push(`d.date <= ?`);
+      asOfJoinParams.push(dateTo);
+    }
+    const asOfJoinSql = asOfJoinClauses.length > 0 ? `AND ${asOfJoinClauses.join(" AND ")}` : "";
+
+    // 3. Trend Chart Filters
+    const trendClauses: string[] = [`d.date >= ?`, `d.date <= ?`, `c.is_pl_impact = 1`];
+    const trendParams: any[] = [trendStart, trendEnd];
+    if (!isAllFy) {
+      trendClauses.push(`d.fy = ?`);
+      trendParams.push(fyPrefixed);
+    }
+
+    // 4. Direct Table Filters for HR Breakdown & Office Liabilities (As-Of dateTo)
+    const directClauses: string[] = [];
+    const directParams: any[] = [];
+    if (!isAllFy) {
+      directClauses.push(`fy = ?`);
+      directParams.push(fyPrefixed);
+    }
+    if (dateTo) {
+      directClauses.push(`date <= ?`);
+      directParams.push(dateTo);
+    }
+    const directWhereSql = directClauses.length > 0 ? `WHERE ${directClauses.join(" AND ")}` : "";
+
+    // 5. Ledger Balances Query (Fast Meta Stats when no dateTo, or Direct Sum As-Of dateTo)
+    const ledgerTables = [
+      "bank", "cash", "office", "kitchen", "payroll",
+      "ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll"
+    ];
+
+    const balanceBatchStmts: any[] = [];
+    if (!hasDateFilter) {
+      if (isAllFy) {
+        balanceBatchStmts.push(
+          db.prepare(`
+            SELECT table_name,
+                   COALESCE(SUM(total_rows), 0) as total_rows,
+                   COALESCE(SUM(total_debit), 0) as total_debit,
+                   COALESCE(SUM(total_credit), 0) as total_credit
+            FROM ledger_meta_stats
+            WHERE table_name IN ('income', 'bank', 'cash', 'office', 'kitchen', 'payroll', 'ca_bank', 'ca_cash', 'ca_office', 'ca_kitchen', 'ca_payroll', 'student_money')
+            GROUP BY table_name
+          `)
+        );
+      } else {
+        balanceBatchStmts.push(
+          db.prepare(`
+            SELECT table_name, total_rows, total_debit, total_credit
+            FROM ledger_meta_stats
+            WHERE (table_name IN ('income', 'bank', 'cash', 'office', 'kitchen', 'payroll', 'ca_bank', 'ca_cash', 'ca_office', 'ca_kitchen', 'ca_payroll') AND fy = ?)
+               OR (table_name = 'student_money' AND fy = ?)
+          `).bind(fyPrefixed, activeFy)
+        );
+      }
+    } else {
+      // As-Of Date Balances directly on ledgers
+      for (const tbl of ledgerTables) {
+        balanceBatchStmts.push(
+          db.prepare(`SELECT '${tbl}' as table_name, COUNT(id) as cnt, COALESCE(SUM(debit), 0) as deb, COALESCE(SUM(credit), 0) as cred FROM ${tbl} ${directWhereSql}`).bind(...directParams)
+        );
+      }
+      // Student Money As-Of Date
+      const smClauses: string[] = [];
+      const smParams: any[] = [];
+      if (!isAllFy) { smClauses.push(`fy = ?`); smParams.push(activeFy); }
+      if (dateTo)   { smClauses.push(`date <= ?`); smParams.push(dateTo); }
+      const smWhere = smClauses.length > 0 ? `WHERE ${smClauses.join(" AND ")}` : "";
+      balanceBatchStmts.push(
+        db.prepare(`SELECT 'student_money' as table_name, COUNT(id) as cnt, COALESCE(SUM(CASE WHEN COALESCE(student_id, 0) > 0 THEN debit ELSE 0 END), 0) as deb, COALESCE(SUM(CASE WHEN COALESCE(student_id, 0) > 0 THEN credit ELSE 0 END), 0) as cred FROM student_money ${smWhere}`).bind(...smParams)
+      );
+      // Period Income (for fallback)
+      const incClauses: string[] = [];
+      const incParams: any[] = [];
+      if (!isAllFy) { incClauses.push(`fy = ?`); incParams.push(fyPrefixed); }
+      if (dateFrom) { incClauses.push(`date >= ?`); incParams.push(dateFrom); }
+      if (dateTo)   { incClauses.push(`date <= ?`); incParams.push(dateTo); }
+      const incWhere = incClauses.length > 0 ? `WHERE ${incClauses.join(" AND ")}` : "";
+      balanceBatchStmts.push(
+        db.prepare(`SELECT 'income' as table_name, COUNT(id) as cnt, COALESCE(SUM(debit), 0) as deb, COALESCE(SUM(credit), 0) as cred FROM income ${incWhere}`).bind(...incParams)
+      );
+    }
+
+    const coreBatch = [
+      // [0] Dynamic COA Receivables (account_type = 'ASSET' -> Credit - Debit)
       db.prepare(`
-        SELECT c.report_group,
+        SELECT c.id, c.account_code, c.category, c.sub_category, c.report_group,
                COALESCE(SUM(d.total_debit), 0) as deb,
                COALESCE(SUM(d.total_credit), 0) as cred
-        FROM daily_coa_summary d
-        INNER JOIN coa_accounts c ON d.coa_id = c.id
-        WHERE c.report_group IN ('BANK_LOAN', 'CASH_LOAN', 'ADV_SNACK', 'ADV_UNIFORM', 'ADV_OTHER', 'HR_INTEREST', 'HR_OTHER')
-        GROUP BY c.report_group
-      `),
+        FROM coa_accounts c
+        LEFT JOIN daily_coa_summary d
+          ON d.coa_id = c.id
+          ${asOfJoinSql}
+        WHERE c.account_type = 'ASSET' AND c.is_active = 1
+        GROUP BY c.id, c.account_code, c.category, c.sub_category, c.report_group
+        ORDER BY c.account_code ASC, c.id ASC
+      `).bind(...asOfJoinParams),
 
-      // [2] Active-FY P&L Impact Summary via `daily_coa_summary`
+      // [1] Dynamic COA Payables (account_type = 'LIABILITY' -> Debit - Credit)
       db.prepare(`
-        SELECT c.account_type, c.is_pl_impact,
+        SELECT c.id, c.account_code, c.category, c.sub_category, c.report_group,
                COALESCE(SUM(d.total_debit), 0) as deb,
                COALESCE(SUM(d.total_credit), 0) as cred
+        FROM coa_accounts c
+        LEFT JOIN daily_coa_summary d
+          ON d.coa_id = c.id
+          ${asOfJoinSql}
+        WHERE c.account_type = 'LIABILITY' AND c.is_active = 1
+        GROUP BY c.id, c.account_code, c.category, c.sub_category, c.report_group
+        ORDER BY c.account_code ASC, c.id ASC
+      `).bind(...asOfJoinParams),
+
+      // [2] Period P&L Impact Summary via `daily_coa_summary`
+      db.prepare(`
+        SELECT c.account_type,
+               COALESCE(SUM(CASE WHEN d.book_code = 'INCOME' THEN (d.total_credit - d.total_debit) ELSE (d.total_debit - d.total_credit) END), 0) as rev_net,
+               COALESCE(SUM(d.total_credit - d.total_debit), 0) as exp_net
         FROM daily_coa_summary d
         INNER JOIN coa_accounts c ON d.coa_id = c.id
-        WHERE d.fy = ? AND c.is_pl_impact = 1
-        GROUP BY c.account_type, c.is_pl_impact
-      `).bind(fyPrefixed),
+        WHERE c.is_pl_impact = 1 ${periodWhereSql}
+        GROUP BY c.account_type
+      `).bind(...periodParams),
 
-      // [3] Last 7 Days P&L Trend via `daily_coa_summary`
+      // [3] Cashflow Trend Chart via `daily_coa_summary`
       db.prepare(`
         SELECT d.date,
                COALESCE(SUM(CASE WHEN c.account_type = 'REVENUE' AND d.book_code = 'INCOME' THEN (d.total_credit - d.total_debit)
@@ -72,22 +200,28 @@ export async function getDashboardData(db: any, body: any = {}) {
                COALESCE(SUM(CASE WHEN c.account_type = 'EXPENSE' THEN (d.total_credit - d.total_debit) ELSE 0 END), 0) as expense
         FROM daily_coa_summary d
         INNER JOIN coa_accounts c ON d.coa_id = c.id
-        WHERE d.date >= ? AND d.date <= ? AND c.is_pl_impact = 1
+        WHERE ${trendClauses.join(" AND ")}
         GROUP BY d.date
         ORDER BY d.date ASC
-      `).bind(sevenDaysAgo, todayMmt),
+        LIMIT 31
+      `).bind(...trendParams),
 
       // [4] Office Unpaid Liabilities Column Aggregate
-      db.prepare(`SELECT COALESCE(SUM(COALESCE(liabilities, 0)), 0) as "allLiab" FROM office`),
+      db.prepare(`SELECT COALESCE(SUM(COALESCE(liabilities, 0)), 0) as "allLiab" FROM office ${directWhereSql}`).bind(...directParams),
 
-      // [5] Payroll Accrued Unpaid Bonus + Fund Aggregate
-      db.prepare(`SELECT COALESCE(SUM(COALESCE(unpaid_bonus, 0) + COALESCE(unpaid_fund, 0)), 0) as "hrUnpaidTotal" FROM payroll`),
+      // [5] HR Payroll 5-Item Breakdown
+      db.prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(category, ''))) = 'opening' THEN (debit - credit) ELSE 0 END), 0) as opening,
+          COALESCE(SUM(COALESCE(unpaid_bonus, 0)), 0) as "unpaidBonus",
+          COALESCE(SUM(COALESCE(unpaid_fund, 0)), 0) as "unpaidFund",
+          COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(category, ''))) LIKE '%interest%' THEN (debit - credit) ELSE 0 END), 0) as "bankInterest",
+          COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(category, ''))) IN ('other', 'others') THEN (debit - credit) ELSE 0 END), 0) as others
+        FROM payroll
+        ${directWhereSql}
+      `).bind(...directParams),
 
-      // [6] Promotion & [7] Uniform Counts
-      db.prepare(`SELECT COUNT(id) as cnt FROM promotion WHERE fy = ?`).bind(activeFy),
-      db.prepare(`SELECT COUNT(product_id) as cnt FROM uniform_ledger`),
-
-      // [8] Student Active Demographics
+      // [6] Student Active Demographics
       db.prepare(`
         SELECT
           COUNT(id) as "totalCnt",
@@ -105,9 +239,9 @@ export async function getDashboardData(db: any, body: any = {}) {
             THEN 1 ELSE 0 END), 0) as "femaleCnt"
         FROM student
         WHERE fy = ?
-      `).bind(activeFy),
+      `).bind(demoFy),
 
-      // [9] Staff Full-Time Demographics
+      // [7] Staff Full-Time Demographics
       db.prepare(`
         SELECT
           COUNT(id) as "activeCnt",
@@ -121,7 +255,7 @@ export async function getDashboardData(db: any, body: any = {}) {
         WHERE status = 'Active' AND COALESCE(resigned_date, '') = ''
       `),
 
-      // [10] Staff Part-Time Demographics
+      // [8] Staff Part-Time Demographics
       db.prepare(`
         SELECT
           COUNT(id) as "activeCnt",
@@ -134,80 +268,160 @@ export async function getDashboardData(db: any, body: any = {}) {
         FROM staff_parttime
         WHERE status = 'Active' AND COALESCE(resigned_date, '') = ''
       `)
-    ]);
+    ];
 
-    const firstRow = (idx: number) => (batchResults[idx]?.results?.[0] || {});
+    const allResults = await db.batch([...coreBatch, ...balanceBatchStmts]);
+    const coreCount = coreBatch.length;
+    const firstRow = (idx: number) => (allResults[idx]?.results?.[0] || {});
 
-    const metaRows = batchResults[0]?.results || [];
-    const metaMap = new Map(metaRows.map((r: any) => [r.table_name, r]));
+    // Map Ledger Balances
+    const balMap = new Map<string, { deb: number; cred: number; rows: number }>();
+    if (!hasDateFilter) {
+      (allResults[coreCount]?.results || []).forEach((r: any) => {
+        balMap.set(r.table_name, {
+          deb: parseFloat(r.total_debit || 0),
+          cred: parseFloat(r.total_credit || 0),
+          rows: parseInt(r.total_rows || 0, 10)
+        });
+      });
+    } else {
+      for (let i = coreCount; i < allResults.length; i++) {
+        const r = allResults[i]?.results?.[0];
+        if (r && r.table_name) {
+          balMap.set(r.table_name, {
+            deb: parseFloat(r.deb || 0),
+            cred: parseFloat(r.cred || 0),
+            rows: parseInt(r.cnt || 0, 10)
+          });
+        }
+      }
+    }
 
-    const getMetaBal = (tbl: string) => {
-      const m: any = metaMap.get(tbl);
-      return m ? Math.round((parseFloat(m.total_debit || 0) - parseFloat(m.total_credit || 0)) * 100) / 100 : 0;
+    const getBal = (tbl: string) => {
+      const m = balMap.get(tbl);
+      return m ? Math.round((m.deb - m.cred) * 100) / 100 : 0;
     };
-    const getMetaExp = (tbl: string) => {
-      const m: any = metaMap.get(tbl);
-      return m ? parseFloat(m.total_credit || 0) : 0;
-    };
-    const getMetaCnt = (tbl: string) => {
-      const m: any = metaMap.get(tbl);
-      return m ? parseInt(m.total_rows || 0, 10) : 0;
+    const getExp = (tbl: string) => {
+      const m = balMap.get(tbl);
+      return m ? m.cred : 0;
     };
 
-    const incMeta: any = metaMap.get("income");
-    const totalIncome = incMeta
-      ? Math.round((parseFloat(incMeta.total_credit || 0) - parseFloat(incMeta.total_debit || 0)) * 100) / 100
-      : 0;
+    const bankBal = getBal("bank");
+    const cashBal = getBal("cash");
+    const officeBal = getBal("office");
+    const kitchenBal = getBal("kitchen");
+    const payrollBal = getBal("payroll");
+    const vaultBal = getBal("student_money");
 
-    const bankBal = getMetaBal("bank");
-    const cashBal = getMetaBal("cash");
-    const officeBal = getMetaBal("office");
-    const kitchenBal = getMetaBal("kitchen");
-    const payrollBal = getMetaBal("payroll");
-    const vaultBal = getMetaBal("student_money");
+    const caBankBal = getBal("ca_bank");
+    const caCashBal = getBal("ca_cash");
+    const caOfficeBal = getBal("ca_office");
+    const caKitchenBal = getBal("ca_kitchen");
+    const caPayrollBal = getBal("ca_payroll");
 
-    const totalExpense = Math.round((getMetaExp("office") + getMetaExp("kitchen") + getMetaExp("payroll")) * 100) / 100;
+    const dailyBalances = [
+      { key: "bank",    label: "1. Main Bank Book",    account: bankBal,    cashier: caBankBal,    diff: Math.round((bankBal - caBankBal) * 100) / 100 },
+      { key: "cash",    label: "2. Main Cash Book",    account: cashBal,    cashier: caCashBal,    diff: Math.round((cashBal - caCashBal) * 100) / 100 },
+      { key: "office",  label: "3. Office Exp Book",  account: officeBal,  cashier: caOfficeBal,  diff: Math.round((officeBal - caOfficeBal) * 100) / 100 },
+      { key: "kitchen", label: "4. Kitchen Exp Book", account: kitchenBal, cashier: caKitchenBal, diff: Math.round((kitchenBal - caKitchenBal) * 100) / 100 },
+      { key: "payroll", label: "5. HR Exp Book",      account: payrollBal, cashier: caPayrollBal, diff: Math.round((payrollBal - caPayrollBal) * 100) / 100 }
+    ];
+    const dailyBalancesTotal = {
+      account: Math.round((bankBal + cashBal + officeBal + kitchenBal + payrollBal) * 100) / 100,
+      cashier: Math.round((caBankBal + caCashBal + caOfficeBal + caKitchenBal + caPayrollBal) * 100) / 100,
+      diff: Math.round(((bankBal + cashBal + officeBal + kitchenBal + payrollBal) - (caBankBal + caCashBal + caOfficeBal + caKitchenBal + caPayrollBal)) * 100) / 100
+    };
+
+    // Income & Expense Fallback + P&L Impact
+    const incMeta = balMap.get("income");
+    const totalIncome = incMeta ? Math.round((incMeta.cred - incMeta.deb) * 100) / 100 : 0;
+    const totalExpense = Math.round((getExp("office") + getExp("kitchen") + getExp("payroll")) * 100) / 100;
     const netProfit = Math.round((totalIncome - totalExpense) * 100) / 100;
 
-    const coaGroupMap = new Map<string, { deb: number; cred: number }>();
-    (batchResults[1]?.results || []).forEach((r: any) => {
-      coaGroupMap.set(r.report_group, {
-        deb: parseFloat(r.deb || 0),
-        cred: parseFloat(r.cred || 0)
-      });
+    let plRevenue = 0;
+    let plExpense = 0;
+    (allResults[2]?.results || []).forEach((r: any) => {
+      if (r.account_type === "REVENUE") plRevenue += parseFloat(r.rev_net || 0);
+      if (r.account_type === "EXPENSE") plExpense += parseFloat(r.exp_net || 0);
     });
-    const getGroupDebMinusCred = (g: string) => {
-      const x = coaGroupMap.get(g);
-      return x ? Math.round((x.deb - x.cred) * 100) / 100 : 0;
+    plRevenue = Math.round(plRevenue * 100) / 100;
+    plExpense = Math.round(plExpense * 100) / 100;
+
+    // Dynamic COA Receivables (account_type = 'ASSET' -> Credit - Debit)
+    const receivableItems = (allResults[0]?.results || []).map((r: any) => {
+      const amt = Math.round((parseFloat(r.cred || 0) - parseFloat(r.deb || 0)) * 100) / 100;
+      const sub = String(r.sub_category || "").trim();
+      const label = (sub && sub.toLowerCase() !== "general" && sub.toLowerCase() !== String(r.category || "").toLowerCase())
+        ? `${r.category} — ${sub}`
+        : r.category;
+      return {
+        id: r.id,
+        accountCode: r.account_code,
+        category: r.category,
+        subCategory: sub,
+        reportGroup: r.report_group || "",
+        label,
+        amount: amt
+      };
+    });
+    const receivablesTotal = Math.round(receivableItems.reduce((acc: number, it: any) => acc + it.amount, 0) * 100) / 100;
+
+    // Dynamic COA Payables (account_type = 'LIABILITY' -> Debit - Credit) + Office Payables
+    const officeLiabilities = Math.round(parseFloat(firstRow(4).allLiab || 0) * 100) / 100;
+    const payableItems = (allResults[1]?.results || []).map((r: any) => {
+      const amt = Math.round((parseFloat(r.deb || 0) - parseFloat(r.cred || 0)) * 100) / 100;
+      const sub = String(r.sub_category || "").trim();
+      const label = (sub && sub.toLowerCase() !== "general" && sub.toLowerCase() !== String(r.category || "").toLowerCase())
+        ? `${r.category} — ${sub}`
+        : r.category;
+      return {
+        id: r.id,
+        accountCode: r.account_code,
+        category: r.category,
+        subCategory: sub,
+        reportGroup: r.report_group || "",
+        label,
+        amount: amt
+      };
+    });
+    payableItems.push({
+      id: 0,
+      accountCode: "",
+      category: "Office Payables",
+      subCategory: "Unpaid Liabilities",
+      reportGroup: "OFFICE_LIABILITIES",
+      label: "Office Payables",
+      amount: officeLiabilities,
+      isOfficePayable: true
+    });
+    const payablesTotal = Math.round(payableItems.reduce((acc: number, it: any) => acc + it.amount, 0) * 100) / 100;
+
+    // HR Payroll 5-Item Breakdown
+    const hrRow = firstRow(5);
+    const hrOpening = Math.round(parseFloat(hrRow.opening || 0) * 100) / 100;
+    const hrUnpaidBonus = Math.round(parseFloat(hrRow.unpaidBonus || 0) * 100) / 100;
+    const hrUnpaidFund = Math.round(parseFloat(hrRow.unpaidFund || 0) * 100) / 100;
+    const hrBankInterest = Math.round(parseFloat(hrRow.bankInterest || 0) * 100) / 100;
+    const hrOthers = Math.round(parseFloat(hrRow.others || 0) * 100) / 100;
+    const hrBreakdownTotal = Math.round((hrOpening + hrUnpaidBonus + hrUnpaidFund + hrBankInterest + hrOthers) * 100) / 100;
+
+    const hrPayrollBreakdown = {
+      opening: hrOpening,
+      unpaidBonus: hrUnpaidBonus,
+      unpaidFund: hrUnpaidFund,
+      bankInterest: hrBankInterest,
+      others: hrOthers,
+      total: hrBreakdownTotal
     };
-    const getGroupCredMinusDeb = (g: string) => {
-      const x = coaGroupMap.get(g);
-      return x ? Math.round((x.cred - x.deb) * 100) / 100 : 0;
-    };
 
-    const bankLoan = getGroupDebMinusCred("BANK_LOAN");
-    const cashLoan = getGroupDebMinusCred("CASH_LOAN");
-    const advSnack = getGroupCredMinusDeb("ADV_SNACK");
-    const advUniform = getGroupCredMinusDeb("ADV_UNIFORM");
-    const othersAdv = getGroupCredMinusDeb("ADV_OTHER");
+    // Legacy summary fields preserved for compatibility
+    const getGroupSum = (items: any[], groupName: string) =>
+      Math.round(items.filter((x) => x.reportGroup === groupName).reduce((s, x) => s + x.amount, 0) * 100) / 100;
 
-    const hrIntObj = coaGroupMap.get("HR_INTEREST");
-    const hrOtherObj = coaGroupMap.get("HR_OTHER");
-    const hrBankInterestAndOther = Math.round((
-      (hrIntObj ? hrIntObj.deb : 0) +
-      (hrOtherObj ? (hrOtherObj.deb - hrOtherObj.cred) : 0)
-    ) * 100) / 100;
+    const stuRow = firstRow(6);
+    const ftRow = firstRow(7);
+    const ptRow = firstRow(8);
 
-    const officeLiabilities = parseFloat(firstRow(4).allLiab || 0);
-    const hrUnpaidTotal = parseFloat(firstRow(5).hrUnpaidTotal || 0);
-    const promoCnt = parseInt(firstRow(6).cnt || 0, 10);
-    const uniCnt = parseInt(firstRow(7).cnt || 0, 10);
-
-    const stuRow = firstRow(8);
-    const ftRow = firstRow(9);
-    const ptRow = firstRow(10);
-
-    const stuCnt = parseInt(stuRow.totalCnt || 0, 10);
     const stuTotal = parseInt(stuRow.activeCnt || 0, 10);
     let stuMale = parseInt(stuRow.maleCnt || 0, 10);
     let stuFemale = parseInt(stuRow.femaleCnt || 0, 10);
@@ -234,7 +448,7 @@ export async function getDashboardData(db: any, body: any = {}) {
             AND NOT (LOWER(TRIM(COALESCE(gender, ''))) IN ('male', 'm', 'ကျား', 'female', 'f', 'မ')
                      OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'mal%'
                      OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%')
-        `).bind(activeFy));
+        `).bind(demoFy));
       }
       if (ftUnknown > 0) {
         fbTags.push("ft");
@@ -265,21 +479,7 @@ export async function getDashboardData(db: any, body: any = {}) {
       });
     }
 
-    const totalEntries =
-      getMetaCnt("income") + getMetaCnt("cash") + getMetaCnt("bank") +
-      getMetaCnt("office") + getMetaCnt("kitchen") + getMetaCnt("payroll") +
-      getMetaCnt("student_money") + getMetaCnt("ca_bank") + getMetaCnt("ca_cash") +
-      getMetaCnt("ca_office") + getMetaCnt("ca_kitchen") + getMetaCnt("ca_payroll") +
-      stuCnt + promoCnt + uniCnt + ftTotal + ptTotal;
-
-    let plRevenue = 0;
-    let plExpense = 0;
-    (batchResults[2]?.results || []).forEach((r: any) => {
-      if (r.account_type === "REVENUE") plRevenue += Math.abs(parseFloat(r.cred || 0) - parseFloat(r.deb || 0));
-      if (r.account_type === "EXPENSE") plExpense += parseFloat(r.cred || 0) - parseFloat(r.deb || 0);
-    });
-
-    const last7Days = (batchResults[3]?.results || []).map((r: any) => ({
+    const last7Days = (allResults[3]?.results || []).map((r: any) => ({
       date: r.date,
       revenue: Math.round(parseFloat(r.revenue || 0) * 100) / 100,
       expense: Math.round(parseFloat(r.expense || 0) * 100) / 100
@@ -287,15 +487,15 @@ export async function getDashboardData(db: any, body: any = {}) {
 
     return {
       success: true,
-      fy: activeFy,
+      fy: isAllFy ? "all" : activeFy,
+      dateRange: { dateFrom, dateTo },
       data: {
         financials: {
           totalIncome,
           totalExpense,
           netProfit,
-          totalEntries,
-          plRevenue: Math.round(plRevenue * 100) / 100,
-          plExpense: Math.round(plExpense * 100) / 100,
+          plRevenue,
+          plExpense,
           plNetProfit: Math.round((plRevenue - plExpense) * 100) / 100
         },
         balances: {
@@ -305,21 +505,26 @@ export async function getDashboardData(db: any, body: any = {}) {
           kitchen: kitchenBal,
           payroll: payrollBal,
           vault: vaultBal,
-          total: Math.round((bankBal + cashBal + officeBal + kitchenBal + payrollBal) * 100) / 100
+          total: dailyBalancesTotal.account
+        },
+        dailyBalances,
+        dailyBalancesTotal,
+        hrPayrollBreakdown,
+        receivables: {
+          items: receivableItems,
+          advanceSnack: getGroupSum(receivableItems, "ADV_SNACK"),
+          advanceUniform: getGroupSum(receivableItems, "ADV_UNIFORM"),
+          otherAdvance: getGroupSum(receivableItems, "ADV_OTHER"),
+          total: receivablesTotal
         },
         liabilities: {
-          bankLoan,
-          cashLoan,
+          items: payableItems,
+          bankLoan: getGroupSum(payableItems, "BANK_LOAN"),
+          cashLoan: getGroupSum(payableItems, "CASH_LOAN"),
           officeLiabilities,
-          hrUnpaidTotal,
-          hrBankInterestAndOther,
-          total: Math.round((bankLoan + cashLoan + officeLiabilities + hrUnpaidTotal + hrBankInterestAndOther) * 100) / 100
-        },
-        receivables: {
-          advanceSnack: advSnack,
-          advanceUniform: advUniform,
-          otherAdvance: othersAdv,
-          total: Math.round((advSnack + advUniform + othersAdv) * 100) / 100
+          hrUnpaidTotal: Math.round((hrUnpaidBonus + hrUnpaidFund) * 100) / 100,
+          hrBankInterestAndOther: Math.round((hrBankInterest + hrOthers) * 100) / 100,
+          total: payablesTotal
         },
         demographics: {
           students: {
