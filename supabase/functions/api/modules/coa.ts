@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - DYNAMIC CHART OF ACCOUNTS (COA) ENGINE (POSTGRESQL V2.0)
+ * GOLDEN ERP SYSTEM - DYNAMIC CHART OF ACCOUNTS (COA) ENGINE (POSTGRESQL V2.2)
  * File: supabase/functions/api/modules/coa.ts
  */
 
@@ -35,20 +35,24 @@ const BOOK_SCOPE_ALIASES: Record<string, string[]> = {
   CASHIER:    ["CASHIER", "BANK", "CASH", "OFFICE", "KITCHEN", "PAYROLL"]
 };
 
-function normalizeBookScopeToken(rawScope: any): string[] {
+function normalizeBookScopeToken(rawScope: any, exactGlobal = false): string[] {
   const clean = String(rawScope || "").trim().toUpperCase();
-  if (!clean || clean === "ALL" || clean === "GLOBAL") return [];
+  if (!clean || clean === "ALL") return [];
+  if (clean === "GLOBAL") return exactGlobal ? ["ALL", "GLOBAL"] : [];
   if (BOOK_SCOPE_ALIASES[clean]) return BOOK_SCOPE_ALIASES[clean];
   return clean.split(",").map((s) => s.trim()).filter(Boolean);
 }
 
-function matchesBookScope(rowScopeStr: any, requestedTokens: string[]): boolean {
+function matchesBookScope(rowScopeStr: any, requestedTokens: string[], exactGlobal = false): boolean {
   if (!requestedTokens || requestedTokens.length === 0) return true;
   const rowTokens = String(rowScopeStr || "ALL")
     .toUpperCase()
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  if (exactGlobal && requestedTokens.includes("GLOBAL")) {
+    return rowTokens.includes("ALL") || rowTokens.includes("GLOBAL");
+  }
   if (rowTokens.includes("ALL") || rowTokens.includes("GLOBAL")) return true;
   return requestedTokens.some((req) => rowTokens.includes(req));
 }
@@ -155,6 +159,7 @@ export async function getCOAAccounts(db: any, body: any = {}) {
     const rawAccountType = String(body.accountType || body.account_type || "").trim().toUpperCase();
     const rawBookScope = String(body.bookScope || body.book_scope || body.book || body.bookName || "").trim();
     const searchVal = String(body.searchVal || body.search || "").trim();
+    const exactGlobal = String(body.action || "") === "getCoaAccountsList" || body.exactScope === true;
 
     const whereClauses: string[] = [];
     const params: any[] = [];
@@ -185,9 +190,9 @@ export async function getCOAAccounts(db: any, body: any = {}) {
       ORDER BY account_code ASC, category ASC, sub_category ASC
     `).bind(...params).all();
 
-    const requestedTokens = normalizeBookScopeToken(rawBookScope);
+    const requestedTokens = normalizeBookScopeToken(rawBookScope, exactGlobal);
     const filtered = (res.results || [])
-      .filter((r: any) => matchesBookScope(r.book_scope, requestedTokens))
+      .filter((r: any) => matchesBookScope(r.book_scope, requestedTokens, exactGlobal))
       .map(formatCoaRow);
 
     const categoriesMap = new Map();
@@ -361,7 +366,7 @@ export async function updateCOAAccount(db: any, _userSession: any, body: any = {
     if (Number(existing.is_system_locked) === 1) {
       return {
         success: false,
-        message: `Account (${existing.account_code} - ${existing.category}) သည် စနစ်မှ ထိန်းချုပ်ထားသော (System Locked) Account ဖြစ်သဖြင့် ပြင်ဆင်ခွင့် မရှိပါ။`
+        message: `Account (${existing.account_code} - ${existing.category}) သည် System Locked Account ဖြစ်သဖြင့် ပြင်ဆင်ခွင့် မရှိပါ။`
       };
     }
 
@@ -404,12 +409,39 @@ export async function updateCOAAccount(db: any, _userSession: any, body: any = {
       };
     }
 
-    await db.prepare(`
-      UPDATE coa_accounts
-      SET account_type = ?, category = ?, sub_category = ?, book_scope = ?,
-          report_group = ?, is_pl_impact = ?, is_active = ?
-      WHERE id = ?
-    `).bind(newType, newCategory, newSubCategory, newBookScope, newReportGroup, isPlImpact, isActive, existing.id).run();
+    const metadataChanged =
+      existing.account_type !== newType ||
+      existing.category !== newCategory ||
+      existing.sub_category !== newSubCategory;
+
+    const batchStmts = [
+      db.prepare(`
+        UPDATE coa_accounts
+        SET account_type = ?, category = ?, sub_category = ?, book_scope = ?,
+            report_group = ?, is_pl_impact = ?, is_active = ?
+        WHERE id = ?
+      `).bind(newType, newCategory, newSubCategory, newBookScope, newReportGroup, isPlImpact, isActive, existing.id)
+    ];
+
+    if (metadataChanged) {
+      for (const tbl of LEDGER_TABLES_WITH_COA) {
+        batchStmts.push(
+          db.prepare(`
+            UPDATE ${tbl}
+            SET account_type = ?, category = ?, sub_category = ?
+            WHERE coa_id = ?
+          `).bind(newType, newCategory, newSubCategory, existing.id)
+        );
+      }
+    }
+
+    await db.batch(batchStmts);
+
+    if (existing.account_type !== newType) {
+      try {
+        await db.prepare(`UPDATE journal_lines SET account_type = ? WHERE coa_id = ?`).bind(newType, existing.id).run();
+      } catch (e) { }
+    }
 
     const updated = await db.prepare(`SELECT * FROM coa_accounts WHERE id = ?`).bind(existing.id).first();
     return {
