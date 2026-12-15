@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - AUTHENTICATION, JWT & BRUTE-FORCE DEFENSE ENGINE
+ * GOLDEN ERP SYSTEM - AUTHENTICATION, JWT & BRUTE-FORCE DEFENSE ENGINE (V2.2)
  * File: supabase/functions/api/core/auth.ts
  */
 
@@ -193,23 +193,44 @@ export function extractTokenFromRequest(request: Request, body: any = {}): strin
     return String(body.token || body.authToken).trim();
   }
 
-  const url = new URL(request.url);
-  const qToken = url.searchParams.get("token") || url.searchParams.get("authToken");
-  if (qToken) return qToken.trim();
-
   return "";
 }
 
-export async function checkLoginLockout(db: any, username: string) {
+export function getClientIp(request: Request): string {
+  const cfIp = request.headers.get("CF-Connecting-IP") || "";
+  if (cfIp) return cfIp.trim();
+  const fwd = request.headers.get("X-Forwarded-For") || "";
+  if (fwd) return fwd.split(",")[0].trim();
+  const realIp = request.headers.get("X-Real-IP") || "";
+  return realIp.trim();
+}
+
+function makeLockoutKey(username: string, clientIp = ""): string {
+  const cleanUser = String(username || "").toLowerCase().trim();
+  const cleanIp = String(clientIp || "").trim();
+  return cleanIp ? `${cleanUser}::${cleanIp}` : cleanUser;
+}
+
+function parseUtcTimestampMs(raw: any): number {
+  if (!raw) return NaN;
+  const s = String(raw).trim();
+  if (s.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(s)) {
+    return Date.parse(s);
+  }
+  return Date.parse(s.replace(" ", "T") + "Z");
+}
+
+export async function checkLoginLockout(db: any, username: string, clientIp = "") {
   if (!db || !username) return { locked: false };
   try {
+    const key = makeLockoutKey(username, clientIp);
     const row = await db.prepare(
       `SELECT fail_count, locked_until FROM login_attempts WHERE username = ?`
-    ).bind(username.toLowerCase().trim()).first();
+    ).bind(key).first();
 
     if (!row || !row.locked_until) return { locked: false };
 
-    const lockedUntilMs = Date.parse(row.locked_until.replace(" ", "T") + "Z");
+    const lockedUntilMs = parseUtcTimestampMs(row.locked_until);
     const nowMs = Date.now();
 
     if (!isNaN(lockedUntilMs) && lockedUntilMs > nowMs) {
@@ -223,19 +244,28 @@ export async function checkLoginLockout(db: any, username: string) {
   }
 }
 
-export async function recordLoginFailure(db: any, username: string) {
+export async function recordLoginFailure(db: any, username: string, clientIp = "") {
   if (!db || !username) return false;
   try {
-    const cleanUser = username.toLowerCase().trim();
+    const key = makeLockoutKey(username, clientIp);
     const existing = await db.prepare(
-      `SELECT fail_count FROM login_attempts WHERE username = ?`
-    ).bind(cleanUser).first();
+      `SELECT fail_count, locked_until FROM login_attempts WHERE username = ?`
+    ).bind(key).first();
 
-    const newFailCount = (existing ? existing.fail_count : 0) + 1;
+    let prevCount = existing ? Number(existing.fail_count || 0) : 0;
+    if (existing?.locked_until) {
+      const prevLockedMs = parseUtcTimestampMs(existing.locked_until);
+      if (!isNaN(prevLockedMs) && prevLockedMs <= Date.now()) {
+        // Lockout window already expired; grant a fresh attempt window
+        prevCount = 0;
+      }
+    }
+
+    const newFailCount = prevCount + 1;
     const shouldLock = newFailCount >= MAX_LOGIN_ATTEMPTS;
 
     const lockedUntil = shouldLock
-      ? new Date(Date.now() + LOCKOUT_MINUTES * 60000).toISOString().replace("T", " ").substring(0, 19)
+      ? new Date(Date.now() + LOCKOUT_MINUTES * 60000).toISOString()
       : null;
 
     await db.prepare(`
@@ -245,7 +275,7 @@ export async function recordLoginFailure(db: any, username: string) {
         fail_count = EXCLUDED.fail_count,
         locked_until = EXCLUDED.locked_until,
         last_attempt_at = NOW()
-    `).bind(cleanUser, newFailCount, lockedUntil).run();
+    `).bind(key, newFailCount, lockedUntil).run();
 
     return shouldLock;
   } catch (e) {
@@ -253,11 +283,19 @@ export async function recordLoginFailure(db: any, username: string) {
   }
 }
 
-export async function resetLoginAttempts(db: any, username: string) {
+export async function resetLoginAttempts(db: any, username: string, clientIp = "") {
   if (!db || !username) return;
   try {
-    await db.prepare(
-      `DELETE FROM login_attempts WHERE username = ?`
-    ).bind(username.toLowerCase().trim()).run();
+    const cleanUser = String(username).toLowerCase().trim();
+    if (clientIp) {
+      const key = makeLockoutKey(cleanUser, clientIp);
+      await db.prepare(
+        `DELETE FROM login_attempts WHERE username = ? OR username = ?`
+      ).bind(key, cleanUser).run();
+    } else {
+      await db.prepare(
+        `DELETE FROM login_attempts WHERE username = ? OR username LIKE ?`
+      ).bind(cleanUser, `${cleanUser}::%`).run();
+    }
   } catch (e) { }
 }
