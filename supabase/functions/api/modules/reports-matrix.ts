@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - MATRIX, DEMOGRAPHICS & HR PAYROLL REPORTS (POSTGRESQL V2.0)
+ * GOLDEN ERP SYSTEM - MATRIX, DEMOGRAPHICS & HR PAYROLL REPORTS (POSTGRESQL V2.1)
  * File: supabase/functions/api/modules/reports-matrix.ts
  */
 
@@ -8,7 +8,8 @@ import {
   normalizeFyStr,
   normalizeFyClean,
   getCurrentAcademicYear,
-  parseCleanIntId
+  parseCleanIntId,
+  autoDetectGender
 } from "../core/utils.ts";
 import { toEnglishDigits } from "../core/validation.ts";
 
@@ -49,6 +50,10 @@ const CLASS_ORDER_SQL = `
     ELSE 99
   END
 `;
+
+function round2(n: any): number {
+  return Math.round((parseFloat(n || 0) || 0) * 100) / 100;
+}
 
 function parseSafeMonthYear(val: any, activeFy = ""): string {
   if (!val || typeof val !== "string") return "";
@@ -634,6 +639,200 @@ export async function getStudentReportDetails(db: any, body: any = {}) {
   }
 }
 
+/**
+ * ==============================================================================
+ * NEW: INCOME STUDENT COMPARISON REPORT (Previous/Selected FY vs Current FY)
+ * Mirrors `getStudentReportDetails` 2 Comparison Tables, replacing student counts
+ * with Net Tuition/Student Income (credit - debit) from `income` (Main Income Book).
+ * ==============================================================================
+ */
+export async function getIncomeStudentReportData(db: any, body: any = {}) {
+  try {
+    const currentFy = normalizeFyClean(getCurrentAcademicYear());
+    const startY = parseInt(currentFy.split("-")[0], 10) || new Date().getFullYear();
+    const defaultPrevFy = `${startY - 1}-${startY}`;
+
+    const rawRequestedFy = String(body.compareFy || body.fy || "").trim();
+    const selectedFy = (!rawRequestedFy || rawRequestedFy.toLowerCase() === "all")
+      ? defaultPrevFy
+      : normalizeFyClean(rawRequestedFy);
+
+    const dateFrom = String(body.dateFrom || body.fromDate || "").trim();
+    const dateTo = String(body.dateTo || body.toDate || "").trim();
+
+    const fyCandidates = Array.from(new Set([
+      selectedFy, `FY ${selectedFy}`,
+      currentFy, `FY ${currentFy}`
+    ]));
+    const ph = fyCandidates.map(() => "?").join(", ");
+
+    const incWhere = [`fy IN (${ph})`];
+    const incParams: any[] = [...fyCandidates];
+    if (dateFrom) { incWhere.push(`date >= ?`); incParams.push(dateFrom); }
+    if (dateTo)   { incWhere.push(`date <= ?`); incParams.push(dateTo); }
+
+    const [incRes, stuRes] = await db.batch([
+      db.prepare(`
+        SELECT
+          TRIM(COALESCE(fy, '')) as raw_fy,
+          COALESCE(student_id, 0) as student_id,
+          TRIM(COALESCE(class, '')) as cls,
+          TRIM(COALESCE(category, '')) as category,
+          MAX(COALESCE(fyid_name, '')) as fyid_name,
+          COALESCE(SUM(credit - debit), 0) as net_amt
+        FROM income
+        WHERE ${incWhere.join(" AND ")}
+        GROUP BY TRIM(COALESCE(fy, '')), COALESCE(student_id, 0), TRIM(COALESCE(class, '')), TRIM(COALESCE(category, ''))
+      `).bind(...incParams),
+
+      db.prepare(`
+        SELECT
+          TRIM(COALESCE(fy, '')) as raw_fy,
+          COALESCE(NULLIF(student_id, 0), id) as stu_id,
+          TRIM(COALESCE(class, '')) as cls,
+          TRIM(COALESCE(category, '')) as category,
+          COALESCE(status, 'Active') as status,
+          COALESCE(transfer_date, '') as transfer_date,
+          COALESCE(gender, '') as gender,
+          COALESCE(name, fyid_name, '') as stu_name
+        FROM student
+        WHERE fy IN (${ph})
+      `).bind(...fyCandidates)
+    ]);
+
+    const stuLookup = new Map<string, any>();
+    (stuRes?.results || []).forEach((s: any) => {
+      const cleanFy = normalizeFyClean(s.raw_fy);
+      const sid = parseInt(s.stu_id || 0, 10);
+      if (!sid) return;
+      const isAct = String(s.status || "Active").trim().toLowerCase() === "active" && !String(s.transfer_date || "").trim();
+      const rawGender = String(s.gender || "").trim().toLowerCase();
+      let isFemale: boolean;
+      if (rawGender === "female" || rawGender === "f" || rawGender === "မ" || rawGender.startsWith("fem")) {
+        isFemale = true;
+      } else if (rawGender === "male" || rawGender === "m" || rawGender === "ကျား" || rawGender.startsWith("mal")) {
+        isFemale = false;
+      } else {
+        const cleanName = String(s.stu_name || "").replace(/^\[.*?\]\s*/, "").trim();
+        isFemale = autoDetectGender(cleanName) === "Female";
+      }
+
+      stuLookup.set(`${cleanFy}|${sid}`, {
+        isActive: isAct,
+        isFemale,
+        cls: s.cls || "",
+        category: s.category || ""
+      });
+    });
+
+    const emptyStats = () => ({
+      act_b: 0, act_sb: 0, act_ds: 0, act_cat_tot: 0,
+      inact_b: 0, inact_sb: 0, inact_ds: 0, inact_cat_tot: 0,
+      act_m: 0, act_f: 0, act_gen_tot: 0,
+      inact_m: 0, inact_f: 0, inact_gen_tot: 0
+    });
+
+    const dataMap = new Map<string, any>();
+    const ensureBucket = (fy: string, cls: string) => {
+      const key = `${fy}|${cls}`;
+      if (!dataMap.has(key)) dataMap.set(key, emptyStats());
+      return dataMap.get(key);
+    };
+
+    (incRes?.results || []).forEach((r: any) => {
+      const netAmt = round2(r.net_amt);
+      if (netAmt === 0) return;
+
+      const cleanFy = normalizeFyClean(r.raw_fy);
+      const sid = parseInt(r.student_id || 0, 10);
+      const meta = sid ? stuLookup.get(`${cleanFy}|${sid}`) : null;
+
+      const cls = String(r.cls || meta?.cls || "Other").trim() || "Other";
+      const catLow = String(r.category || meta?.category || "").toLowerCase();
+      const isAct = meta ? meta.isActive : true;
+
+      let isFemale = false;
+      if (meta) {
+        isFemale = meta.isFemale;
+      } else {
+        const cleanName = String(r.fyid_name || "").replace(/^\[.*?\]\s*/, "").trim();
+        isFemale = autoDetectGender(cleanName) === "Female";
+      }
+
+      const b = ensureBucket(cleanFy, cls);
+
+      // Category bucket
+      if (catLow.includes("semi")) {
+        if (isAct) b.act_sb = round2(b.act_sb + netAmt);
+        else b.inact_sb = round2(b.inact_sb + netAmt);
+      } else if (catLow.includes("boarder")) {
+        if (isAct) b.act_b = round2(b.act_b + netAmt);
+        else b.inact_b = round2(b.inact_b + netAmt);
+      } else {
+        if (isAct) b.act_ds = round2(b.act_ds + netAmt);
+        else b.inact_ds = round2(b.inact_ds + netAmt);
+      }
+
+      // Gender bucket
+      if (isFemale) {
+        if (isAct) b.act_f = round2(b.act_f + netAmt);
+        else b.inact_f = round2(b.inact_f + netAmt);
+      } else {
+        if (isAct) b.act_m = round2(b.act_m + netAmt);
+        else b.inact_m = round2(b.inact_m + netAmt);
+      }
+    });
+
+    const classes = [
+      "Pre School", "KG Student", "Grade 1", "Grade 2", "Grade 3", "Grade 4",
+      "Grade 5", "Grade 6", "Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"
+    ];
+
+    // Include any non-standard class only if it actually has non-zero income
+    for (const k of dataMap.keys()) {
+      const cls = k.split("|")[1];
+      if (cls && !classes.includes(cls)) classes.push(cls);
+    }
+
+    const pickClassStats = (fy: string, cls: string) => {
+      const d = dataMap.get(`${fy}|${cls}`) || emptyStats();
+      const act_cat_tot = round2(d.act_b + d.act_sb + d.act_ds);
+      const inact_cat_tot = round2(d.inact_b + d.inact_sb + d.inact_ds);
+      const act_gen_tot = round2(d.act_m + d.act_f);
+      const inact_gen_tot = round2(d.inact_m + d.inact_f);
+      return { ...d, act_cat_tot, inact_cat_tot, act_gen_tot, inact_gen_tot };
+    };
+
+    const addTotals = (acc: any, row: any) => {
+      Object.keys(acc).forEach((k) => { acc[k] = round2(acc[k] + (row[k] || 0)); });
+    };
+
+    const selectedTotals = emptyStats();
+    const currentTotals = emptyStats();
+
+    const comparisonRows = classes.map((cls, i) => {
+      const sel = pickClassStats(selectedFy, cls);
+      const cur = pickClassStats(currentFy, cls);
+      addTotals(selectedTotals, sel);
+      addTotals(currentTotals, cur);
+      return { no: i + 1, className: cls, selected: sel, current: cur };
+    });
+
+    return {
+      success: true,
+      comparison: {
+        dropdownFy: selectedFy,
+        currentFy,
+        rows: comparisonRows,
+        totals: { selected: selectedTotals, current: currentTotals }
+      }
+    };
+  } catch (err: any) {
+    console.error("Error in getIncomeStudentReportData:", err);
+    return { success: false, message: "Income Student Comparison Report ရယူရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
+  }
+}
+
 export async function getHrSalaryReportData(db: any, body: any = {}) {
   try {
     const currentFy = normalizeFyClean(getCurrentAcademicYear());
@@ -773,7 +972,7 @@ export async function getFundReportData(db: any, body: any = {}) {
         position: r.position || "-",
         bonusBalance: bonus,
         fundBalance: fund,
-        totalBalances: Math.round((bonus + fund) * 100) / 100,
+        totalBalances: round2(bonus + fund),
         status: isInactive ? "Inactive" : "Active",
         resignedDate: resignedDate || "-"
       };
