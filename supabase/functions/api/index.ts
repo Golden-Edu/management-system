@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.2)
+ * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.2 HARDENED)
  * File: supabase/functions/api/index.ts
  */
 
@@ -11,6 +11,7 @@ import {
   createJwtToken,
   verifyJwtToken,
   extractTokenFromRequest,
+  getClientIp,
   checkLoginLockout,
   recordLoginFailure,
   resetLoginAttempts
@@ -36,18 +37,35 @@ import * as SpmmsHandlers from "./modules/spmms.ts";
 import * as CanteenPosHandlers from "./modules/canteen.ts";
 import * as ReportHandlers from "./modules/reports.ts";
 import * as SettingsHandlers from "./modules/settings.ts";
+import * as JournalHandlers from "./modules/journal.ts";
 
 const PUBLIC_ACTIONS = new Set(["checkLogin"]);
 
 function buildCorsHeaders(request: Request): Record<string, string> {
-  const requestOrigin = request.headers.get("Origin") || "*";
+  const requestOrigin = request.headers.get("Origin") || "";
+  const allowedOriginsEnv = Deno.env.get("ALLOWED_ORIGINS") || "";
+  const allowedList = allowedOriginsEnv
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  let allowOrigin = "*";
+  if (requestOrigin) {
+    const originLower = requestOrigin.toLowerCase();
+    const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(originLower);
+    if (isLocalhost || allowedList.length === 0 || allowedList.includes(originLower)) {
+      allowOrigin = requestOrigin;
+    }
+  }
+
   return {
-    "Access-Control-Allow-Origin": requestOrigin,
+    "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With, token, authToken, role, apikey, x-client-info",
     "Access-Control-Max-Age": "86400",
     "Content-Type": "application/json",
-    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Vary": "Origin"
   };
 }
 
@@ -90,7 +108,7 @@ Deno.serve(async (request: Request) => {
           success: true,
           service: "Golden ERP Supabase API",
           status: "healthy",
-          version: "2.2-supabase"
+          version: "2.2-hardened"
         }, 200, corsHeaders);
       }
     } else {
@@ -134,7 +152,7 @@ Deno.serve(async (request: Request) => {
       // 🛡️ Dynamic Page Permission Enforcement on Backend
       if (userSession.role && String(userSession.role).toLowerCase() !== "admin") {
         const policy = await getEffectiveRolePolicy(db, userSession.role);
-        const policyCheck = isActionAllowedByPolicy(action, policy);
+        const policyCheck = isActionAllowedByPolicy(action, policy, body);
         if (!policyCheck.allowed) {
           return forbidden(corsHeaders, policyCheck.message || "ဒီလုပ်ဆောင်ချက်အတွက် ခွင့်ပြုချက် မရှိပါ။");
         }
@@ -156,8 +174,9 @@ Deno.serve(async (request: Request) => {
         const username = String(body.username || "").trim();
         const password = String(body.password || "").trim();
         const cleanUser = username.toLowerCase();
+        const clientIp = getClientIp(request);
 
-        const lockoutStatus = await checkLoginLockout(db, cleanUser);
+        const lockoutStatus = await checkLoginLockout(db, cleanUser, clientIp);
         if (lockoutStatus.locked) {
           dispatchAuditLog(db, username, "loginBlocked", body, `Locked out, ${lockoutStatus.remainingMinutes} min remaining`);
           return jsonResponse(
@@ -185,7 +204,7 @@ Deno.serve(async (request: Request) => {
                 await db.prepare("UPDATE users SET password_hash = ?, updated_at = NOW() WHERE username = ?").bind(newHash, user.username).run();
               } catch (e) { }
             }
-            await resetLoginAttempts(db, user.username.toLowerCase());
+            await resetLoginAttempts(db, user.username.toLowerCase(), clientIp);
             dispatchAuditLog(db, user, "loginSuccess", { username: user.username, role: user.role });
 
             const token = await createJwtToken(
@@ -209,7 +228,7 @@ Deno.serve(async (request: Request) => {
           }
         }
 
-        const gotLocked = await recordLoginFailure(db, cleanUser);
+        const gotLocked = await recordLoginFailure(db, cleanUser, clientIp);
         dispatchAuditLog(db, username, "loginFailed", { username }, gotLocked ? "Account Locked" : "Invalid Credentials");
         return jsonResponse({ success: false, message: "Username သို့မဟုတ် Password မှားယွင်းနေပါသည်။" }, 200, corsHeaders);
       }
@@ -505,18 +524,18 @@ Deno.serve(async (request: Request) => {
         break;
 
       // ==========================================================
-      // 🍔 CANTEEN POS & INVENTORY SYSTEM
+      // 🍔 CANTEEN POS & INVENTORY SYSTEM (SECURED RBAC)
       // ==========================================================
       case "getPosCashBookData":
         if (!can(userSession, "pos_read") && !can(userSession, "ledger_read")) return forbidden(corsHeaders);
         result = await CanteenPosHandlers.getPosCashBookData(db, userSession, body);
         break;
       case "savePosCashBookEntry":
-        if (!can(userSession, "pos_write") && !can(userSession, "ledger_write")) return forbidden(corsHeaders);
+        if (!can(userSession, "pos_write") && !can(userSession, "pos_admin")) return forbidden(corsHeaders);
         result = await CanteenPosHandlers.savePosCashBookEntry(db, userSession, body);
         break;
       case "deletePosCashBookEntry":
-        if (!can(userSession, "pos_admin") && !can(userSession, "ledger_write")) return forbidden(corsHeaders, "Only Admin can delete POS Cash Book entries.");
+        if (!can(userSession, "pos_admin")) return forbidden(corsHeaders, "Only Admin can delete POS Cash Book entries.");
         result = await CanteenPosHandlers.deletePosCashBookEntry(db, userSession, body);
         break;
 
@@ -525,21 +544,21 @@ Deno.serve(async (request: Request) => {
         result = await CanteenPosHandlers.getPosItems(db, body);
         break;
       case "savePosItem":
-        if (!can(userSession, "pos_admin") && !can(userSession, "ledger_write")) return forbidden(corsHeaders);
+        if (!can(userSession, "pos_admin")) return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ ပစ္စည်းအသစ် ထည့်သွင်းခွင့် ရှိပါသည်။");
         result = await CanteenPosHandlers.savePosItem(db, userSession, body);
         break;
       case "savePosPurchase":
-        if (!can(userSession, "pos_purchase") && !can(userSession, "pos_admin") && !can(userSession, "ledger_write")) {
+        if (!can(userSession, "pos_purchase") && !can(userSession, "pos_admin")) {
           return forbidden(corsHeaders, "အဝယ်စာရင်း သွင်းယူခွင့် မရှိပါ။");
         }
         result = await CanteenPosHandlers.savePosPurchase(db, userSession, body);
         break;
       case "updatePosPurchase":
-        if (!can(userSession, "pos_admin") && !can(userSession, "ledger_write")) return forbidden(corsHeaders, "အဝယ်စာရင်း ပြင်ဆင်ခွင့် မရှိပါ။");
+        if (!can(userSession, "pos_admin")) return forbidden(corsHeaders, "အဝယ်စာရင်း ပြင်ဆင်ခွင့် မရှိပါ။");
         result = await CanteenPosHandlers.updatePosPurchase(db, userSession, body);
         break;
       case "deletePosPurchase":
-        if (!can(userSession, "pos_admin") && !can(userSession, "ledger_write")) return forbidden(corsHeaders, "အဝယ်စာရင်း ဖျက်သိမ်းခွင့် မရှိပါ။");
+        if (!can(userSession, "pos_admin")) return forbidden(corsHeaders, "အဝယ်စာရင်း ဖျက်သိမ်းခွင့် မရှိပါ။");
         result = await CanteenPosHandlers.deletePosPurchase(db, userSession, body);
         break;
 
@@ -563,7 +582,7 @@ Deno.serve(async (request: Request) => {
         result = await CanteenPosHandlers.getCanteenDailySummary(db, body);
         break;
       case "saveCanteenSettlement":
-        if (!can(userSession, "canteen_settle") && !can(userSession, "ledger_write")) return forbidden(corsHeaders);
+        if (!can(userSession, "canteen_settle") && !can(userSession, "pos_admin")) return forbidden(corsHeaders);
         result = await CanteenPosHandlers.saveCanteenSettlement(db, userSession, body);
         break;
       case "getCanteenSettlements":
@@ -575,7 +594,7 @@ Deno.serve(async (request: Request) => {
         result = await CanteenPosHandlers.getPosSuppliers(db);
         break;
       case "savePosSupplier":
-        if (!can(userSession, "pos_purchase") && !can(userSession, "pos_admin") && !can(userSession, "ledger_write")) {
+        if (!can(userSession, "pos_purchase") && !can(userSession, "pos_admin")) {
           return forbidden(corsHeaders, "ကုန်သည်အသစ် ထည့်သွင်းခွင့် မရှိပါ။");
         }
         result = await CanteenPosHandlers.savePosSupplier(db, userSession, body);
@@ -597,8 +616,8 @@ Deno.serve(async (request: Request) => {
         result = await CanteenPosHandlers.getPosSalesOrdersHistory(db, body);
         break;
       case "updatePosItemQuick":
-        if (!can(userSession, "pos_admin") && !can(userSession, "ledger_write")) {
-          return forbidden(corsHeaders, "ပစ္စည်းလက်ကျန် Stock အား တိုက်ရိုက် ပြင်ဆင်ခွင့် မရှိပါ။");
+        if (!can(userSession, "pos_admin")) {
+          return forbidden(corsHeaders, "ပစ္စည်းလက်ကျန် Stock အား တိုက်ရိုက် ပြင်ဆင်ခွင့် မရှိပါ။ (Admin Only)");
         }
         result = await CanteenPosHandlers.updatePosItemQuick(db, userSession, body);
         break;
@@ -612,11 +631,11 @@ Deno.serve(async (request: Request) => {
         result = await CanteenPosHandlers.getPosWasteHistory(db, body);
         break;
       case "savePosWasteEntry":
-        if (!can(userSession, "pos_waste_write") && !can(userSession, "ledger_write")) return forbidden(corsHeaders, "အပျက်စာရင်း သွင်းယူခွင့် မရှိပါ။");
+        if (!can(userSession, "pos_waste_write") && !can(userSession, "pos_admin")) return forbidden(corsHeaders, "အပျက်စာရင်း သွင်းယူခွင့် မရှိပါ။");
         result = await CanteenPosHandlers.savePosWasteEntry(db, userSession, body);
         break;
       case "deletePosWasteEntry":
-        if (!can(userSession, "pos_waste_admin") && !can(userSession, "pos_admin") && !can(userSession, "ledger_write")) {
+        if (!can(userSession, "pos_waste_admin") && !can(userSession, "pos_admin")) {
           return forbidden(corsHeaders, "အပျက်စာရင်း ဖျက်သိမ်းခွင့် မရှိပါ။ (Admin Only)");
         }
         result = await CanteenPosHandlers.deletePosWasteEntry(db, userSession, body);
@@ -627,11 +646,11 @@ Deno.serve(async (request: Request) => {
         result = await CanteenPosHandlers.getPosSurplusHistory(db, body);
         break;
       case "savePosSurplusEntry":
-        if (!can(userSession, "pos_surplus_write") && !can(userSession, "ledger_write")) return forbidden(corsHeaders, "အပိုစာရင်း သွင်းယူခွင့် မရှိပါ။");
+        if (!can(userSession, "pos_surplus_write") && !can(userSession, "pos_admin")) return forbidden(corsHeaders, "အပိုစာရင်း သွင်းယူခွင့် မရှိပါ။");
         result = await CanteenPosHandlers.savePosSurplusEntry(db, userSession, body);
         break;
       case "deletePosSurplusEntry":
-        if (!can(userSession, "pos_surplus_admin") && !can(userSession, "pos_admin") && !can(userSession, "ledger_write")) {
+        if (!can(userSession, "pos_surplus_admin") && !can(userSession, "pos_admin")) {
           return forbidden(corsHeaders, "အပိုစာရင်း ဖျက်သိမ်းခွင့် မရှိပါ။ (Admin Only)");
         }
         result = await CanteenPosHandlers.deletePosSurplusEntry(db, userSession, body);
@@ -642,7 +661,7 @@ Deno.serve(async (request: Request) => {
         result = await CanteenPosHandlers.getPosSettings(db);
         break;
       case "updatePosSettings":
-        if (!can(userSession, "pos_settings_write") && !can(userSession, "ledger_write")) {
+        if (!can(userSession, "pos_settings_write") && !can(userSession, "pos_admin")) {
           return forbidden(corsHeaders, "POS စနစ်ဆက်တင် ပြင်ဆင်ခွင့် မရှိပါ။ (Admin Only)");
         }
         result = await CanteenPosHandlers.updatePosSettings(db, userSession, body);
@@ -748,12 +767,12 @@ Deno.serve(async (request: Request) => {
         result = await PayrollHandlers.getPayrollSettings(db, body);
         break;
       case "updatePayrollSettings":
-        if (!can(userSession, "grade_matrix")) return forbidden(corsHeaders, "Salary Grade Matrix ပြင်ဆင်ခွင့် မရှိပါ။");
+        if (!can(userSession, "grade_matrix") && !can(userSession, "settings_write")) return forbidden(corsHeaders, "Salary Grade Matrix ပြင်ဆင်ခွင့် မရှိပါ။");
         result = await PayrollHandlers.updatePayrollSettings(db, userSession, body);
         break;
 
       // ==========================================================
-      // 📈 FINANCIAL & DEMOGRAPHIC REPORTS
+      // 📈 FINANCIAL & DEMOGRAPHIC REPORTS + DOUBLE-ENTRY TRIAL BALANCE
       // ==========================================================
       case "getHrSalaryReportData":
         if (!can(userSession, "payroll_read")) return forbidden(corsHeaders, "HR Salary Report ကြည့်ရှုခွင့် မရှိပါ။");
@@ -779,6 +798,16 @@ Deno.serve(async (request: Request) => {
         if (!can(userSession, "report_read")) return forbidden(corsHeaders);
         result = await ReportHandlers.getCashFlowReportData(db, body);
         break;
+      case "getTrialBalanceData":
+        if (!can(userSession, "report_read")) return forbidden(corsHeaders);
+        result = await JournalHandlers.getTrialBalanceData(db, body);
+        break;
+      case "syncJournalEntries":
+        if (!can(userSession, "settings_write") && String(userSession?.role || "").toLowerCase() !== "admin") {
+          return forbidden(corsHeaders);
+        }
+        result = await JournalHandlers.syncJournalFromMainBooks(db, body.fy);
+        break;
       case "getIncomeDetailReportData":
         if (!can(userSession, "report_read")) return forbidden(corsHeaders);
         result = await ReportHandlers.getIncomeDetailReportData(db, body);
@@ -800,7 +829,9 @@ Deno.serve(async (request: Request) => {
       // ⚙️ SYSTEM SETTINGS, BACKUP, IMPORT & RECALCULATION
       // ==========================================================
       case "getSettingsData":
-        if (!can(userSession, "settings_write") && !can(userSession, "ledger_read")) return forbidden(corsHeaders, "System Settings အား ကြည့်ရှုခွင့် မရှိပါ။");
+        if (!can(userSession, "settings_write") && !can(userSession, "report_read")) {
+          return forbidden(corsHeaders, "System Settings အား ကြည့်ရှုခွင့် မရှိပါ။");
+        }
         result = await SettingsHandlers.getSettingsData(db, body);
         break;
 
@@ -828,11 +859,11 @@ Deno.serve(async (request: Request) => {
         break;
       case "recalculateAllBalances":
       case "recalculateLedgerBalances":
-        if (!can(userSession, "settings_write") && !can(userSession, "ledger_write")) return forbidden(corsHeaders);
+        if (!can(userSession, "settings_write")) return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Recalculate လုပ်ပိုင်ခွင့် ရှိပါသည်။");
         result = await SettingsHandlers.recalculateBalances(db, { ...body, action });
         break;
       case "importBatchLedgerData":
-        if (!can(userSession, "settings_write") && !can(userSession, "ledger_write")) return forbidden(corsHeaders);
+        if (!can(userSession, "settings_write")) return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Batch Import လုပ်ပိုင်ခွင့် ရှိပါသည်။");
         result = await SettingsHandlers.importBatchLedgerData(db, userSession, body);
         break;
       case "exportFullSystemBackup":
