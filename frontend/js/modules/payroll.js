@@ -493,7 +493,6 @@ async function populateDropdownsPayroll(existingCategory = '', existingSubCatego
     `;
   }
 
-  // Dynamic COA Combobox Integration (Scoped to 'PAYROLL')
   if (window.COAUI?.bindCoaPicker) {
     await window.COAUI.bindCoaPicker({
       bookScope: 'PAYROLL',
@@ -504,7 +503,7 @@ async function populateDropdownsPayroll(existingCategory = '', existingSubCatego
       typeDisplayId: 'hr-pay-account-type',
       defaultCategory: existingCategory || 'Full Time Salary',
       defaultSubCategory: existingSubCategory || 'Monthly Salary',
-      onChange: async (matchedAcc, cat, sub) => {
+      onChange: async () => {
         await onStaffIdChangePayroll();
       }
     });
@@ -549,7 +548,8 @@ async function saveHrPayrollForm(e) {
   const category = document.getElementById('hr-pay-category')?.value || 'Full Time Salary';
   const subCategory = document.getElementById('hr-pay-sub-category')?.value || 'Monthly Salary';
   const coaId = parseInt(document.getElementById('hr-pay-coa-id')?.value || '0', 10);
-  const accountCode = document.getElementById('hr-pay-account-code')?.textContent?.trim() || '';
+  const rawCode = document.getElementById('hr-pay-account-code')?.textContent?.trim() || '';
+  const accountCode = rawCode === 'AUTO' ? '' : rawCode;
   const accountType = document.getElementById('hr-pay-account-type')?.textContent?.trim() || 'EXPENSE';
 
   const staffIdVal = document.getElementById('hr-pay-staff-id')?.value.trim();
@@ -642,7 +642,7 @@ async function editHrPayrollEntry(uniqueId) {
   if (elId) elId.value = row.uniqueId || row.uniqueid || '';
 
   const elDate = document.getElementById('hr-pay-date');
-  if (dateEl => dateEl) elDate.value = row.date || '';
+  if (elDate) elDate.value = row.date || '';
 
   await populateDropdownsPayroll(row.category || '', row.subCategory || row.sub_category || '');
 
@@ -832,7 +832,7 @@ async function exportToCSVHrPayroll() {
   } catch (err) {
     if (typeof window.showToast === 'function') window.showToast("ERROR", "CSV Export အမှား: " + err.message);
   } finally {
-    if (typeof window.toggleLoading === 'function') toggleLoading(false);
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
 }
 
