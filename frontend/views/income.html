@@ -1,4 +1,4 @@
-<!-- views/income.html (Main Income Book V2.0) -->
+<!-- views/income.html (Main Income Book + Integrated Reports V2.1) -->
 <div class="space-y-2">
 
   <!-- 💡 ၁။ Top KPI Stats Cards Grid -->
@@ -63,6 +63,29 @@
         <i class="fa-solid fa-chevron-down g-fy-caret"></i>
       </div>
 
+      <!-- Grade Filter Pill (Auto-shown when Income Detail report tab is active) -->
+      <div id="inc-rep-grade-wrap" class="g-fy-pill hidden">
+        <i class="fa-solid fa-graduation-cap" style="color: #38bdf8; font-size: 12px;"></i>
+        <select id="inc-rep-grade-filter" onchange="onIncomeReportGradeChange()" class="g-fy-select">
+          <option value="ALL">All Grades</option>
+          <option value="Pre School">Pre School</option>
+          <option value="KG Student">KG Student</option>
+          <option value="Grade 1">Grade 1</option>
+          <option value="Grade 2">Grade 2</option>
+          <option value="Grade 3">Grade 3</option>
+          <option value="Grade 4">Grade 4</option>
+          <option value="Grade 5">Grade 5</option>
+          <option value="Grade 6">Grade 6</option>
+          <option value="Grade 7">Grade 7</option>
+          <option value="Grade 8">Grade 8</option>
+          <option value="Grade 9">Grade 9</option>
+          <option value="Grade 10">Grade 10</option>
+          <option value="Grade 11">Grade 11</option>
+          <option value="Grade 12">Grade 12</option>
+        </select>
+        <i class="fa-solid fa-chevron-down g-fy-caret"></i>
+      </div>
+
       <div class="g-qdate-group">
         <button type="button" id="inc-qdate-all" onclick="setQuickDateIncome('all')" class="g-qdate-btn is-active">All</button>
         <button type="button" id="inc-qdate-today" onclick="setQuickDateIncome('today')" class="g-qdate-btn">Today</button>
@@ -84,78 +107,128 @@
           <button type="button" onclick="clearDateFilterIncome()" class="g-popover-reset">Reset</button>
         </div>
       </div>
+
+      <!-- 🌟 Reports Tab Toggle Button (Next to This Month / Date group) -->
+      <button type="button" id="inc-btn-reports" onclick="toggleIncomeReportsMode()"
+        class="g-dep-btn" title="Income Detail, Income Summary &amp; Income Student Reports">
+        <i class="fa-solid fa-chart-column" style="font-size: 11px; color: #38bdf8;"></i>
+        <span>Reports</span>
+      </button>
     </div>
 
     <div class="g-toolbar-right">
-      <button type="button" onclick="loadIncomeData(false, true)" class="g-act-btn" title="Refresh Data">
+      <button type="button"
+        onclick="if(window.isIncomeReportsActive && window.isIncomeReportsActive()) { window.loadIncomeReportTab(true); } else { loadIncomeData(false, true); }"
+        class="g-act-btn" title="Refresh Data">
         <i class="fa-solid fa-rotate" style="font-size: 11px;"></i> Refresh
       </button>
-      <button type="button" onclick="exportToCSVIncome()" class="g-act-btn">
+      <button type="button"
+        onclick="if(window.isIncomeReportsActive && window.isIncomeReportsActive()) { window.exportIncomeReportCsv(); } else { exportToCSVIncome(); }"
+        class="g-act-btn">
         <i class="fa-solid fa-file-export" style="font-size: 11px;"></i> Export CSV
       </button>
-      <button type="button" onclick="openAddModalIncome()" class="g-add-btn">
+      <button type="button" id="inc-btn-add" onclick="openAddModalIncome()" class="g-add-btn">
         <i class="fa-solid fa-plus" style="font-size: 11px;"></i> Add New Entry
       </button>
     </div>
   </div>
 
-  <!-- 💡 ၃။ Table Grid (Schema V2.0: SUB CATEGORY, ACCOUNT CODE & ACCOUNT TYPE Columns) -->
-  <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
-    <table class="w-full text-left border-collapse min-w-[2150px]">
-      <thead>
-        <tr class="bg-[#0e172a]" style="height: 52px;">
-          <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
-          <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">EFFECT DATE</th>
-          <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DATE</th>
-          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FY</th>
-          <th scope="col" class="w-20 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ID</th>
-          <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FYID</th>
-          <th scope="col" class="min-w-[200px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FYID NAME</th>
-          <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CLASS</th>
-          <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CATEGORY</th>
-          <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">SUB CATEGORY</th>
-          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">METHOD</th>
-          <th scope="col"
-            class="w-32 text-right text-rose-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
-            <div>DEBIT</div>
-            <div class="text-[10px] text-rose-400/90 font-semibold mt-0.5">(ပြန်အမ်း)</div>
-          </th>
-          <th scope="col"
-            class="w-32 text-right text-emerald-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
-            <div>CREDIT</div>
-            <div class="text-[10px] text-emerald-400/90 font-semibold mt-0.5">(ဝင်ငွေ)</div>
-          </th>
-          <th scope="col" class="w-32 text-right text-indigo-400 text-xs px-2 align-middle whitespace-nowrap">AUT AMOUNT</th>
-          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">PROMO</th>
-          <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">MY</th>
-          <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">VR NO</th>
-          <th scope="col" class="min-w-[150px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">REMARK</th>
-          <th scope="col" class="w-28 text-center text-indigo-300 text-xs px-2 align-middle whitespace-nowrap">ACCOUNT CODE</th>
-          <th scope="col" class="w-28 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ACCOUNT TYPE</th>
-          <th scope="col"
-            class="w-28 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
-            ACTION</th>
-        </tr>
-      </thead>
-      <tbody id="income-table-body" class="divide-y divide-slate-800/40 text-slate-300">
-        <!-- Dynamic Rows generated by js/modules/income.js -->
-      </tbody>
-    </table>
+  <!-- 💡 ၃။ MAIN INCOME BOOK LEDGER TABLE WRAP (Default View) -->
+  <div id="inc-ledger-view-wrap" class="space-y-2">
+    <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto">
+      <table class="w-full text-left border-collapse min-w-[2150px]">
+        <thead>
+          <tr class="bg-[#0e172a]" style="height: 52px;">
+            <th scope="col" class="w-12 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">NO</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">EFFECT DATE</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">DATE</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FY</th>
+            <th scope="col" class="w-20 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ID</th>
+            <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FYID</th>
+            <th scope="col" class="min-w-[200px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">FYID NAME</th>
+            <th scope="col" class="w-28 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CLASS</th>
+            <th scope="col" class="w-32 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">CATEGORY</th>
+            <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">SUB CATEGORY</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">METHOD</th>
+            <th scope="col"
+              class="w-32 text-right text-rose-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>DEBIT</div>
+              <div class="text-[10px] text-rose-400/90 font-semibold mt-0.5">(ပြန်အမ်း)</div>
+            </th>
+            <th scope="col"
+              class="w-32 text-right text-emerald-400 text-xs px-2 align-middle leading-tight whitespace-nowrap">
+              <div>CREDIT</div>
+              <div class="text-[10px] text-emerald-400/90 font-semibold mt-0.5">(ဝင်ငွေ)</div>
+            </th>
+            <th scope="col" class="w-32 text-right text-indigo-400 text-xs px-2 align-middle whitespace-nowrap">AUT AMOUNT</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">PROMO</th>
+            <th scope="col" class="w-24 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">MY</th>
+            <th scope="col" class="w-36 text-slate-400 text-xs px-2 align-middle whitespace-nowrap">VR NO</th>
+            <th scope="col" class="min-w-[150px] text-slate-400 text-xs px-2 align-middle whitespace-nowrap">REMARK</th>
+            <th scope="col" class="w-28 text-center text-indigo-300 text-xs px-2 align-middle whitespace-nowrap">ACCOUNT CODE</th>
+            <th scope="col" class="w-28 text-center text-slate-400 text-xs px-2 align-middle whitespace-nowrap">ACCOUNT TYPE</th>
+            <th scope="col"
+              class="w-28 text-center text-slate-400 text-xs px-2 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg align-middle whitespace-nowrap">
+              ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="income-table-body" class="divide-y divide-slate-800/40 text-slate-300">
+          <!-- Dynamic Rows generated by js/modules/income.js -->
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Pagination Tray -->
+    <div
+      class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
+      <div id="inc-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">Showing entries...</div>
+      <div class="flex items-center gap-2">
+        <button onclick="changePageIncome(-1)" id="inc-btn-prev"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+        </button>
+        <button onclick="changePageIncome(1)" id="inc-btn-next"
+          class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
+          Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+        </button>
+      </div>
+    </div>
   </div>
 
-  <!-- 💡 ၄။ Pagination Tray -->
-  <div
-    class="flex flex-col sm:flex-row justify-between items-center gap-4 bg-[#0c1322] border border-slate-800 px-6 py-3.5 rounded-xl">
-    <div id="inc-pagination-info" class="text-xs font-semibold text-slate-400 tracking-wide font-mono">Showing entries...</div>
-    <div class="flex items-center gap-2">
-      <button onclick="changePageIncome(-1)" id="inc-btn-prev"
-        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
-        <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
-      </button>
-      <button onclick="changePageIncome(1)" id="inc-btn-next"
-        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-850 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white font-bold transition-all disabled:opacity-30 disabled:pointer-events-none text-xs">
-        Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
-      </button>
+  <!-- 💡 ၄။ MAIN INCOME BOOK REPORTS WRAP (3 Sub-Tabs: Income Detail, Income Summary, Income Student) -->
+  <div id="inc-reports-view-wrap" class="space-y-3 hidden">
+    <!-- 3 Sub-Tabs Selector Bar -->
+    <div class="bg-[#0c1322] border border-slate-800 p-1.5 rounded-xl shadow-lg overflow-x-auto">
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;"
+        class="w-full min-w-[540px] md:min-w-0">
+
+        <button type="button" id="inc-rep-tab-detail" onclick="switchIncomeReportTab('detail')"
+          style="border: 1.5px solid #38bdf8;"
+          class="inc-rep-sub-tab w-full px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 bg-sky-500/10 text-white shadow-sm whitespace-nowrap">
+          <i class="fa-solid fa-table-cells text-sky-400 text-xs"></i> Income Detail
+        </button>
+
+        <button type="button" id="inc-rep-tab-summary" onclick="switchIncomeReportTab('summary')"
+          style="border: none;"
+          class="inc-rep-sub-tab w-full px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+          <i class="fa-solid fa-chart-pie text-purple-400 text-xs"></i> Income Summary
+        </button>
+
+        <button type="button" id="inc-rep-tab-student" onclick="switchIncomeReportTab('student')"
+          style="border: none;"
+          class="inc-rep-sub-tab w-full px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+          <i class="fa-solid fa-users-rectangle text-amber-400 text-xs"></i> Income Student
+        </button>
+
+      </div>
+    </div>
+
+    <!-- Dynamic Reports Output Container -->
+    <div id="inc-rep-content-container"
+      class="bg-[#0c1322] border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xl min-h-[360px]">
+      <div class="text-center py-12 text-slate-500 text-xs">
+        <i class="fa-solid fa-spinner fa-spin mr-2"></i> Loading Report...
+      </div>
     </div>
   </div>
 
