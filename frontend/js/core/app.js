@@ -279,11 +279,9 @@
   break;
           
         case 'settings':
-          if (typeof window.switchSettingsSubTab === 'function') window.switchSettingsSubTab('balances');
+          if (typeof window.switchSettingsSubTab === 'function') window.switchSettingsSubTab('mindfulness');
           if (window.SettingsModule && typeof window.SettingsModule.initSettingsView === 'function') await window.SettingsModule.initSettingsView();
           else if (typeof window.loadSettingsData === 'function') await window.loadSettingsData(false);
-          break;
-        default:
           break;
         
       }
