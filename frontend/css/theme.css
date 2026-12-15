@@ -1,21 +1,27 @@
 /* ==============================================================================
- * GOLDEN ERP SYSTEM - UNIFIED DESIGN SYSTEM & THEME STYLESHEET (V2.1)
+ * GOLDEN ERP SYSTEM - UNIFIED DESIGN SYSTEM & THEME STYLESHEET (V2.2)
  * File: css/theme.css (Location: cashbook-frontend/css/theme.css)
  *
- * 💡 Features:
- *   1. Eye-Comfort Dark Theme & Custom Scrollbars
- *   2. Global Unified Compact Table Spacing (Single Source of Truth in :root)
- *   3. Unified SaaS Toolbar (`.g-toolbar`, Quick Dates, FY Pill, Action Buttons)
- *   4. High-Visibility Glassmorphism KPI Cards & Sticky Table Action Columns
- *   5. Enterprise Modal Scrollable Form + Sticky Footer Action Buttons
- *   6. Dynamic COA Combobox, Auto-Code/Type Meta Strip & Account Type Badges
- *   7. Isolated Dual-Mode Print Engine (A4 Landscape Dual-A5 Invoice vs A4 Portrait Payslip)
+ * 💡 Single Source of Truth:
+ *   1. Anti-Shake Viewport & Scrollbar Stability (`scrollbar-gutter: stable`)
+ *   2. Unified Page Shell, 4-Column KPI Grid, Toolbar & Sub-Tabs Bar Geometry
+ *   3. Global Unified Compact Table Spacing (Controlled from :root)
+ *   4. Enterprise Modal Scrollable Form + Sticky Footer Action Buttons
+ *   5. Dynamic COA Borderless Typography & Dual-Mode Print Engine
  * ============================================================================== */
 
 :root {
   color-scheme: dark;
 
-  /* 🎯 Global Unified Compact Table Spacing (တစ်နေရာတည်းမှ ညှိရန်) */
+  /* 🎯 1. Global Page Layout Geometry (တစ်နေရာတည်းမှ ညှိရန်) */
+  --page-max-width: 1920px;
+  --page-section-gap: 10px;
+  --kpi-height: 80px;
+  --kpi-gap: 12px;
+  --toolbar-min-height: 52px;
+  --subtab-btn-height: 34px;
+
+  /* 🎯 2. Global Unified Compact Table Spacing (တစ်နေရာတည်းမှ ညှိရန်) */
   --tbl-th-py: 8px;
   --tbl-th-px: 12px;
   --tbl-td-py: 7px;
@@ -26,13 +32,18 @@
 }
 
 /* ==============================================================================
- * 1. BASE THEME, AUTH VISIBILITY GUARDS & SCROLLBARS
+ * 1. BASE THEME, ANTI-SHAKE VIEWPORT, AUTH GUARDS & SCROLLBARS
  * ============================================================================== */
 
 html.is-authed #login-overlay { display: none; }
 html.is-authed #erp-workspace { display: flex; }
 html.not-authed #login-overlay { display: flex; }
 html.not-authed #erp-workspace { display: none; }
+
+#main-content {
+  scrollbar-gutter: stable !important;
+  overflow-y: auto !important;
+}
 
 html.role-readonly button[onclick*="openAddModal"],
 html.role-readonly button[onclick*="openItemModal"],
@@ -79,14 +90,15 @@ input[type="number"], input.font-mono, td.font-mono, span.font-mono, .font-mono 
   font-variant-numeric: lining-nums tabular-nums !important;
 }
 
-.view-panel { animation: fadeIn 0.2s ease-out; }
+/* Smooth opacity fade without vertical jump */
+.view-panel { animation: fadeIn 0.14s ease-out; }
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0.7; }
+  to { opacity: 1; }
 }
 
 /* ==============================================================================
- * 2. SIDEBAR, HEADER & SUB-TABS
+ * 2. SIDEBAR, HEADER & UNIFIED PAGE SHELL
  * ============================================================================== */
 
 aside > div:first-child,
@@ -124,20 +136,83 @@ div#erp-workspace header {
   margin-bottom: 0.5rem !important;
 }
 
+/* Unified Page Wrapper across all Operational Modules (keeps Settings independent) */
+#view-container > div:not(:has(#panel-settings-balances)) {
+  width: 100% !important;
+  max-width: var(--page-max-width) !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: var(--page-section-gap) !important;
+}
+
+#stm-main-view:not(.hidden),
+#stm-settlement-view:not(.hidden),
+#stm-cashier-view:not(.hidden),
+#stm-reconcile-view:not(.hidden),
+#inc-ledger-view-wrap:not(.hidden),
+#inc-reports-view-wrap:not(.hidden),
+#stu-list-view-wrap:not(.hidden),
+#stu-report-view-wrap:not(.hidden),
+#hr-list-view-wrap:not(.hidden),
+#hr-report-view-wrap:not(.hidden) {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: var(--page-section-gap) !important;
+}
+
+#view-container > div:not(:has(#panel-settings-balances)) > *,
+#stm-main-view > *,
+#stm-settlement-view > *,
+#stm-cashier-view > *,
+#stm-reconcile-view > *,
+#inc-ledger-view-wrap > *,
+#inc-reports-view-wrap > *,
+#stu-list-view-wrap > *,
+#stu-report-view-wrap > *,
+#hr-list-view-wrap > *,
+#hr-report-view-wrap > * {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
 /* ==============================================================================
- * 3. GLASSMORPHISM KPI CARDS
+ * 3. UNIFIED 4-COLUMN GLASSMORPHISM KPI CARDS
  * ============================================================================== */
+
+div:has(> .stats-card) {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: var(--kpi-gap) !important;
+  width: 100% !important;
+}
+
+@media (max-width: 768px) {
+  div:has(> .stats-card) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 480px) {
+  div:has(> .stats-card) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
 
 .stats-card {
   background: linear-gradient(135deg, #121d33 0%, #0c1424 100%) !important;
   border: 1.5px solid rgba(71, 85, 105, 0.45) !important;
   border-radius: 0.85rem !important;
   box-shadow: 0 6px 20px -4px rgba(0, 0, 0, 0.5), inset 0 1px 0 0 rgba(255, 255, 255, 0.08) !important;
-  min-height: 82px !important;
-  padding: 0.85rem 1.1rem !important;
+  height: var(--kpi-height) !important;
+  min-height: var(--kpi-height) !important;
+  max-height: var(--kpi-height) !important;
+  padding: 0.75rem 1.05rem !important;
   display: flex !important;
   align-items: center !important;
   gap: 0.85rem !important;
+  box-sizing: border-box !important;
   transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
 }
 
@@ -149,8 +224,9 @@ div#erp-workspace header {
 
 .stats-card > div:first-child {
   flex-shrink: 0 !important;
-  width: 2.85rem !important;
-  height: 2.85rem !important;
+  width: 2.75rem !important;
+  height: 2.75rem !important;
+  padding: 0 !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -192,21 +268,22 @@ div#erp-workspace header {
 }
 
 /* ==============================================================================
- * 4. UNIFIED SAAS TOOLBAR (.g-toolbar) — SINGLE SOURCE OF TRUTH
+ * 4. UNIFIED SAAS TOOLBAR (.g-toolbar) & UNIFIED 3-ROW SUB-TABS BAR
  * ============================================================================== */
 
 .g-toolbar {
-  display: flex;
+  display: flex !important;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  box-sizing: border-box;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  width: 100% !important;
+  min-height: var(--toolbar-min-height) !important;
+  box-sizing: border-box !important;
   background: #0c1322;
   border: 1px solid #1e293b;
   border-radius: 12px;
-  padding: 8px 12px;
+  padding: 8px 12px !important;
 }
 
 .g-toolbar-left {
@@ -472,6 +549,40 @@ div#erp-workspace header {
 }
 .g-add-btn:hover { background: #6366f1; }
 
+/* Unified 3-Row Sub-Tabs Bar (Cashier, Student Money, Financial Reports, Main Income Reports) */
+div:has(> div > .ca-sub-tab-btn),
+div:has(> div > .rep-nav-tab),
+div:has(> div > .inc-rep-sub-tab) {
+  width: 100% !important;
+  padding: 6px !important;
+  border-radius: 12px !important;
+  border: 1px solid #1e293b !important;
+  background-color: #0c1322 !important;
+  box-sizing: border-box !important;
+}
+
+div:has(> .ca-sub-tab-btn),
+div:has(> .rep-nav-tab),
+div:has(> .inc-rep-sub-tab) {
+  gap: 6px !important;
+  align-items: center !important;
+}
+
+.ca-sub-tab-btn,
+.rep-nav-tab,
+.inc-rep-sub-tab {
+  height: var(--subtab-btn-height) !important;
+  min-height: var(--subtab-btn-height) !important;
+  padding: 0 10px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  box-sizing: border-box !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+
 @media (max-width: 640px) {
   .g-search-wrap { flex: 1 1 100%; max-width: 100%; }
   .g-toolbar-right { width: 100%; justify-content: flex-end; }
@@ -484,6 +595,7 @@ div#erp-workspace header {
 .table-container {
   border-radius: 0.75rem;
   border: 1px solid rgba(30, 41, 59, 0.35) !important;
+  width: 100%;
 }
 
 div.border-slate-800,
@@ -494,7 +606,8 @@ div.border-slate-850 {
 
 @media screen {
   table thead tr {
-    height: auto !important;
+    min-height: 44px !important;
+    height: 44px !important;
   }
 
   table thead th {
@@ -507,7 +620,7 @@ div.border-slate-850 {
     padding-left: var(--tbl-th-px);
     padding-right: var(--tbl-th-px);
     font-size: var(--tbl-th-font-size) !important;
-    line-height: 1.3 !important;
+    line-height: 1.25 !important;
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: #94a3b8 !important;
@@ -811,31 +924,26 @@ input, select, textarea {
   text-align: left !important;
 }
 
-/* Selected / Dropdown FY Theme (Sky Blue) */
 .stu-rep-table thead th.rep-fy-sel {
   background-color: #0f253a !important;
   color: #38bdf8 !important;
 }
 
-/* Current Auto FY Theme (Indigo) */
 .stu-rep-table thead th.rep-fy-cur {
   background-color: #181f42 !important;
   color: #a5b4fc !important;
 }
 
-/* Active Sub-Header (Emerald) */
 .stu-rep-table thead th.rep-sub-act {
   background-color: #0b2922 !important;
   color: #34d399 !important;
 }
 
-/* Inactive Sub-Header (Rose) */
 .stu-rep-table thead th.rep-sub-inact {
   background-color: #2b131d !important;
   color: #fb7185 !important;
 }
 
-/* Table Body & Total Footer */
 .stu-rep-table tbody td {
   padding: var(--tbl-td-py) 10px !important;
   border: 1px solid rgba(30, 41, 59, 0.4) !important;
