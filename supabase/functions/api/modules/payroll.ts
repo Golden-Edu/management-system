@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - HR PAYROLL & STAFF DIRECTORY MODULE (POSTGRESQL V2.0)
+ * GOLDEN ERP SYSTEM - HR PAYROLL & STAFF DIRECTORY MODULE (POSTGRESQL V2.2)
  * File: supabase/functions/api/modules/payroll.ts
  */
 
@@ -12,6 +12,7 @@ import {
   autoDetectGender,
   generateVoucherNo,
   generateFyNo,
+  allocateAtomicSeq,
   recalculateLedgerBalances,
   generateUniqueId
 } from "../core/utils.ts";
@@ -205,9 +206,10 @@ export async function saveStaffEntry(db: any, userSession: any, body: any) {
 
     let staffIdNum = parseInt(body.staffId || body.id, 10);
     if (!staffIdNum || isNaN(staffIdNum)) {
-      const maxRow = await db.prepare(`SELECT MAX(staff_id::INTEGER) as max_id FROM ${table}`).first();
-      const currentMax = maxRow && maxRow.max_id ? parseInt(maxRow.max_id, 10) : 0;
-      staffIdNum = currentMax + 1;
+      staffIdNum = await allocateAtomicSeq(db, `staff_id:${table}`, async () => {
+        const maxRow = await db.prepare(`SELECT MAX(staff_id::INTEGER) as max_id FROM ${table}`).first();
+        return maxRow && maxRow.max_id ? parseInt(maxRow.max_id, 10) : 0;
+      });
     }
 
     const paddedId = String(staffIdNum).padStart(3, "0");
@@ -472,14 +474,39 @@ export async function saveHrPayrollForm(db: any, userSession: any, body: any) {
 
     let dbUnpaidBonus = 0;
     let dbUnpaidFund = 0;
+    let staffRow: any = null;
+
+    if (!isMigration && isFullTimeCat && !isNonStaffCategory && targetStaffId) {
+      staffRow = await db.prepare(
+        "SELECT id, unpaid_bonus, unpaid_fund, bonus, fund FROM staff_fulltime WHERE staff_id = ? LIMIT 1"
+      ).bind(targetStaffId).first();
+    }
 
     if (isFullTimeCat && !isNonStaffCategory) {
       if (catLower.includes("salary")) {
-        dbUnpaidBonus = Math.abs(parseAccountingNum(body.unpaidBonus));
-        dbUnpaidFund = Math.abs(parseAccountingNum(body.unpaidFund));
+        const reqBonus = body.unpaidBonus !== undefined
+          ? Math.abs(parseAccountingNum(body.unpaidBonus))
+          : parseFloat(staffRow?.bonus || 0);
+        const reqFund = body.unpaidFund !== undefined
+          ? Math.abs(parseAccountingNum(body.unpaidFund))
+          : parseFloat(staffRow?.fund || 0);
+        dbUnpaidBonus = reqBonus;
+        dbUnpaidFund = reqFund;
       } else if (catLower.includes("bonus")) {
+        if (!isMigration && staffRow && creditVal > parseFloat(staffRow.unpaid_bonus || 0)) {
+          return {
+            success: false,
+            message: `ဝန်ထမ်းတွင် ထုတ်ယူနိုင်သော Unpaid Bonus လက်ကျန် (${parseFloat(staffRow.unpaid_bonus || 0).toLocaleString("en-US")} MMK) သာ ရှိပါသည်။`
+          };
+        }
         dbUnpaidBonus = creditVal > 0 ? -Math.abs(creditVal) : 0;
       } else if (catLower.includes("fund")) {
+        if (!isMigration && staffRow && creditVal > parseFloat(staffRow.unpaid_fund || 0)) {
+          return {
+            success: false,
+            message: `ဝန်ထမ်းတွင် ထုတ်ယူနိုင်သော Unpaid Fund လက်ကျန် (${parseFloat(staffRow.unpaid_fund || 0).toLocaleString("en-US")} MMK) သာ ရှိပါသည်။`
+          };
+        }
         dbUnpaidFund = creditVal > 0 ? -Math.abs(creditVal) : 0;
       }
     }
@@ -511,38 +538,15 @@ export async function saveHrPayrollForm(db: any, userSession: any, body: any) {
 
     const batchStatements = [expenseStmt];
 
-    if (!isMigration && isFullTimeCat && !isNonStaffCategory && targetStaffId) {
-      const staffRow = await db.prepare(
-        "SELECT id, unpaid_bonus, unpaid_fund, bonus, fund FROM staff_fulltime WHERE staff_id = ? LIMIT 1"
-      ).bind(targetStaffId).first();
-
-      if (staffRow) {
-        if (catLower.includes("salary")) {
-          const bonusToAdd = dbUnpaidBonus > 0 ? dbUnpaidBonus : parseFloat(staffRow.bonus || 0);
-          const fundToAdd = dbUnpaidFund > 0 ? dbUnpaidFund : parseFloat(staffRow.fund || 0);
-          batchStatements.push(
-            db.prepare(`UPDATE staff_fulltime SET unpaid_bonus = ?, unpaid_fund = ? WHERE id = ?`).bind(
-              parseFloat(staffRow.unpaid_bonus || 0) + bonusToAdd,
-              parseFloat(staffRow.unpaid_fund || 0) + fundToAdd,
-              staffRow.id
-            )
-          );
-        } else if (catLower.includes("bonus")) {
-          batchStatements.push(
-            db.prepare(`UPDATE staff_fulltime SET unpaid_bonus = ? WHERE id = ?`).bind(
-              Math.max(0, parseFloat(staffRow.unpaid_bonus || 0) - creditVal),
-              staffRow.id
-            )
-          );
-        } else if (catLower.includes("fund")) {
-          batchStatements.push(
-            db.prepare(`UPDATE staff_fulltime SET unpaid_fund = ? WHERE id = ?`).bind(
-              Math.max(0, parseFloat(staffRow.unpaid_fund || 0) - creditVal),
-              staffRow.id
-            )
-          );
-        }
-      }
+    if (!isMigration && staffRow && (dbUnpaidBonus !== 0 || dbUnpaidFund !== 0)) {
+      batchStatements.push(
+        db.prepare(`
+          UPDATE staff_fulltime
+          SET unpaid_bonus = GREATEST(0, COALESCE(unpaid_bonus, 0) + ?),
+              unpaid_fund = GREATEST(0, COALESCE(unpaid_fund, 0) + ?)
+          WHERE id = ?
+        `).bind(dbUnpaidBonus, dbUnpaidFund, staffRow.id)
+      );
     }
 
     await db.batch(batchStatements);
