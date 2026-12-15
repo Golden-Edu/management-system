@@ -56,7 +56,10 @@ function normalizeRow(row: any) {
     if (v instanceof Date) {
       out[k] = v.toISOString().replace("T", " ").slice(0, 19);
     } else if (typeof v === "bigint") {
-      out[k] = Number(v);
+      // Preserve values outside JS safe-integer range (important for IDs/counters).
+      out[k] = v <= BigInt(Number.MAX_SAFE_INTEGER) && v >= BigInt(Number.MIN_SAFE_INTEGER)
+        ? Number(v)
+        : v.toString();
     } else {
       out[k] = v;
     }
