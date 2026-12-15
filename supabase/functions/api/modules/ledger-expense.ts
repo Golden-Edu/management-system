@@ -19,10 +19,14 @@ import {
 import { verifyRecordMutationPolicy } from "../core/rbac.ts";
 import { resolveCoaForEntry } from "./coa.ts";
 import {
+  getBankCashTableName,
+  MAIN_TO_CASHIER_TABLE,
   getTablePrefix,
   getBookTitle,
   isAutoLockedUniqueId,
-  readTableMetaStats
+  readTableMetaStats,
+  createTargetTransferStatement,
+  createCashierMirrorTransferStatement
 } from "./ledger-bankcash.ts";
 
 const EXPENSE_TABLE_MAP: Record<string, string> = {
@@ -46,7 +50,7 @@ export function getExpenseTableName(rawBook: any): string {
 }
 
 function extractProductId(body: any = {}, description = "", fallbackId: any = null) {
-  if (body.id) return String(body.id).trim();
+  if (body.id && isNaN(Number(body.id))) return String(body.id).trim();
   if (body.productId) return String(body.productId).trim();
   if (body.product_id) return String(body.product_id).trim();
 
@@ -58,6 +62,38 @@ function extractProductId(body: any = {}, description = "", fallbackId: any = nu
     if (numMatch && numMatch[1]) return numMatch[1];
   }
   return fallbackId ? String(fallbackId).trim() : null;
+}
+
+async function resolveUniformProfit(db: any, body: any, unit: number, description: string): Promise<number> {
+  const explicitProfit = parseFloat(body.profit || 0);
+  if (explicitProfit > 0) return Math.round(explicitProfit * 100) / 100;
+
+  if (unit <= 0) return 0;
+  const targetPid = extractProductId(body, description, null);
+  if (!targetPid) return 0;
+
+  try {
+    const rawPid = String(targetPid).trim();
+    const cleanNum = rawPid.replace(/^PID\s*/i, "").trim();
+    const formattedPid = `PID ${cleanNum.padStart(3, "0")}`;
+    const numId = parseInt(cleanNum, 10) || 0;
+
+    const item = await db.prepare(`
+      SELECT unit_price, selling_price, profit_amount FROM uniform_ledger
+      WHERE product_id = ? OR product_id = ? OR id = ? OR uniqueid = ?
+      LIMIT 1
+    `).bind(formattedPid, rawPid, numId, rawPid).first();
+
+    if (item) {
+      const unitProfit = item.profit_amount !== null && item.profit_amount !== undefined
+        ? parseFloat(item.profit_amount || 0)
+        : (parseFloat(item.selling_price || 0) - parseFloat(item.unit_price || 0));
+      return Math.max(0, Math.round(unit * unitProfit * 100) / 100);
+    }
+  } catch (e: any) {
+    console.warn("Uniform Profit Resolve Warning:", e.message);
+  }
+  return 0;
 }
 
 async function syncUniformStock(db: any, productId: any, unitDelta: number) {
@@ -254,7 +290,7 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
     const unitPrice = parseFloat(body.unitPrice || 0);
     const liabilities = parseAccountingNum(body.liabilities);
 
-    const isPrivilegedAdmin = ["Owner", "Admin", "Finance", "Accountant"].includes(session?.role || "");
+    const isPrivilegedAdmin = ["Owner", "Admin", "Finance", "Accountant", "HR", "HR Staff"].includes(session?.role || "");
     const isMigration = isPrivilegedAdmin && Boolean(body.isMigration || body.directImport || body.skipAutoPost);
 
     const bookPrefix = getTablePrefix(tableName);
@@ -286,6 +322,9 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
       credit
     });
 
+    const methodVal = body.method || "Cash";
+    const sourceBookTitle = getBookTitle(tableName);
+
     if (isMigration) {
       if (tableName === "kitchen") {
         await db.prepare(`
@@ -302,8 +341,8 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
             coa_id = EXCLUDED.coa_id, account_code = EXCLUDED.account_code, account_type = EXCLUDED.account_type
         `).bind(
           newNo, entryDate, coa.category, coa.subCategory, body.description || "",
-          body.method || "Cash", debit, credit, body.transfer || "",
-          vrNo, my, fy, getBookTitle(tableName), createdBy, uniqueid,
+          methodVal, debit, credit, body.transfer || "",
+          vrNo, my, fy, sourceBookTitle, createdBy, uniqueid,
           coa.coaId, coa.accountCode, coa.accountType
         ).run();
       } else {
@@ -322,8 +361,8 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
             coa_id = EXCLUDED.coa_id, account_code = EXCLUDED.account_code, account_type = EXCLUDED.account_type
         `).bind(
           newNo, entryDate, coa.category, coa.subCategory, body.description || "",
-          unit, unitPrice, body.method || "Cash", debit, credit, liabilities,
-          body.transfer || "", vrNo, my, fy, getBookTitle(tableName), createdBy, uniqueid,
+          unit, unitPrice, methodVal, debit, credit, liabilities,
+          body.transfer || "", vrNo, my, fy, sourceBookTitle, createdBy, uniqueid,
           coa.coaId, coa.accountCode, coa.accountType
         ).run();
       }
@@ -349,8 +388,8 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)
         `).bind(
           newNo, entryDate, coa.category, coa.subCategory, body.description || "",
-          body.method || "Cash", debit, credit, body.transfer || "",
-          vrNo, my, fy, getBookTitle(tableName), createdBy, uniqueid,
+          methodVal, debit, credit, body.transfer || "",
+          vrNo, my, fy, sourceBookTitle, createdBy, uniqueid,
           coa.coaId, coa.accountCode, coa.accountType
         )
       );
@@ -364,28 +403,72 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)
         `).bind(
           newNo, entryDate, coa.category, coa.subCategory, body.description || "",
-          unit, unitPrice, body.method || "Cash", debit, credit, liabilities,
-          body.transfer || "", vrNo, my, fy, getBookTitle(tableName), createdBy, uniqueid,
+          unit, unitPrice, methodVal, debit, credit, liabilities,
+          body.transfer || "", vrNo, my, fy, sourceBookTitle, createdBy, uniqueid,
           coa.coaId, coa.accountCode, coa.accountType
         )
       );
     }
 
-    const isUniform = (tableName === "office") && (coa.category === "Advance Uniform");
-    const method = String(body.method || "Cash").toLowerCase();
-    const profit = parseFloat(body.profit || 0);
+    // 🌟 Two-Way Transfer 4-Way Mirroring (Main Expense Book -> Main Bank/Cash + Cashier Source & Target)
+    const isTransfer = String(coa.category || "").trim() === "Transfer" && body.transfer;
+    let targetTable: string | null = null;
+    let targetInsertedNo: number | null = null;
+    let caSourceTable: string | null = null;
+    let caSourceInsertedNo: number | null = null;
+    let caTargetTable: string | null = null;
+    let caTargetInsertedNo: number | null = null;
+
+    if (isTransfer) {
+      targetTable = getBankCashTableName(body.transfer);
+      if (targetTable !== tableName) {
+        const transferUid = `TRANS_${uniqueid}`;
+        const built = await createTargetTransferStatement(
+          db, body, tableName, targetTable, entryDate, my, fy, createdBy, transferUid
+        );
+        batchStatements.push(built.stmt);
+        targetInsertedNo = built.targetNo;
+
+        caSourceTable = MAIN_TO_CASHIER_TABLE[tableName] || null;
+        caTargetTable = MAIN_TO_CASHIER_TABLE[targetTable] || null;
+        if (caSourceTable && caTargetTable) {
+          const caSrcUid = `TRANS_CASRC_${uniqueid}`;
+          const caDstUid = `TRANS_CADST_${uniqueid}`;
+          const srcDesc = String(body.description || `${sourceBookTitle} Transfer to ${getBookTitle(targetTable)}`).trim();
+          const dstDesc = `[Transfer from ${getBookTitle(caSourceTable)}] ${body.description || ""}`.trim();
+
+          const builtCaSrc = await createCashierMirrorTransferStatement(
+            db, caSourceTable, caTargetTable, entryDate, my, fy, createdBy, caSrcUid,
+            methodVal, debit, credit, srcDesc, sourceBookTitle
+          );
+          const builtCaDst = await createCashierMirrorTransferStatement(
+            db, caTargetTable, caSourceTable, entryDate, my, fy, createdBy, caDstUid,
+            methodVal, credit, debit, dstDesc, sourceBookTitle
+          );
+
+          batchStatements.push(builtCaSrc.stmt, builtCaDst.stmt);
+          caSourceInsertedNo = builtCaSrc.caNo;
+          caTargetInsertedNo = builtCaDst.caNo;
+        }
+      }
+    }
+
+    // 🌟 Advance Uniform 4-Way Mirroring (Cost -> Office + CAOffice, Profit -> Main Cash/Bank + Cashier Cash/Bank)
+    const isUniform = (tableName === "office") && (coa.category === "Advance Uniform" || coa.category === "Advance Unifrom");
+    const methodLower = String(methodVal).toLowerCase();
+    const profit = isUniform ? await resolveUniformProfit(db, body, unit, body.description || "") : 0;
     const costDebit = parseFloat(body.debit || 0);
     const totalCashierIncome = profit;
 
-    const mainTable = (method === "bank") ? "bank" : "cash";
-    const caTable = (method === "bank") ? "ca_bank" : "ca_cash";
+    const mainTable = (methodLower === "bank") ? "bank" : "cash";
+    const caTable = (methodLower === "bank") ? "ca_bank" : "ca_cash";
     let mainInsertedNo: number | null = null;
     let caInsertedNo: number | null = null;
     let caOffInsertedNo: number | null = null;
 
     if (isUniform) {
       if (profit > 0) {
-        const mainPrefix = (method === "bank") ? "BNK" : "CAH";
+        const mainPrefix = (methodLower === "bank") ? "BNK" : "CAH";
         const mainVrNo = await generateVoucherNo(db, mainTable, mainPrefix, entryDate);
         const mainNo = await generateFyNo(db, mainTable, fy);
         mainInsertedNo = mainNo;
@@ -403,11 +486,11 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
           db.prepare(`
             INSERT INTO ${mainTable} (
               no, date, category, sub_category, description, method, debit, credit, balances,
-              transfer, vr_no, my, fy, book_name, created_by, created_at, uniqueid,
+              transfer, vr_no, my, fy, book_name, created_by, created_at, is_locked, uniqueid,
               coa_id, account_code, account_type
-            ) VALUES (?, ?, 'Uniform Profit', ?, ?, ?, ?, 0, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), ?, ?, ?, ?)
+            ) VALUES (?, ?, 'Uniform Profit', ?, ?, ?, ?, 0, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), 1, ?, ?, ?, ?)
           `).bind(
-            mainNo, entryDate, uniProfitCoa.subCategory, mainDesc, body.method || "Cash", profit,
+            mainNo, entryDate, uniProfitCoa.subCategory, mainDesc, methodVal, profit,
             mainVrNo, my, fy, createdBy, mainProfitUid,
             uniProfitCoa.coaId, uniProfitCoa.accountCode, uniProfitCoa.accountType
           )
@@ -415,7 +498,7 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
       }
 
       if (totalCashierIncome > 0) {
-        const caPrefix = (method === "bank") ? "CAB" : "CAC";
+        const caPrefix = (methodLower === "bank") ? "CAB" : "CAC";
         const caVrNo = await generateVoucherNo(db, caTable, caPrefix, entryDate);
         const caNo = await generateFyNo(db, caTable, fy);
         caInsertedNo = caNo;
@@ -433,11 +516,11 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
           db.prepare(`
             INSERT INTO ${caTable} (
               no, date, responsibility_person, category, sub_category, description, method, debit, credit, balances,
-              transfer, vr_no, my, fy, book_name, created_by, created_at, uniqueid,
+              transfer, vr_no, my, fy, book_name, created_by, created_at, is_locked, uniqueid,
               coa_id, account_code, account_type
-            ) VALUES (?, ?, ?, 'Income Uniform', ?, ?, ?, ?, 0, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, 'Income Uniform', ?, ?, ?, ?, 0, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), 1, ?, ?, ?, ?)
           `).bind(
-            caNo, entryDate, createdBy, uniMirrorCoa.subCategory, caDesc, body.method || "Cash",
+            caNo, entryDate, createdBy, uniMirrorCoa.subCategory, caDesc, methodVal,
             totalCashierIncome, caVrNo, my, fy, createdBy, caUid,
             uniMirrorCoa.coaId, uniMirrorCoa.accountCode, uniMirrorCoa.accountType
           )
@@ -455,12 +538,12 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
           db.prepare(`
             INSERT INTO ca_office (
               no, date, responsibility_person, category, sub_category, description, method, debit, credit, balances,
-              transfer, vr_no, my, fy, book_name, created_by, created_at, uniqueid,
+              transfer, vr_no, my, fy, book_name, created_by, created_at, is_locked, uniqueid,
               coa_id, account_code, account_type
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), 1, ?, ?, ?, ?)
           `).bind(
             caOffNo, entryDate, createdBy, coa.category, coa.subCategory, caOffDesc,
-            body.method || "Cash", costDebit, credit, caOffVrNo, my, fy, createdBy, caOffUid,
+            methodVal, costDebit, credit, caOffVrNo, my, fy, createdBy, caOffUid,
             coa.coaId, coa.accountCode, coa.accountType
           )
         );
@@ -477,6 +560,15 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
     }
 
     await recalculateLedgerBalances(db, tableName, fy, entryDate, { fromNo: newNo });
+    if (targetTable && targetTable !== tableName) {
+      await recalculateLedgerBalances(db, targetTable, fy, entryDate, targetInsertedNo ? { fromNo: targetInsertedNo } : {});
+    }
+    if (caSourceTable && caSourceInsertedNo) {
+      await recalculateLedgerBalances(db, caSourceTable, fy, entryDate, { fromNo: caSourceInsertedNo });
+    }
+    if (caTargetTable && caTargetInsertedNo) {
+      await recalculateLedgerBalances(db, caTargetTable, fy, entryDate, { fromNo: caTargetInsertedNo });
+    }
     if (mainInsertedNo) await recalculateLedgerBalances(db, mainTable, fy, entryDate, { fromNo: mainInsertedNo });
     if (caInsertedNo) await recalculateLedgerBalances(db, caTable, fy, entryDate, { fromNo: caInsertedNo });
     if (caOffInsertedNo) await recalculateLedgerBalances(db, "ca_office", fy, entryDate, { fromNo: caOffInsertedNo });
@@ -504,9 +596,11 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
 
     let existingQuery = "";
     if (tableName === "office") {
-      existingQuery = `SELECT no, fy, date, unit, description, id, category, is_locked, uniqueid FROM office WHERE uniqueid = ?`;
+      existingQuery = `SELECT no, fy, date, unit, description, id, category, transfer, is_locked, uniqueid FROM office WHERE uniqueid = ?`;
+    } else if (tableName === "payroll") {
+      existingQuery = `SELECT no, fy, date, description, id, category, transfer, is_locked, uniqueid FROM payroll WHERE uniqueid = ?`;
     } else {
-      existingQuery = `SELECT no, fy, date, description, id, category, is_locked, uniqueid FROM kitchen WHERE uniqueid = ?`;
+      existingQuery = `SELECT no, fy, date, description, id, category, transfer, is_locked, uniqueid FROM kitchen WHERE uniqueid = ?`;
     }
 
     const existing = await db.prepare(existingQuery).bind(uniqueid).first();
@@ -516,7 +610,7 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
     if (!policy.allowed) return { success: false, message: policy.message };
 
     const uid = String(existing.uniqueid || "");
-    const isPrivilegedAdmin = ["Owner", "Admin", "Finance", "Accountant"].includes(session?.role || "");
+    const isPrivilegedAdmin = ["Owner", "Admin", "Finance", "Accountant", "HR", "HR Staff"].includes(session?.role || "");
     if (isAutoLockedUniqueId(uid, existing.is_locked) && !isPrivilegedAdmin) {
       return {
         success: false,
@@ -544,6 +638,9 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
     const unit = parseFloat(body.unit || 0);
     const unitPrice = parseFloat(body.unitPrice || 0);
     const liabilities = parseAccountingNum(body.liabilities);
+    const createdBy = session?.name || "Admin";
+    const methodVal = body.method || "Cash";
+    const sourceBookTitle = getBookTitle(tableName);
 
     const coa = await resolveCoaForEntry(db, {
       coaId: body.coaId ?? body.coa_id,
@@ -557,18 +654,25 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
       credit
     });
 
-    const isUniform = (tableName === "office") && (coa.category === "Advance Uniform");
-    const method = String(body.method || "Cash").toLowerCase();
-    const profit = parseFloat(body.profit || 0);
+    const isUniform = (tableName === "office") && (coa.category === "Advance Uniform" || coa.category === "Advance Unifrom");
+    const methodLower = String(methodVal).toLowerCase();
+    const profit = isUniform ? await resolveUniformProfit(db, body, unit, body.description || "") : 0;
     const costDebit = parseFloat(body.debit || 0);
     const totalCashierIncome = profit;
 
     const profitUid = `UNIPROFIT_${uniqueid}`;
     const cashierUid = `UNICASHIER_${uniqueid}`;
     const caOfficeUid = `UNICASHIER_OFF_${uniqueid}`;
-    const mainTable = (method === "bank") ? "bank" : "cash";
-    const caTable = (method === "bank") ? "ca_bank" : "ca_cash";
-    const createdBy = session?.name || "Admin";
+    const mainTable = (methodLower === "bank") ? "bank" : "cash";
+    const caTable = (methodLower === "bank") ? "ca_bank" : "ca_cash";
+
+    const transferUid = `TRANS_${uniqueid}`;
+    const caSrcUid = `TRANS_CASRC_${uniqueid}`;
+    const caDstUid = `TRANS_CADST_${uniqueid}`;
+    const isTransfer = String(coa.category || "").trim() === "Transfer" && body.transfer;
+    const targetTable = isTransfer ? getBankCashTableName(body.transfer) : null;
+    const caSourceTable = (isTransfer && targetTable && targetTable !== tableName) ? (MAIN_TO_CASHIER_TABLE[tableName] || null) : null;
+    const caTargetTable = (isTransfer && targetTable && targetTable !== tableName) ? (MAIN_TO_CASHIER_TABLE[targetTable] || null) : null;
 
     const batchStatements: any[] = [];
     const deletedUniRows = new Map<string, any>();
@@ -605,6 +709,60 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
       });
     }
 
+    const deletedTransferTables = new Map<string, any>();
+    let preservedTargetMeta: any = null;
+    let preservedCaSrcMeta: any = null;
+    let preservedCaDstMeta: any = null;
+
+    if (existing.transfer || isTransfer) {
+      const mainTables = ["bank", "cash", "office", "kitchen", "payroll"];
+      const mainChecks = await db.batch(
+        mainTables.map((tbl) => db.prepare(`SELECT no, vr_no, fy FROM ${tbl} WHERE uniqueid = ?`).bind(transferUid))
+      );
+      mainChecks.forEach((res: any, idx: number) => {
+        const row = res?.results?.[0];
+        if (row) {
+          const tbl = mainTables[idx];
+          const rFy = row.fy ? normalizeFyStr(row.fy) : (oldFy || fy);
+          const rNo = row.no ? parseInt(row.no, 10) : null;
+          deletedTransferTables.set(tbl, { no: rNo, fy: rFy });
+          batchStatements.push(db.prepare(`DELETE FROM ${tbl} WHERE uniqueid = ?`).bind(transferUid));
+
+          if (targetTable && tbl === targetTable) {
+            preservedTargetMeta = { no: (rFy === fy) ? rNo : null, vrNo: row.vr_no || null };
+          }
+        }
+      });
+
+      const caTables = ["ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll"];
+      const caChecks = await db.batch(
+        caTables.map((tbl) =>
+          db.prepare(`SELECT uniqueid, no, vr_no, fy FROM ${tbl} WHERE uniqueid IN (?, ?)`).bind(caSrcUid, caDstUid)
+        )
+      );
+      caChecks.forEach((res: any, idx: number) => {
+        const rows = res?.results || [];
+        if (rows.length > 0) {
+          const tbl = caTables[idx];
+          rows.forEach((row: any) => {
+            const rFy = row.fy ? normalizeFyStr(row.fy) : (oldFy || fy);
+            const rNo = row.no ? parseInt(row.no, 10) : null;
+            const prev = deletedTransferTables.get(tbl);
+            if (!prev || (rNo && (!prev.no || rNo < prev.no))) {
+              deletedTransferTables.set(tbl, { no: rNo, fy: rFy });
+            }
+            if (row.uniqueid === caSrcUid && caSourceTable && tbl === caSourceTable) {
+              preservedCaSrcMeta = { no: (rFy === fy) ? rNo : null, vrNo: row.vr_no || null };
+            }
+            if (row.uniqueid === caDstUid && caTargetTable && tbl === caTargetTable) {
+              preservedCaDstMeta = { no: (rFy === fy) ? rNo : null, vrNo: row.vr_no || null };
+            }
+          });
+          batchStatements.push(db.prepare(`DELETE FROM ${tbl} WHERE uniqueid IN (?, ?)`).bind(caSrcUid, caDstUid));
+        }
+      });
+    }
+
     if (tableName === "kitchen") {
       batchStatements.push(
         db.prepare(`
@@ -615,7 +773,21 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
           WHERE uniqueid=?
         `).bind(
           assignedNo, entryDate, coa.category, coa.subCategory, body.description || "",
-          body.method || "Cash", debit, credit, body.transfer || "", my, fy,
+          methodVal, debit, credit, body.transfer || "", my, fy,
+          coa.coaId, coa.accountCode, coa.accountType, uniqueid
+        )
+      );
+    } else if (tableName === "payroll") {
+      batchStatements.push(
+        db.prepare(`
+          UPDATE payroll SET
+            no=?, date=?, category=?, sub_category=?, description=?, method=?,
+            debit=?, credit=?, transfer=?, my=?, fy=?,
+            coa_id=?, account_code=?, account_type=?
+          WHERE uniqueid=?
+        `).bind(
+          assignedNo, entryDate, coa.category, coa.subCategory, body.description || "",
+          methodVal, debit, credit, body.transfer || "", my, fy,
           coa.coaId, coa.accountCode, coa.accountType, uniqueid
         )
       );
@@ -629,17 +801,47 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
           WHERE uniqueid=?
         `).bind(
           assignedNo, entryDate, coa.category, coa.subCategory, body.description || "",
-          unit, unitPrice, body.method || "Cash", debit, credit, liabilities, body.transfer || "",
+          unit, unitPrice, methodVal, debit, credit, liabilities, body.transfer || "",
           my, fy, coa.coaId, coa.accountCode, coa.accountType, uniqueid
         )
       );
+    }
+
+    let targetInsertedNo: number | null = null;
+    let caSrcInsertedNo: number | null = null;
+    let caDstInsertedNo: number | null = null;
+
+    if (isTransfer && targetTable && targetTable !== tableName) {
+      const built = await createTargetTransferStatement(
+        db, body, tableName, targetTable, entryDate, my, fy, createdBy, transferUid, preservedTargetMeta
+      );
+      batchStatements.push(built.stmt);
+      targetInsertedNo = built.targetNo;
+
+      if (caSourceTable && caTargetTable) {
+        const srcDesc = String(body.description || `${sourceBookTitle} Transfer to ${getBookTitle(targetTable)}`).trim();
+        const dstDesc = `[Transfer from ${getBookTitle(caSourceTable)}] ${body.description || ""}`.trim();
+
+        const builtCaSrc = await createCashierMirrorTransferStatement(
+          db, caSourceTable, caTargetTable, entryDate, my, fy, createdBy, caSrcUid,
+          methodVal, debit, credit, srcDesc, sourceBookTitle, preservedCaSrcMeta
+        );
+        const builtCaDst = await createCashierMirrorTransferStatement(
+          db, caTargetTable, caSourceTable, entryDate, my, fy, createdBy, caDstUid,
+          methodVal, credit, debit, dstDesc, sourceBookTitle, preservedCaDstMeta
+        );
+
+        batchStatements.push(builtCaSrc.stmt, builtCaDst.stmt);
+        caSrcInsertedNo = builtCaSrc.caNo;
+        caDstInsertedNo = builtCaDst.caNo;
+      }
     }
 
     const insertedUniTables = new Map<string, any>();
 
     if (isUniform) {
       if (profit > 0) {
-        const mainPrefix = (method === "bank") ? "BNK" : "CAH";
+        const mainPrefix = (methodLower === "bank") ? "BNK" : "CAH";
         const mainVrNo = exMainMeta?.vrNo || await generateVoucherNo(db, mainTable, mainPrefix, entryDate);
         const mainNo = exMainMeta?.no || await generateFyNo(db, mainTable, fy);
         insertedUniTables.set(mainTable, mainNo);
@@ -656,11 +858,11 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
           db.prepare(`
             INSERT INTO ${mainTable} (
               no, date, category, sub_category, description, method, debit, credit, balances,
-              transfer, vr_no, my, fy, book_name, created_by, created_at, uniqueid,
+              transfer, vr_no, my, fy, book_name, created_by, created_at, is_locked, uniqueid,
               coa_id, account_code, account_type
-            ) VALUES (?, ?, 'Uniform Profit', ?, ?, ?, ?, 0, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), ?, ?, ?, ?)
+            ) VALUES (?, ?, 'Uniform Profit', ?, ?, ?, ?, 0, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), 1, ?, ?, ?, ?)
           `).bind(
-            mainNo, entryDate, uniProfitCoa.subCategory, mainDesc, body.method || "Cash", profit,
+            mainNo, entryDate, uniProfitCoa.subCategory, mainDesc, methodVal, profit,
             mainVrNo, my, fy, createdBy, profitUid,
             uniProfitCoa.coaId, uniProfitCoa.accountCode, uniProfitCoa.accountType
           )
@@ -668,7 +870,7 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
       }
 
       if (totalCashierIncome > 0) {
-        const caPrefix = (method === "bank") ? "CAB" : "CAC";
+        const caPrefix = (methodLower === "bank") ? "CAB" : "CAC";
         const caVrNo = exCaMeta?.vrNo || await generateVoucherNo(db, caTable, caPrefix, entryDate);
         const caNo = exCaMeta?.no || await generateFyNo(db, caTable, fy);
         insertedUniTables.set(caTable, caNo);
@@ -685,11 +887,11 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
           db.prepare(`
             INSERT INTO ${caTable} (
               no, date, responsibility_person, category, sub_category, description, method, debit, credit, balances,
-              transfer, vr_no, my, fy, book_name, created_by, created_at, uniqueid,
+              transfer, vr_no, my, fy, book_name, created_by, created_at, is_locked, uniqueid,
               coa_id, account_code, account_type
-            ) VALUES (?, ?, ?, 'Income Uniform', ?, ?, ?, ?, 0, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, 'Income Uniform', ?, ?, ?, ?, 0, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), 1, ?, ?, ?, ?)
           `).bind(
-            caNo, entryDate, createdBy, uniMirrorCoa.subCategory, caDesc, body.method || "Cash",
+            caNo, entryDate, createdBy, uniMirrorCoa.subCategory, caDesc, methodVal,
             totalCashierIncome, caVrNo, my, fy, createdBy, cashierUid,
             uniMirrorCoa.coaId, uniMirrorCoa.accountCode, uniMirrorCoa.accountType
           )
@@ -706,12 +908,12 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
           db.prepare(`
             INSERT INTO ca_office (
               no, date, responsibility_person, category, sub_category, description, method, debit, credit, balances,
-              transfer, vr_no, my, fy, book_name, created_by, created_at, uniqueid,
+              transfer, vr_no, my, fy, book_name, created_by, created_at, is_locked, uniqueid,
               coa_id, account_code, account_type
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, 'Office Exp Book', ?, NOW(), 1, ?, ?, ?, ?)
           `).bind(
             caOffNo, entryDate, createdBy, coa.category, coa.subCategory, caOffDesc,
-            body.method || "Cash", costDebit, credit, caOffVrNo, my, fy, createdBy, caOffUid,
+            methodVal, costDebit, credit, caOffVrNo, my, fy, createdBy, caOfficeUid,
             coa.coaId, coa.accountCode, coa.accountType
           )
         );
@@ -733,6 +935,25 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
     await recalculateLedgerBalances(db, tableName, fy, recalcDate, assignedNo ? { fromNo: assignedNo } : {});
     if (fyChanged) {
       await recalculateLedgerBalances(db, tableName, oldFy, oldDate, oldNo ? { fromNo: oldNo } : {});
+    }
+
+    if (targetTable && targetTable !== tableName) {
+      await recalculateLedgerBalances(db, targetTable, fy, recalcDate, targetInsertedNo ? { fromNo: targetInsertedNo } : {});
+    }
+    if (caSourceTable && caSrcInsertedNo) {
+      await recalculateLedgerBalances(db, caSourceTable, fy, recalcDate, { fromNo: caSrcInsertedNo });
+    }
+    if (caTargetTable && caDstInsertedNo) {
+      await recalculateLedgerBalances(db, caTargetTable, fy, recalcDate, { fromNo: caDstInsertedNo });
+    }
+    for (const [delTbl, meta] of deletedTransferTables.entries()) {
+      if (delTbl === tableName) continue;
+      if (
+        (delTbl !== targetTable && delTbl !== caSourceTable && delTbl !== caTargetTable) ||
+        meta.fy !== fy
+      ) {
+        await recalculateLedgerBalances(db, delTbl, meta.fy, oldDate, meta.no ? { fromNo: meta.no } : {});
+      }
     }
 
     for (const [tbl, insNo] of insertedUniTables.entries()) {
@@ -766,6 +987,8 @@ export async function deleteExpenseEntry(db: any, session: any, body: any) {
     let existingQuery = "";
     if (tableName === "office") {
       existingQuery = `SELECT no, fy, date, category, unit, description, id, transfer, is_locked, uniqueid FROM office WHERE uniqueid = ?`;
+    } else if (tableName === "payroll") {
+      existingQuery = `SELECT no, fy, date, category, description, id, transfer, is_locked, uniqueid FROM payroll WHERE uniqueid = ?`;
     } else {
       existingQuery = `SELECT no, fy, date, category, description, id, transfer, is_locked, uniqueid FROM kitchen WHERE uniqueid = ?`;
     }
@@ -777,7 +1000,7 @@ export async function deleteExpenseEntry(db: any, session: any, body: any) {
     if (!policy.allowed) return { success: false, message: policy.message };
 
     const uid = String(existing.uniqueid || "");
-    const isPrivilegedAdmin = ["Owner", "Admin", "Finance", "Accountant"].includes(session?.role || "");
+    const isPrivilegedAdmin = ["Owner", "Admin", "Finance", "Accountant", "HR", "HR Staff"].includes(session?.role || "");
     if (isAutoLockedUniqueId(uid, existing.is_locked) && !isPrivilegedAdmin) {
       return {
         success: false,
@@ -791,6 +1014,8 @@ export async function deleteExpenseEntry(db: any, session: any, body: any) {
     const cashierUid = `UNICASHIER_${uniqueid}`;
     const caOfficeUid = `UNICASHIER_OFF_${uniqueid}`;
     const transferUid = `TRANS_${uniqueid}`;
+    const caSrcUid = `TRANS_CASRC_${uniqueid}`;
+    const caDstUid = `TRANS_CADST_${uniqueid}`;
 
     const batchStatements = [
       db.prepare(`DELETE FROM ${tableName} WHERE uniqueid = ?`).bind(uniqueid)
@@ -841,6 +1066,19 @@ export async function deleteExpenseEntry(db: any, session: any, body: any) {
           const tbl = transTables[idx];
           trackLinked(tbl, row.fy, row.no);
           batchStatements.push(db.prepare(`DELETE FROM ${tbl} WHERE uniqueid = ?`).bind(transferUid));
+        }
+      });
+
+      const caTables = ["ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll"];
+      const caChecks = await db.batch(
+        caTables.map((t) => db.prepare(`SELECT no, fy FROM ${t} WHERE uniqueid IN (?, ?)`).bind(caSrcUid, caDstUid))
+      );
+      caChecks.forEach((res: any, idx: number) => {
+        const rows = res?.results || [];
+        if (rows.length > 0) {
+          const tbl = caTables[idx];
+          rows.forEach((r: any) => trackLinked(tbl, r.fy, r.no));
+          batchStatements.push(db.prepare(`DELETE FROM ${tbl} WHERE uniqueid IN (?, ?)`).bind(caSrcUid, caDstUid));
         }
       });
     }
