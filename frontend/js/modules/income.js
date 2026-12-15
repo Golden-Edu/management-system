@@ -1,6 +1,6 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - MAIN INCOME BOOK MODULE (V2.1 QUOTA-SHIELD, COA & REPORTS)
+ * GOLDEN ERP SYSTEM - MAIN INCOME BOOK MODULE (V2.2 QUOTA-SHIELD, COA & REPORTS)
  * File: js/modules/income.js (Location: frontend/js/modules/income.js)
  *
  * 💡 Architecture Parity:
@@ -318,12 +318,13 @@ function syncIncomeReportSubTabsUi() {
     const btn = document.getElementById(`inc-rep-tab-${key}`);
     if (!btn) return;
     const isActive = incRepActiveTab === key;
-    btn.className = `inc-rep-sub-tab w-full px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
+    btn.className = `inc-rep-sub-tab w-full px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center whitespace-nowrap ${
       isActive
         ? 'bg-sky-500/10 text-white shadow-sm'
         : 'text-slate-400 hover:text-white hover:bg-slate-800/30'
     }`;
     btn.style.border = isActive ? '1.5px solid #38bdf8' : 'none';
+    btn.style.gap = '8px';
   });
 
   const gradeWrap = document.getElementById('inc-rep-grade-wrap');
@@ -377,7 +378,7 @@ async function loadIncomeReportTab(forceRefresh = false) {
   if (!box) return;
 
   const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
-  box.innerHTML = '<div class="text-center py-12 text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Report ပြုစုနေပါသည်...</div>';
+  box.innerHTML = '<div class="text-center py-12 text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin" style="margin-right:8px;"></i>Report ပြုစုနေပါသည်...</div>';
   if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
 
   try {
@@ -434,7 +435,7 @@ async function loadIncomeReportTab(forceRefresh = false) {
   } catch (err) {
     console.error('[IncomeReports] error:', err);
     incRepModel = null;
-    box.innerHTML = `<div class="p-4 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs"><i class="fa-solid fa-triangle-exclamation mr-2"></i>Report Error: ${esc(err.message)}</div>`;
+    box.innerHTML = `<div class="p-4 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs"><i class="fa-solid fa-triangle-exclamation" style="margin-right:8px;"></i>Report Error: ${esc(err.message)}</div>`;
     if (typeof window.showToast === 'function') window.showToast('ERROR', 'Report Error: ' + err.message);
   } finally {
     if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
@@ -448,9 +449,9 @@ function formatReportCell(v, header, isTotal = false) {
   const isRaw = rawCols.test(String(header || '').trim());
 
   if (typeof v === 'number' && !isRaw) {
-    return `<td class="px-3 py-1.5 text-right font-mono whitespace-nowrap ${isTotal ? 'font-extrabold text-white' : 'text-slate-200'}">${esc(fmtMoney(v))}</td>`;
+    return `<td style="padding: 7px 12px; text-align: right;" class="font-mono whitespace-nowrap ${isTotal ? 'font-extrabold text-white' : 'text-slate-200'}">${esc(fmtMoney(v))}</td>`;
   }
-  return `<td class="px-3 py-1.5 whitespace-nowrap ${isTotal ? 'font-extrabold text-white' : 'text-slate-300'}">${esc(v)}</td>`;
+  return `<td style="padding: 7px 12px;" class="whitespace-nowrap ${isTotal ? 'font-extrabold text-white' : 'text-slate-300'}">${esc(v)}</td>`;
 }
 
 function renderMatrixSectionHtml(title, headers, rows, totalRow) {
@@ -458,14 +459,14 @@ function renderMatrixSectionHtml(title, headers, rows, totalRow) {
   const rawCols = /^(NO|ID|FYID|FY|STUDENT NAME|CLASS|STATUS|PROMO|JOIN DATE|TRANSFER MONTH|ACCOUNT \/ CATEGORY)$/i;
 
   const headHtml = (headers || []).map((h) => {
-    const align = rawCols.test(String(h || '').trim()) ? 'text-left' : 'text-right';
-    return `<th class="px-3 py-2.5 ${align} text-[10px] font-extrabold uppercase tracking-wider text-slate-400 whitespace-nowrap">${esc(h)}</th>`;
+    const align = rawCols.test(String(h || '').trim()) ? 'left' : 'right';
+    return `<th style="padding: 10px 12px; text-align: ${align};" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 whitespace-nowrap">${esc(h)}</th>`;
   }).join('');
 
   const bodyHtml = (rows || []).map((r) => {
     const arr = Array.isArray(r) ? r : Object.values(r);
     return `<tr class="border-t border-slate-800/70 hover:bg-slate-800/30">${arr.map((v, i) => formatReportCell(v, headers[i], false)).join('')}</tr>`;
-  }).join('') || `<tr><td colspan="${Math.max(1, (headers || []).length)}" class="px-3 py-6 text-center text-slate-500">ဒေတာ မရှိပါ။</td></tr>`;
+  }).join('') || `<tr><td colspan="${Math.max(1, (headers || []).length)}" style="padding: 24px 12px; text-align: center;" class="text-slate-500">ဒေတာ မရှိပါ။</td></tr>`;
 
   let footHtml = '';
   if (totalRow) {
@@ -474,8 +475,8 @@ function renderMatrixSectionHtml(title, headers, rows, totalRow) {
   }
 
   return `
-    <div class="mb-5 last:mb-0">
-      ${title ? `<h4 class="text-xs font-black uppercase tracking-wider text-sky-300 mb-2">${esc(title)}</h4>` : ''}
+    <div style="margin-bottom: 20px;">
+      ${title ? `<h4 class="text-xs font-black uppercase tracking-wider text-sky-300" style="margin-bottom: 8px;">${esc(title)}</h4>` : ''}
       <div class="overflow-x-auto rounded-xl border border-slate-800">
         <table class="w-full text-xs">
           <thead class="bg-[#0e172a]"><tr>${headHtml}</tr></thead>
@@ -498,7 +499,7 @@ function renderIncomeDetailReport(box, res) {
     <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
         <h3 class="text-sm font-black text-white flex items-center">
-          <i class="fa-solid fa-table-cells text-sky-400 mr-2"></i>
+          <i class="fa-solid fa-table-cells text-sky-400" style="margin-right: 8px;"></i>
           Income Detail (InDetail) — ${esc(res.fy || '')}
         </h3>
         <span class="text-xs font-mono text-slate-400">စုစုပေါင်း ${esc(total)} ဦး · စာမျက်နှာ ${page}/${pages}</span>
@@ -508,12 +509,12 @@ function renderIncomeDetailReport(box, res) {
 
       <div class="flex items-center justify-between text-xs text-slate-400 pt-1">
         <span>Showing ${total === 0 ? 0 : ((page - 1) * limit + 1)} to ${Math.min(page * limit, total)} of ${total} students</span>
-        <div class="flex gap-2">
+        <div class="flex" style="gap: 8px;">
           <button type="button" onclick="changeIncomeReportPage(-1)" class="g-act-btn border border-slate-800" ${page <= 1 ? 'disabled style="opacity:0.35;pointer-events:none;"' : ''}>
-            <i class="fa-solid fa-chevron-left text-[10px]"></i> Previous
+            <i class="fa-solid fa-chevron-left text-[10px]" style="margin-right: 4px;"></i> Previous
           </button>
           <button type="button" onclick="changeIncomeReportPage(1)" class="g-act-btn border border-slate-800" ${page >= pages ? 'disabled style="opacity:0.35;pointer-events:none;"' : ''}>
-            Next <i class="fa-solid fa-chevron-right text-[10px]"></i>
+            Next <i class="fa-solid fa-chevron-right text-[10px]" style="margin-left: 4px;"></i>
           </button>
         </div>
       </div>
@@ -530,7 +531,7 @@ function renderIncomeSummaryReport(box, res) {
     <div class="space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
         <h3 class="text-sm font-black text-white flex items-center">
-          <i class="fa-solid fa-chart-pie text-purple-400 mr-2"></i>
+          <i class="fa-solid fa-chart-pie text-purple-400" style="margin-right: 8px;"></i>
           Income Summary (InRep) — ${esc(res.fy || '')}
         </h3>
       </div>
@@ -556,7 +557,6 @@ function renderIncomeStudentReport(box, res) {
   const totSel = comp.totals?.selected || {};
   const totCur = comp.totals?.current || {};
 
-  // Table 1: Category Income Comparison (Previous/Selected FY vs Current FY)
   const t1Body = rows.map((r) => {
     const s = r.selected || {};
     const c = r.current || {};
@@ -584,7 +584,6 @@ function renderIncomeStudentReport(box, res) {
     `;
   }).join('');
 
-  // Table 2: Gender Income Comparison (Previous/Selected FY vs Current FY)
   const t2Body = rows.map((r) => {
     const s = r.selected || {};
     const c = r.current || {};
@@ -612,7 +611,7 @@ function renderIncomeStudentReport(box, res) {
     <div class="space-y-6">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
         <h3 class="text-sm font-black text-white flex items-center">
-          <i class="fa-solid fa-users-rectangle text-amber-400 mr-2"></i>
+          <i class="fa-solid fa-users-rectangle text-amber-400" style="margin-right: 8px;"></i>
           Income Student Comparison Report (MMK)
         </h3>
         <span class="text-xs font-mono font-bold text-sky-300">
