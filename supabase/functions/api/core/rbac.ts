@@ -16,7 +16,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: false, pos_admin: false, pos_purchase: false, pos_waste_read: true,
     pos_waste_write: false, pos_waste_admin: false, pos_surplus_read: true,
     pos_surplus_write: false, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: false, canteen_settle: false, user_manage: false
+    pos_close: false, canteen_settle: false, user_manage: false, coa_write: false
   },
   Viewer: {
     ledger_read: true, ledger_write: false, cashier_read: true, cashier_write: false,
@@ -27,7 +27,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: false, pos_admin: false, pos_purchase: false, pos_waste_read: true,
     pos_waste_write: false, pos_waste_admin: false, pos_surplus_read: true,
     pos_surplus_write: false, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: false, canteen_settle: false, user_manage: false
+    pos_close: false, canteen_settle: false, user_manage: false, coa_write: false
   },
   Admin: {
     ledger_read: true, ledger_write: true, cashier_read: true, cashier_write: true,
@@ -38,7 +38,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: true, pos_purchase: true, pos_waste_read: true,
     pos_waste_write: true, pos_waste_admin: true, pos_surplus_read: true,
     pos_surplus_write: true, pos_surplus_admin: true, pos_settings_write: true,
-    pos_close: true, canteen_settle: true, user_manage: true
+    pos_close: true, canteen_settle: true, user_manage: true, coa_write: true
   },
   Finance: {
     ledger_read: true, ledger_write: true, cashier_read: true, cashier_write: true,
@@ -49,29 +49,29 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: true, pos_purchase: true, pos_waste_read: true,
     pos_waste_write: true, pos_waste_admin: true, pos_surplus_read: true,
     pos_surplus_write: true, pos_surplus_admin: true, pos_settings_write: true,
-    pos_close: true, canteen_settle: true, user_manage: false
+    pos_close: true, canteen_settle: true, user_manage: false, coa_write: true
   },
   HR: {
     ledger_read: true, ledger_write: true, cashier_read: true, cashier_write: true,
     student_read: true, student_write: true, staff_read: true, staff_write: true,
     payroll_read: true, payroll_write: true, uniform_read: true, uniform_write: true,
-    promo_read: true, promo_write: true, report_read: true, settings_write: false,
-    grade_matrix: true, backup_dispatch: false, pos_read: true, pos_write: true,
-    pos_sell: true, pos_admin: false, pos_purchase: true, pos_waste_read: true,
-    pos_waste_write: true, pos_waste_admin: false, pos_surplus_read: true,
-    pos_surplus_write: true, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: false, canteen_settle: true, user_manage: false
+    promo_read: true, promo_write: true, report_read: true, settings_write: true,
+    grade_matrix: true, backup_dispatch: true, pos_read: true, pos_write: true,
+    pos_sell: true, pos_admin: true, pos_purchase: true, pos_waste_read: true,
+    pos_waste_write: true, pos_waste_admin: true, pos_surplus_read: true,
+    pos_surplus_write: true, pos_surplus_admin: true, pos_settings_write: true,
+    pos_close: true, canteen_settle: true, user_manage: false, coa_write: true
   },
   "HR Staff": {
     ledger_read: true, ledger_write: true, cashier_read: true, cashier_write: true,
     student_read: true, student_write: true, staff_read: true, staff_write: true,
     payroll_read: true, payroll_write: true, uniform_read: true, uniform_write: true,
-    promo_read: true, promo_write: true, report_read: true, settings_write: false,
-    grade_matrix: true, backup_dispatch: false, pos_read: true, pos_write: true,
-    pos_sell: true, pos_admin: false, pos_purchase: true, pos_waste_read: true,
-    pos_waste_write: true, pos_waste_admin: false, pos_surplus_read: true,
-    pos_surplus_write: true, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: false, canteen_settle: true, user_manage: false
+    promo_read: true, promo_write: true, report_read: true, settings_write: true,
+    grade_matrix: true, backup_dispatch: true, pos_read: true, pos_write: true,
+    pos_sell: true, pos_admin: true, pos_purchase: true, pos_waste_read: true,
+    pos_waste_write: true, pos_waste_admin: true, pos_surplus_read: true,
+    pos_surplus_write: true, pos_surplus_admin: true, pos_settings_write: true,
+    pos_close: true, canteen_settle: true, user_manage: false, coa_write: true
   },
   Accountant: {
     ledger_read: true, ledger_write: true, cashier_read: true, cashier_write: true,
@@ -82,7 +82,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: true, pos_purchase: true, pos_waste_read: true,
     pos_waste_write: true, pos_waste_admin: true, pos_surplus_read: true,
     pos_surplus_write: true, pos_surplus_admin: true, pos_settings_write: true,
-    pos_close: false, canteen_settle: true, user_manage: false
+    pos_close: false, canteen_settle: true, user_manage: false, coa_write: false
   },
   Cashier: {
     ledger_read: true, ledger_write: true, cashier_read: true, cashier_write: true,
@@ -93,7 +93,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: false, pos_purchase: true, pos_waste_read: true,
     pos_waste_write: true, pos_waste_admin: false, pos_surplus_read: true,
     pos_surplus_write: true, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: false, canteen_settle: false, user_manage: false
+    pos_close: false, canteen_settle: false, user_manage: false, coa_write: false
   },
   "Main Cashier": {
     ledger_read: true, ledger_write: true, cashier_read: true, cashier_write: true,
@@ -104,7 +104,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: false, pos_purchase: true, pos_waste_read: true,
     pos_waste_write: true, pos_waste_admin: false, pos_surplus_read: true,
     pos_surplus_write: true, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: false, canteen_settle: false, user_manage: false
+    pos_close: false, canteen_settle: false, user_manage: false, coa_write: false
   },
   Staff: {
     ledger_read: true, ledger_write: true, cashier_read: true, cashier_write: true,
@@ -115,7 +115,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: false, pos_purchase: true, pos_waste_read: true,
     pos_waste_write: true, pos_waste_admin: false, pos_surplus_read: true,
     pos_surplus_write: true, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: false, canteen_settle: false, user_manage: false
+    pos_close: false, canteen_settle: false, user_manage: false, coa_write: false
   },
   canteen_admin: {
     ledger_read: false, ledger_write: false, cashier_read: false, cashier_write: false,
@@ -126,7 +126,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: true, pos_purchase: true, pos_waste_read: true,
     pos_waste_write: true, pos_waste_admin: true, pos_surplus_read: true,
     pos_surplus_write: true, pos_surplus_admin: true, pos_settings_write: true,
-    pos_close: true, canteen_settle: true, user_manage: false
+    pos_close: true, canteen_settle: true, user_manage: false, coa_write: false
   },
   canteen_cashier: {
     ledger_read: false, ledger_write: false, cashier_read: false, cashier_write: false,
@@ -137,7 +137,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: false, pos_purchase: true, pos_waste_read: true,
     pos_waste_write: true, pos_waste_admin: false, pos_surplus_read: true,
     pos_surplus_write: true, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: true, canteen_settle: true, user_manage: false
+    pos_close: true, canteen_settle: true, user_manage: false, coa_write: false
   },
   counter1: {
     ledger_read: false, ledger_write: false, cashier_read: false, cashier_write: false,
@@ -148,7 +148,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: false, pos_purchase: false, pos_waste_read: false,
     pos_waste_write: false, pos_waste_admin: false, pos_surplus_read: false,
     pos_surplus_write: false, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: false, canteen_settle: false, user_manage: false
+    pos_close: false, canteen_settle: false, user_manage: false, coa_write: false
   },
   counter2: {
     ledger_read: false, ledger_write: false, cashier_read: false, cashier_write: false,
@@ -159,7 +159,7 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: false, pos_purchase: false, pos_waste_read: false,
     pos_waste_write: false, pos_waste_admin: false, pos_surplus_read: false,
     pos_surplus_write: false, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: false, canteen_settle: false, user_manage: false
+    pos_close: false, canteen_settle: false, user_manage: false, coa_write: false
   },
   counter3: {
     ledger_read: false, ledger_write: false, cashier_read: false, cashier_write: false,
@@ -170,21 +170,21 @@ export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
     pos_sell: true, pos_admin: false, pos_purchase: false, pos_waste_read: false,
     pos_waste_write: false, pos_waste_admin: false, pos_surplus_read: false,
     pos_surplus_write: false, pos_surplus_admin: false, pos_settings_write: false,
-    pos_close: false, canteen_settle: false, user_manage: false
+    pos_close: false, canteen_settle: false, user_manage: false, coa_write: false
   },
   pm_cashier1: {
     ledger_read: false, ledger_write: false, cashier_read: true, cashier_write: true,
     student_read: true, student_write: false, staff_read: false, staff_write: false,
     payroll_read: false, payroll_write: false, uniform_read: false, uniform_write: false,
     promo_read: false, promo_write: false, report_read: false, settings_write: false,
-    grade_matrix: false, backup_dispatch: false, user_manage: false
+    grade_matrix: false, backup_dispatch: false, user_manage: false, coa_write: false
   },
   pm_cashier2: {
     ledger_read: false, ledger_write: false, cashier_read: true, cashier_write: true,
     student_read: true, student_write: false, staff_read: false, staff_write: false,
     payroll_read: false, payroll_write: false, uniform_read: false, uniform_write: false,
     promo_read: false, promo_write: false, report_read: false, settings_write: false,
-    grade_matrix: false, backup_dispatch: false, user_manage: false
+    grade_matrix: false, backup_dispatch: false, user_manage: false, coa_write: false
   }
 };
 
