@@ -1,14 +1,7 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM — SYSTEM SETTINGS & MAINTENANCE MODULE (V2.1 ADMIN CENTER)
+ * GOLDEN ERP SYSTEM — SYSTEM SETTINGS & MAINTENANCE MODULE (V2.2 ADMIN CENTER)
  * File: frontend/js/modules/settings.js
- *
- * Sub-modules:
- *   1. Balances & Tools (Auto Recalculate Balance Engine)
- *   2. 3-Package ExcelJS Export & Admin Email Dispatch (+ ZIP & Importer)
- *   3. Supabase 500 MB Postgres Monitor & Billing Status
- *   4. User Accounts & Password Reset Controller
- *   5. Dynamic Role Page Permissions Matrix
  * ==============================================================================
  */
 
@@ -22,6 +15,40 @@
   const toast = (type, msg) => { if (typeof window.showToast === 'function') window.showToast(type, msg); };
   const loading = (on) => { if (typeof window.toggleLoading === 'function') window.toggleLoading(on); };
   const currentFy = () => (Utils.getCurrentAcademicYear ? Utils.getCurrentAcademicYear() : '2026-2027');
+
+  /* ==========================================================================
+   * 🌟 GLOBAL TAB SWITCHER (Accessible from HTML onclick and app.js)
+   * ========================================================================== */
+  window.switchSettingsSubTab = function (tabName) {
+    const validTabs = ['mindfulness', 'export', 'supabase', 'users', 'permissions'];
+    const activeTab = validTabs.includes(tabName) ? tabName : 'mindfulness';
+
+    validTabs.forEach((k) => {
+      const panel = document.getElementById('panel-settings-' + k);
+      const btn = document.getElementById('btn-settings-tab-' + k);
+      const isActive = (k === activeTab);
+
+      if (panel) panel.classList.toggle('hidden', !isActive);
+      if (btn) {
+        btn.className = `px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
+          isActive
+            ? 'bg-sky-500/10 text-white shadow-sm'
+            : 'text-slate-400 hover:text-white hover:bg-slate-800/30'
+        }`;
+        btn.style.border = isActive ? '1.5px solid #38bdf8' : '1.5px solid transparent';
+      }
+    });
+
+    if (activeTab === 'users' && window.SettingsModule?.users?.loadUsers) {
+      window.SettingsModule.users.loadUsers();
+    }
+    if (activeTab === 'permissions' && window.SettingsModule?.permissions?.loadPolicies) {
+      window.SettingsModule.permissions.loadPolicies();
+    }
+    if (activeTab === 'supabase' && window.SettingsModule?.monitor?.loadHealthStats) {
+      window.SettingsModule.monitor.loadHealthStats();
+    }
+  };
 
   /* ==========================================================================
    * 1. BALANCES & RECALCULATION ENGINE SUB-MODULE
@@ -251,7 +278,6 @@
         const workbook = await this.buildExcelWorkbook(res);
         const buffer = await workbook.xlsx.writeBuffer();
 
-        // Convert ArrayBuffer to Base64
         let binary = '';
         const bytes = new Uint8Array(buffer);
         for (let i = 0; i < bytes.byteLength; i++) {
@@ -322,7 +348,6 @@
         const remainMb = Number(storage.remainingMB || Math.max(0, maxMb - usedMb).toFixed(1));
         const totalRows = Number(records.totalRows || 0).toLocaleString('en-US');
 
-        // Color coding based on usage %
         const progressColor = pct >= 85 ? 'bg-rose-500' : (pct >= 70 ? 'bg-amber-500' : 'bg-emerald-500');
         const statusIcon = pct >= 85 ? 'fa-triangle-exclamation text-rose-400' : (pct >= 70 ? 'fa-circle-exclamation text-amber-400' : 'fa-circle-check text-emerald-400');
 
@@ -359,7 +384,7 @@
           </div>
 
           <!-- Billing Status Alert Box -->
-          <div class="p-4 rounded-xl border ${pct >= 85 ? 'border-rose-500/40 bg-rose-500/10' : (pct >= 70 ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/30 bg-emerald-500/5')} space-y-2">
+          <div class="p-4 rounded-xl border ${pct >= 85 ? 'border-rose-500/40 bg-rose-500/10' : (pct >= 70 ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/30 bg-emerald-50/5')} space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-xs font-black uppercase flex items-center gap-2 ${health.statusColor || 'text-emerald-400'}">
                 <i class="fa-solid ${statusIcon}"></i>
@@ -644,7 +669,6 @@
       const pages = this.state.pages || [];
       const roleName = this.state.currentRole;
 
-      // Group pages by group
       const groups = {};
       pages.forEach((p) => {
         const g = p.group || 'General';
@@ -756,7 +780,6 @@
       const res = await window.callApi('saveRolePolicies', updatedPolicy, 'POST');
       if (!res || !res.success) throw new Error(res?.message || 'Save failed');
 
-      // Update local state
       const idx = PermissionsManager.state.policies.findIndex((p) => p.role === role);
       if (idx !== -1) PermissionsManager.state.policies[idx] = updatedPolicy;
       else PermissionsManager.state.policies.push(updatedPolicy);
@@ -788,11 +811,12 @@
     initSettingsView: function () {
       BalancesControl.init();
       ExportManager.init();
-      SupabaseMonitor.loadHealthStats();
+      if (typeof window.switchSettingsSubTab === 'function') {
+        window.switchSettingsSubTab('mindfulness');
+      }
     }
   };
 
-  // Backward compatibility alias for app.js
   window.loadSettingsData = function () {
     return ExportManager.loadInitialSettings();
   };
