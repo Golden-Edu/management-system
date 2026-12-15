@@ -23,13 +23,9 @@
       'can_view', 'can_add', 'can_edit', 'can_delete', 'can_manage_grades',
       'can_manage_coa', 'can_backup', 'can_access_hr', 'pos_admin', 'pos_sell', 'canteen_settle'
     ],
-    FINANCE_RW: [
+    ALL_LEDGERS_RW: [
       'can_view', 'can_add', 'can_edit', 'can_delete', 'can_manage_grades',
-      'can_manage_coa', 'can_access_hr', 'can_backup', 'canteen_settle', 'pos_sell'
-    ],
-    HR_LEDGERS_RW: [
-      'can_view', 'can_add', 'can_edit', 'can_delete', 'can_manage_grades',
-      'can_access_hr', 'can_backup', 'canteen_settle', 'pos_sell'
+      'can_manage_coa', 'can_access_hr', 'can_backup', 'pos_admin', 'canteen_settle', 'pos_sell'
     ],
     GENERAL_LEDGERS_RW: [
       'can_view', 'can_add', 'can_edit', 'can_delete', 'pos_sell'
