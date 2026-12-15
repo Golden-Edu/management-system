@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.0)
+ * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.1)
  * File: supabase/functions/api/index.ts
  */
 
@@ -84,7 +84,7 @@ Deno.serve(async (request: Request) => {
           success: true,
           service: "Golden ERP Supabase API",
           status: "healthy",
-          version: "2.0-supabase"
+          version: "2.1-supabase"
         }, 200, corsHeaders);
       }
     } else {
@@ -725,6 +725,18 @@ Deno.serve(async (request: Request) => {
         if (!can(userSession, "report_read")) return forbidden(corsHeaders);
         result = await ReportHandlers.getFinancialReportData(db, body);
         break;
+      case "getIncomeReportData":
+        if (!can(userSession, "report_read")) return forbidden(corsHeaders);
+        result = await ReportHandlers.getIncomeReportData(db, body);
+        break;
+      case "getExpenseReportData":
+        if (!can(userSession, "report_read")) return forbidden(corsHeaders);
+        result = await ReportHandlers.getExpenseReportData(db, body);
+        break;
+      case "getCashFlowReportData":
+        if (!can(userSession, "report_read")) return forbidden(corsHeaders);
+        result = await ReportHandlers.getCashFlowReportData(db, body);
+        break;
       case "getIncomeDetailReportData":
         if (!can(userSession, "report_read")) return forbidden(corsHeaders);
         result = await ReportHandlers.getIncomeDetailReportData(db, body);
@@ -736,6 +748,10 @@ Deno.serve(async (request: Request) => {
       case "getStudentReportDetails":
         if (!can(userSession, "report_read")) return forbidden(corsHeaders);
         result = await ReportHandlers.getStudentReportDetails(db, body);
+        break;
+      case "getIncomeStudentReportData":
+        if (!can(userSession, "report_read")) return forbidden(corsHeaders);
+        result = await ReportHandlers.getIncomeStudentReportData(db, body);
         break;
 
       // ==========================================================
