@@ -1,4 +1,4 @@
-<!-- views/reports.html (Financial Statement & Control Reports V2.1) -->
+<!-- views/reports.html (Financial Statement & Control Reports V2.2) -->
 <div class="space-y-2 max-w-[1920px] mx-auto">
 
   <!-- 💡 ၁။ Top KPI Stats Cards Grid (Cashier Cash Book Style) -->
@@ -108,45 +108,39 @@
     </div>
   </div>
 
-  <!-- 💡 ၃။ Financial Report Sub-Tabs Bar (6 Tabs, Cashier Style Grid) -->
+  <!-- 💡 ၃။ Financial Report Sub-Tabs Bar (5 Clean Tabs) -->
   <div class="bg-[#0c1322] border border-slate-800 p-1.5 rounded-xl shadow-lg overflow-x-auto">
-    <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px;"
-      class="w-full min-w-[820px] xl:min-w-0">
+    <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;"
+      class="w-full min-w-[700px] xl:min-w-0">
 
       <!-- 1. Profit & Loss (P&L) -->
-      <button type="button" data-tab="pl" id="rep-tab-pl" style="border: 1.5px solid #38bdf8;"
-        class="rep-nav-tab active w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 bg-sky-500/10 text-white shadow-sm whitespace-nowrap">
+      <button type="button" data-tab="pl" id="rep-tab-pl" style="border: 1.5px solid #38bdf8; gap: 6px;"
+        class="rep-nav-tab active w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center bg-sky-500/10 text-white shadow-sm whitespace-nowrap">
         <i class="fa-solid fa-file-invoice-dollar text-emerald-400 text-xs"></i> Profit &amp; Loss (P&amp;L)
       </button>
 
       <!-- 2. Balance Sheet -->
-      <button type="button" data-tab="bs" id="rep-tab-bs" style="border: none;"
-        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+      <button type="button" data-tab="bs" id="rep-tab-bs" style="border: none; gap: 6px;"
+        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
         <i class="fa-solid fa-building-columns text-indigo-400 text-xs"></i> Balance Sheet
       </button>
 
       <!-- 3. Income Report -->
-      <button type="button" data-tab="income_rep" id="rep-tab-income_rep" style="border: none;"
-        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+      <button type="button" data-tab="income_rep" id="rep-tab-income_rep" style="border: none; gap: 6px;"
+        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
         <i class="fa-solid fa-chart-pie text-sky-400 text-xs"></i> Income Report
       </button>
 
       <!-- 4. Expense Report -->
-      <button type="button" data-tab="expense_rep" id="rep-tab-expense_rep" style="border: none;"
-        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+      <button type="button" data-tab="expense_rep" id="rep-tab-expense_rep" style="border: none; gap: 6px;"
+        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
         <i class="fa-solid fa-receipt text-rose-400 text-xs"></i> Expense Report
       </button>
 
       <!-- 5. Cash Flow -->
-      <button type="button" data-tab="cash_flow" id="rep-tab-cash_flow" style="border: none;"
-        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+      <button type="button" data-tab="cash_flow" id="rep-tab-cash_flow" style="border: none; gap: 6px;"
+        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
         <i class="fa-solid fa-water text-cyan-400 text-xs"></i> Cash Flow
-      </button>
-
-      <!-- 6. Staff Bonus & Fund -->
-      <button type="button" data-tab="staff_fund" id="rep-tab-staff_fund" style="border: none;"
-        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
-        <i class="fa-solid fa-hand-holding-dollar text-teal-400 text-xs"></i> Staff Bonus &amp; Fund
       </button>
 
     </div>
@@ -156,7 +150,7 @@
   <div id="rep-content-container"
     class="bg-[#0c1322] border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xl min-h-[380px]">
     <div class="text-center py-12 text-slate-500 text-xs">
-      <i class="fa-solid fa-spinner fa-spin mr-2"></i> Preparing Financial Reports...
+      <i class="fa-solid fa-spinner fa-spin" style="margin-right: 8px;"></i> Preparing Financial Reports...
     </div>
   </div>
 
