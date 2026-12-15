@@ -1,805 +1,800 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM — SYSTEM SETTINGS & MAINTENANCE MODULE
+ * GOLDEN ERP SYSTEM — SYSTEM SETTINGS & MAINTENANCE MODULE (V2.1 ADMIN CENTER)
  * File: frontend/js/modules/settings.js
- * 
- * Features:
- *   1. COA Manager: CRUD for Chart of Accounts (Categories & Sub-Categories),
- *      account_type & is_pl_impact guards, auto-busts COAUI cache.
- *   2. Balances Control: Opening balance maintenance and batch recalculation.
- *   3. Old Multi-Tab Excel Importer: Chunked batch uploads (150 rows/chunk)
- *      with SheetJS integration and live progress tracking.
- *   4. Yearly ZIP Backup & Restore: JSZip-powered full database export & restore.
- *   5. D1 Quota & System Health: Real-time DB stats and table row audits.
+ *
+ * Sub-modules:
+ *   1. Balances & Tools (Auto Recalculate Balance Engine)
+ *   2. 3-Package ExcelJS Export & Admin Email Dispatch (+ ZIP & Importer)
+ *   3. Supabase 500 MB Postgres Monitor & Billing Status
+ *   4. User Accounts & Password Reset Controller
+ *   5. Dynamic Role Page Permissions Matrix
  * ==============================================================================
  */
 
 (function (window) {
   'use strict';
 
-  // Global Core Contracts
   const Utils = window.Utils || {};
   const UI = window.UI || {};
 
-  /* ==========================================================================
-   * 1. CHART OF ACCOUNTS (COA) MANAGER SUB-MODULE
-   * ========================================================================== */
-  const COAManager = {
-    state: {
-      page: 1,
-      limit: 20,
-      totalRows: 0,
-      search: '',
-      typeFilter: 'ALL',
-      scopeFilter: 'ALL',
-      statusFilter: 'ALL' // ALL, 1 (active), 0 (inactive)
-    },
-
-    init: function () {
-      this.bindEvents();
-      this.loadAccounts(1);
-    },
-
-    bindEvents: function () {
-      const searchInput = document.getElementById('coa-search-input');
-      if (searchInput) {
-        let debounce;
-        searchInput.addEventListener('input', (e) => {
-          clearTimeout(debounce);
-          debounce = setTimeout(() => {
-            this.state.search = (e.target.value || '').trim();
-            this.loadAccounts(1);
-          }, 350);
-        });
-      }
-
-      const typeFilter = document.getElementById('coa-type-filter');
-      if (typeFilter) {
-        typeFilter.addEventListener('change', (e) => {
-          this.state.typeFilter = e.target.value;
-          this.loadAccounts(1);
-        });
-      }
-
-      const scopeFilter = document.getElementById('coa-scope-filter');
-      if (scopeFilter) {
-        scopeFilter.addEventListener('change', (e) => {
-          this.state.scopeFilter = e.target.value;
-          this.loadAccounts(1);
-        });
-      }
-
-      const statusFilter = document.getElementById('coa-status-filter');
-      if (statusFilter) {
-        statusFilter.addEventListener('change', (e) => {
-          this.state.statusFilter = e.target.value;
-          this.loadAccounts(1);
-        });
-      }
-
-      const addBtn = document.getElementById('coa-btn-add');
-      if (addBtn) {
-        addBtn.addEventListener('click', () => this.openModal(null));
-      }
-
-      const form = document.getElementById('coa-form');
-      if (form) {
-        form.addEventListener('submit', (e) => {
-          e.preventDefault();
-          this.saveAccount();
-        });
-      }
-    },
-
-    loadAccounts: async function (targetPage = 1) {
-      this.state.page = targetPage;
-      const tbody = document.getElementById('coa-table-body');
-      if (!tbody) return;
-
-      tbody.innerHTML = `<tr><td colspan="9" class="text-center py-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading Chart of Accounts...</td></tr>`;
-
-      try {
-        const payload = {
-          search: this.state.search,
-          accountType: this.state.typeFilter,
-          bookScope: this.state.scopeFilter,
-          status: this.state.statusFilter,
-          page: this.state.page,
-          limit: this.state.limit
-        };
-
-        const res = await window.callApi('getCoaAccountsList', payload, 'POST');
-        if (!res || !res.success) {
-          throw new Error(res ? res.message : 'Failed to retrieve COA accounts');
-        }
-
-        this.state.totalRows = Number(res.totalRows || 0);
-        this.renderTable(res.data || []);
-        this.renderPagination();
-      } catch (err) {
-        console.error('[Settings:COA] loadAccounts error:', err);
-        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-danger py-3">Error: ${Utils.escapeHtml(err.message)}</td></tr>`;
-      }
-    },
-
-    renderTable: function (accounts) {
-      const tbody = document.getElementById('coa-table-body');
-      if (!tbody) return;
-
-      if (!accounts || accounts.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-4">No Chart of Accounts found matching criteria.</td></tr>`;
-        return;
-      }
-
-      const startIndex = (this.state.page - 1) * this.state.limit;
-      let html = '';
-
-      accounts.forEach((acc, idx) => {
-        const displayNo = startIndex + idx + 1;
-        const isLocked = Number(acc.is_system_locked) === 1;
-        const isActive = Number(acc.is_active) === 1;
-        const isPl = Number(acc.is_pl_impact) === 1;
-
-        html += `
-          <tr data-id="${acc.id}" class="${!isActive ? 'table-light opacity-75' : ''}">
-            <td class="text-center text-muted">${displayNo}</td>
-            <td class="fw-bold font-monospace text-primary">${Utils.escapeHtml(acc.account_code || '')}</td>
-            <td>
-              ${typeof window.formatAccountTypeBadgeHtml === 'function' 
-                ? window.formatAccountTypeBadgeHtml(acc.account_type, acc.account_type) 
-                : `<span class="badge bg-secondary">${Utils.escapeHtml(acc.account_type || '')}</span>`}
-            </td>
-            <td class="fw-semibold">${Utils.escapeHtml(acc.category || '')}</td>
-            <td>${Utils.escapeHtml(acc.sub_category || '')}</td>
-            <td><span class="badge bg-light text-dark border">${Utils.escapeHtml(acc.book_scope || 'GLOBAL')}</span></td>
-            <td class="text-center">
-              ${isPl 
-                ? '<span class="badge bg-success-subtle text-success border border-success"><i class="bi bi-check-circle-fill me-1"></i>P&amp;L (1)</span>' 
-                : '<span class="badge bg-light text-muted border">Excluded (0)</span>'}
-            </td>
-            <td class="text-center">
-              ${isActive 
-                ? '<span class="badge bg-success">Active</span>' 
-                : '<span class="badge bg-secondary">Disabled</span>'}
-              ${isLocked ? '<span class="badge bg-dark ms-1" title="System Locked"><i class="bi bi-lock-fill"></i></span>' : ''}
-            </td>
-            <td class="text-center text-nowrap">
-              <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 me-1" onclick="SettingsModule.coa.openModal(${Utils.escapeJsAttr(JSON.stringify(acc))})">
-                <i class="bi bi-pencil"></i>
-              </button>
-              ${!isLocked ? `
-                <button type="button" class="btn btn-sm btn-outline-${isActive ? 'warning' : 'success'} py-0 px-2 me-1" onclick="SettingsModule.coa.toggleStatus(${acc.id}, ${isActive ? 0 : 1})" title="${isActive ? 'Deactivate' : 'Activate'}">
-                  <i class="bi bi-${isActive ? 'pause-circle' : 'play-circle'}"></i>
-                </button>
-                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="SettingsModule.coa.deleteAccount(${acc.id})" title="Delete">
-                  <i class="bi bi-trash"></i>
-                </button>
-              ` : `
-                <button type="button" class="btn btn-sm btn-light py-0 px-2 disabled" title="System Locked Record"><i class="bi bi-shield-lock"></i></button>
-              `}
-            </td>
-          </tr>
-        `;
-      });
-
-      tbody.innerHTML = html;
-    },
-
-    renderPagination: function () {
-      if (typeof UI.renderPaginationBar === 'function') {
-        UI.renderPaginationBar({
-          infoId: 'coa-pagination-info',
-          prevId: 'coa-prev-page',
-          nextId: 'coa-next-page',
-          page: this.state.page,
-          limit: this.state.limit,
-          totalRows: this.state.totalRows,
-          onPageChange: (newPage) => this.loadAccounts(newPage)
-        });
-      }
-    },
-
-    openModal: function (acc) {
-      const modalElem = document.getElementById('coa-modal');
-      const form = document.getElementById('coa-form');
-      if (!modalElem || !form) return;
-
-      form.reset();
-
-      if (acc && acc.id) {
-        document.getElementById('coa-modal-title').textContent = 'Edit Account / Sub-Category';
-        document.getElementById('coa-account-id').value = acc.id;
-        document.getElementById('coa-form-code').value = acc.account_code || '';
-        document.getElementById('coa-form-code').readOnly = Number(acc.is_system_locked) === 1;
-        document.getElementById('coa-form-type').value = acc.account_type || 'EXPENSE';
-        document.getElementById('coa-form-category').value = acc.category || '';
-        document.getElementById('coa-form-subcategory').value = acc.sub_category || '';
-        document.getElementById('coa-form-scope').value = acc.book_scope || 'GLOBAL';
-        document.getElementById('coa-form-reportgroup').value = acc.report_group || '';
-        document.getElementById('coa-form-pl').checked = Number(acc.is_pl_impact) === 1;
-        document.getElementById('coa-form-active').checked = Number(acc.is_active) === 1;
-      } else {
-        document.getElementById('coa-modal-title').textContent = 'Create New Chart of Account Entry';
-        document.getElementById('coa-account-id').value = '';
-        document.getElementById('coa-form-code').value = '';
-        document.getElementById('coa-form-code').readOnly = false;
-        document.getElementById('coa-form-type').value = 'EXPENSE';
-        document.getElementById('coa-form-category').value = '';
-        document.getElementById('coa-form-subcategory').value = '';
-        document.getElementById('coa-form-scope').value = 'GLOBAL';
-        document.getElementById('coa-form-reportgroup').value = '';
-        document.getElementById('coa-form-pl').checked = true;
-        document.getElementById('coa-form-active').checked = true;
-      }
-
-      if (window.bootstrap && window.bootstrap.Modal) {
-        const modal = window.bootstrap.Modal.getOrCreateInstance(modalElem);
-        modal.show();
-      }
-    },
-
-    saveAccount: async function () {
-      const id = document.getElementById('coa-account-id').value;
-      const accountCode = (document.getElementById('coa-form-code').value || '').trim();
-      const accountType = (document.getElementById('coa-form-type').value || '').trim();
-      const category = (document.getElementById('coa-form-category').value || '').trim();
-      const subCategory = (document.getElementById('coa-form-subcategory').value || '').trim();
-      const bookScope = (document.getElementById('coa-form-scope').value || 'GLOBAL').trim();
-      const reportGroup = (document.getElementById('coa-form-reportgroup').value || '').trim();
-      const isPlImpact = document.getElementById('coa-form-pl').checked ? 1 : 0;
-      const isActive = document.getElementById('coa-form-active').checked ? 1 : 0;
-
-      if (!accountType || !category || !subCategory) {
-        alert('Account Type, Category, and Sub-Category are strictly required.');
-        return;
-      }
-
-      const payload = {
-        id: id ? Number(id) : null,
-        account_code: accountCode,
-        account_type: accountType,
-        category: category,
-        sub_category: subCategory,
-        book_scope: bookScope,
-        report_group: reportGroup,
-        is_pl_impact: isPlImpact,
-        is_active: isActive
-      };
-
-      try {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
-
-        const res = await window.callApi('saveCoaAccount', payload, 'POST');
-        if (!res || !res.success) {
-          throw new Error(res ? res.message : 'Failed to save COA account');
-        }
-
-        // Invalidate COA Caches so dropdown pickers update everywhere
-        if (typeof window.clearAllApiCache === 'function') {
-          window.clearAllApiCache();
-        }
-
-        if (typeof window.showToast === 'function') {
-          window.showToast('success', 'Chart of Account entry saved successfully.');
-        }
-
-        const modalElem = document.getElementById('coa-modal');
-        if (modalElem && window.bootstrap && window.bootstrap.Modal) {
-          const modal = window.bootstrap.Modal.getInstance(modalElem);
-          if (modal) modal.hide();
-        }
-
-        this.loadAccounts(this.state.page);
-      } catch (err) {
-        console.error('[Settings:COA] saveAccount error:', err);
-        alert('Error saving account: ' + err.message);
-      } finally {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
-      }
-    },
-
-    toggleStatus: async function (id, targetStatus) {
-      try {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
-
-        const res = await window.callApi('toggleCoaAccountStatus', { id: Number(id), is_active: targetStatus }, 'POST');
-        if (!res || !res.success) throw new Error(res ? res.message : 'Failed to update account status');
-
-        if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
-        if (typeof window.showToast === 'function') {
-          window.showToast('success', targetStatus === 1 ? 'Account activated.' : 'Account disabled.');
-        }
-
-        this.loadAccounts(this.state.page);
-      } catch (err) {
-        console.error('[Settings:COA] toggleStatus error:', err);
-        alert(err.message);
-      } finally {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
-      }
-    },
-
-    deleteAccount: async function (id) {
-      if (!confirm('Are you sure you want to delete this Sub-Category from Chart of Accounts? Ensure no existing ledger rows depend on it.')) {
-        return;
-      }
-
-      try {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
-
-        const res = await window.callApi('deleteCoaAccount', { id: Number(id) }, 'POST');
-        if (!res || !res.success) throw new Error(res ? res.message : 'Cannot delete account');
-
-        if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
-        if (typeof window.showToast === 'function') {
-          window.showToast('success', 'Chart of Account deleted successfully.');
-        }
-
-        this.loadAccounts(this.state.page);
-      } catch (err) {
-        console.error('[Settings:COA] deleteAccount error:', err);
-        alert(err.message);
-      } finally {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
-      }
-    }
-  };
-
+  const esc = (s) => (Utils.escapeHtml ? Utils.escapeHtml(String(s || '')) : String(s || ''));
+  const toast = (type, msg) => { if (typeof window.showToast === 'function') window.showToast(type, msg); };
+  const loading = (on) => { if (typeof window.toggleLoading === 'function') window.toggleLoading(on); };
+  const currentFy = () => (Utils.getCurrentAcademicYear ? Utils.getCurrentAcademicYear() : '2026-2027');
 
   /* ==========================================================================
-   * 2. BALANCES CONTROL & RECALCULATION SUB-MODULE
+   * 1. BALANCES & RECALCULATION ENGINE SUB-MODULE
    * ========================================================================== */
   const BalancesControl = {
     init: function () {
-      this.bindEvents();
-    },
-
-    bindEvents: function () {
       const recalcBtn = document.getElementById('btn-recalculate-balances');
       if (recalcBtn) {
-        recalcBtn.addEventListener('click', () => this.recalculateAllLedgers());
+        recalcBtn.onclick = () => this.recalculateAllLedgers();
       }
     },
 
     recalculateAllLedgers: async function () {
       const proceed = confirm(
-        'RECALCULATE LEDGER BALANCES:\n\n' +
-        'This will verify and recompute cumulative balances and ledger meta statistics across Bank, Cash, Office, Kitchen, and SPMMS books.\n\n' +
-        'Do you wish to proceed?'
+        'RECALCULATE ALL LEDGER BALANCES:\n\n' +
+        'စနစ်တစ်ခုလုံးရှိ Main Bank, Cash, Income, Office, Kitchen, HR Payroll နှင့် SPMMS စာအုပ်များ၏ Running Balances နှင့် Summary Stats များကို အစမှအဆုံး ပြန်လည်ညှိယူပါမည်။\n\n' +
+        'ဆက်လက်လုပ်ဆောင်လိုပါသလား?'
       );
       if (!proceed) return;
 
       try {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
-
-        const res = await window.callApi('recalculateAllBalances', {}, 'POST');
-        if (!res || !res.success) {
-          throw new Error(res ? res.message : 'Failed to recalculate balances');
-        }
+        loading(true);
+        const res = await window.callApi('recalculateAllBalances', { confirmAll: true }, 'POST');
+        if (!res || !res.success) throw new Error(res?.message || 'Failed to recalculate balances');
 
         if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
-
-        if (typeof window.showToast === 'function') {
-          window.showToast('success', 'All ledger running balances and meta statistics verified successfully.');
-        }
-
+        toast('SUCCESS', 'စာအုပ်များအားလုံး၏ Running Balances များကို အောင်မြင်စွာ ပြန်လည်ညှိယူပြီးပါပြီ။');
         alert('Recalculation Complete!\n\nAll ledger balances have been synchronized.');
       } catch (err) {
         console.error('[Settings:Balances] recalculate error:', err);
-        alert('Balance Recalculation Error: ' + err.message);
+        toast('ERROR', 'Recalculation Error: ' + err.message);
       } finally {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
+        loading(false);
       }
     }
   };
 
-
   /* ==========================================================================
-   * 3. OLD MULTI-TAB EXCEL IMPORTER SUB-MODULE (13 Tabs / 5 Tabs)
+   * 2. 3-PACKAGE EXCELJS EXPORT & ADMIN EMAIL DISPATCH
    * ========================================================================== */
-  const ExcelImporter = {
+  const ExportManager = {
     state: {
-      file: null,
-      workbook: null,
-      importing: false,
-      batchSize: 150
+      availableFys: [],
+      adminEmail: 'goldeneduprivateschool@gmail.com'
     },
 
-    init: function () {
-      this.bindEvents();
+    init: async function () {
+      await this.loadInitialSettings();
+      this.bindZipAndImportEvents();
     },
 
-    bindEvents: function () {
-      const fileInput = document.getElementById('excel-import-file');
-      if (fileInput) {
-        fileInput.addEventListener('change', (e) => {
-          this.state.file = e.target.files[0] || null;
-          const label = document.getElementById('excel-file-name-display');
-          if (label) label.textContent = this.state.file ? this.state.file.name : 'No file chosen';
-        });
-      }
-
-      const startBtn = document.getElementById('excel-btn-start-import');
-      if (startBtn) {
-        startBtn.addEventListener('click', () => this.startImport());
-      }
-    },
-
-    startImport: async function () {
-      if (this.state.importing) return;
-      if (!this.state.file) {
-        alert('Please choose an Excel (.xlsx) file first.');
-        return;
-      }
-      if (!window.XLSX) {
-        alert('Excel library (SheetJS) is not loaded. Please check your internet connection or script references.');
-        return;
-      }
-
-      const confirmImport = confirm(
-        'OLD EXCEL MULTI-TAB IMPORT:\n\n' +
-        'This wizard will parse your workbook sheets, auto-map them to Chart of Accounts, and upload in batches of 150 rows.\n\n' +
-        'Please do not close the browser tab until the upload finishes.'
-      );
-      if (!confirmImport) return;
-
-      this.state.importing = true;
-      this.updateProgress(1, 'Reading Excel file into memory...');
-
+    loadInitialSettings: async function () {
       try {
-        const fileData = await this.readFileAsArrayBuffer(this.state.file);
-        const workbook = window.XLSX.read(fileData, { type: 'array', cellDates: true });
-        this.state.workbook = workbook;
+        const res = await window.callApi('getSettingsData', {}, 'POST');
+        if (res && res.success) {
+          this.state.availableFys = res.availableFys || [];
+          this.state.adminEmail = res.adminEmail || 'goldeneduprivateschool@gmail.com';
 
-        const sheetNames = workbook.SheetNames || [];
-        this.logMessage(`Found ${sheetNames.length} sheets: ${sheetNames.join(', ')}`);
+          const emailEl = document.getElementById('set-admin-email-display');
+          if (emailEl) emailEl.textContent = this.state.adminEmail;
 
-        // Process standard recognized sheets
-        for (let i = 0; i < sheetNames.length; i++) {
-          const sheetName = sheetNames[i];
-          const worksheet = workbook.Sheets[sheetName];
-          const rows = window.XLSX.utils.sheet_to_json(worksheet, { defval: '' });
-
-          if (!rows || rows.length === 0) {
-            this.logMessage(`Sheet "${sheetName}" is empty, skipping.`);
-            continue;
+          const fySelect = document.getElementById('set-export-fy');
+          if (fySelect) {
+            const cur = currentFy();
+            fySelect.innerHTML = `<option value="ALL">All Academic Years</option>` +
+              this.state.availableFys.map((f) => `<option value="${esc(f)}" ${f === cur ? 'selected' : ''}>FY ${esc(f)}</option>`).join('');
           }
-
-          const targetDomain = this.identifySheetDomain(sheetName);
-          this.logMessage(`Processing sheet "${sheetName}" (${rows.length} rows) -> Target Domain: [${targetDomain}]`);
-
-          await this.uploadSheetChunks(sheetName, targetDomain, rows);
         }
-
-        this.updateProgress(100, 'All sheets successfully imported and mapped!');
-        if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
-
-        if (typeof window.showToast === 'function') {
-          window.showToast('success', 'Excel migration completed successfully!');
-        }
-        alert('Excel Multi-Tab Data Migration completed successfully!');
-      } catch (err) {
-        console.error('[Settings:ExcelImporter] error:', err);
-        this.logMessage(`CRITICAL ERROR: ${err.message}`, true);
-        alert('Import Error: ' + err.message);
-      } finally {
-        this.state.importing = false;
+      } catch (e) {
+        console.warn('[Settings:Export] loadInitialSettings warning:', e);
       }
     },
 
-    readFileAsArrayBuffer: function (file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = (e) => resolve(e.target.result);
-        reader.onerror = (e) => reject(new Error('Failed to read file'));
-        reader.readAsArrayBuffer(file);
-      });
+    getSelectedFy: function () {
+      const el = document.getElementById('set-export-fy');
+      return el?.value || currentFy();
     },
 
-    identifySheetDomain: function (sheetName) {
-      const s = sheetName.toLowerCase().trim();
-      if (s.includes('bank')) return 'bank';
-      if (s.includes('cash') && !s.includes('pm') && !s.includes('ca')) return 'cash';
-      if (s.includes('office')) return 'office';
-      if (s.includes('kitchen') || s.includes('kit')) return 'kitchen';
-      if (s.includes('income') || s.includes('fee')) return 'income';
-      if (s.includes('uniform')) return 'uniform';
-      if (s.includes('payroll') || s.includes('salary')) return 'payroll';
-      if (s.includes('student') && !s.includes('money')) return 'student';
-      if (s.includes('pm') || s.includes('money') || s.includes('spmms')) return 'student_money';
-      return 'generic_ledger';
-    },
-
-    uploadSheetChunks: async function (sheetName, domain, rows) {
-      const totalRows = rows.length;
-      const totalChunks = Math.ceil(totalRows / this.state.batchSize);
-
-      for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
-        const start = chunkIdx * this.state.batchSize;
-        const end = Math.min(start + this.state.batchSize, totalRows);
-        const chunkData = rows.slice(start, end);
-
-        const pct = Math.round(((chunkIdx + 1) / totalChunks) * 100);
-        this.updateProgress(pct, `Uploading ${sheetName}: batch ${chunkIdx + 1}/${totalChunks} (rows ${start + 1}-${end})...`);
-
-        const payload = {
-          sheetName: sheetName,
-          targetDomain: domain,
-          batchIndex: chunkIdx,
-          totalBatches: totalChunks,
-          rows: chunkData
-        };
-
-        const res = await window.callApi('importBatchLedgerData', payload, 'POST');
-        if (!res || !res.success) {
-          throw new Error(`Failed on ${sheetName} batch ${chunkIdx + 1}: ${res ? res.message : 'Unknown error'}`);
-        }
-
-        this.logMessage(`Uploaded ${sheetName} batch ${chunkIdx + 1}/${totalChunks} (${chunkData.length} rows inserted).`);
-      }
-    },
-
-    updateProgress: function (pct, statusText) {
-      const bar = document.getElementById('excel-import-progress-bar');
-      const text = document.getElementById('excel-import-status-text');
-      if (bar) {
-        bar.style.width = `${pct}%`;
-        bar.setAttribute('aria-valuenow', pct);
-        bar.textContent = `${pct}%`;
-      }
-      if (text) text.textContent = statusText || '';
-    },
-
-    logMessage: function (msg, isErr = false) {
-      const logArea = document.getElementById('excel-import-logs');
-      if (!logArea) return;
-      const line = document.createElement('div');
-      line.className = isErr ? 'text-danger fw-bold' : 'text-muted small';
-      line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
-      logArea.appendChild(line);
-      logArea.scrollTop = logArea.scrollHeight;
-    }
-  };
-
-
-  /* ==========================================================================
-   * 4. YEARLY ZIP BACKUP & RESTORE SUB-MODULE (JSZip)
-   * ========================================================================== */
-  const ZipBackupRestore = {
-    init: function () {
-      this.bindEvents();
-    },
-
-    bindEvents: function () {
-      const backupBtn = document.getElementById('zip-btn-export-backup');
-      if (backupBtn) {
-        backupBtn.addEventListener('click', () => this.generateZipBackup());
+    buildExcelWorkbook: async function (pkgData) {
+      if (!window.ExcelJS) {
+        throw new Error('ExcelJS library is loading. Please wait a moment and try again.');
       }
 
-      const restoreBtn = document.getElementById('zip-btn-start-restore');
-      if (restoreBtn) {
-        restoreBtn.addEventListener('click', () => this.restoreZipBackup());
-      }
-    },
+      const workbook = new window.ExcelJS.Workbook();
+      workbook.creator = 'Golden ERP System';
+      workbook.created = new Date();
 
-    generateZipBackup: async function () {
-      if (!window.JSZip) {
-        alert('JSZip library is not loaded. Cannot generate zip backup.');
-        return;
-      }
+      const sheets = pkgData.sheets || [];
+      const fyLabel = pkgData.fyLabel || pkgData.fy || 'All FY';
+      const nowStr = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-US');
 
-      try {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
-
-        const fy = Utils.getCurrentAcademicYear ? Utils.getCurrentAcademicYear() : 'ALL';
-        const res = await window.callApi('exportFullSystemBackup', { fy: fy }, 'POST');
-        if (!res || !res.success || !res.data) {
-          throw new Error(res ? res.message : 'Backend failed to package backup data');
-        }
-
-        const zip = new window.JSZip();
-        const tables = res.data.tables || {};
-        const meta = {
-          exportDate: Utils.getMMTDateString ? Utils.getMMTDateString() : new Date().toISOString(),
-          academicYear: fy,
-          tableCounts: {},
-          version: '2.0-modernized'
-        };
-
-        // Put each table JSON into the zip archive
-        Object.keys(tables).forEach((tableName) => {
-          const records = tables[tableName] || [];
-          meta.tableCounts[tableName] = records.length;
-          zip.file(`tables/${tableName}.json`, JSON.stringify(records, null, 2));
+      sheets.forEach((s) => {
+        const sheetName = String(s.sheetName || s.title || 'Sheet').slice(0, 31);
+        const ws = workbook.addWorksheet(sheetName, {
+          views: [{ state: 'frozen', ySplit: 5 }]
         });
 
-        // Add manifest metadata file
-        zip.file('backup_manifest.json', JSON.stringify(meta, null, 2));
+        // Row 1: Title
+        ws.mergeCells('A1', 'E1');
+        const titleCell = ws.getCell('A1');
+        titleCell.value = String(s.title || sheetName).toUpperCase();
+        titleCell.font = { name: 'Arial', size: 13, bold: true, color: { argb: 'FF0F172A' } };
 
-        // Generate Zip File
-        const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-        const fileName = `Golden_ERP_Full_Backup_${fy}_${Utils.getMMTDateString ? Utils.getMMTDateString() : 'Export'}.zip`;
+        // Row 2: Subtitle / Export Metadata
+        ws.mergeCells('A2', 'E2');
+        const metaCell = ws.getCell('A2');
+        metaCell.value = `Export Date: ${nowStr} | Academic Year: ${fyLabel} | System: Golden Education ERP`;
+        metaCell.font = { name: 'Arial', size: 9, italic: true, color: { argb: 'FF64748B' } };
 
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = fileName;
-        link.click();
+        // Row 3 & 4: Blank spacing
+        ws.getRow(3).height = 8;
+        ws.getRow(4).height = 8;
 
-        if (typeof window.showToast === 'function') {
-          window.showToast('success', `Yearly ZIP Backup created: ${fileName}`);
-        }
+        // Row 5: Table Header
+        const headerRow = ws.getRow(5);
+        headerRow.values = s.headers || [];
+        headerRow.height = 25;
+
+        headerRow.eachCell((cell, colNum) => {
+          cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: 'FF0E172A' }
+          };
+          cell.alignment = {
+            vertical: 'middle',
+            horizontal: (s.numericCols || []).includes(colNum - 1) ? 'right' : 'left'
+          };
+          cell.border = {
+            top: { style: 'medium', color: { argb: 'FF334155' } },
+            bottom: { style: 'medium', color: { argb: 'FF334155' } }
+          };
+        });
+
+        // Data Rows starting from Row 6
+        const numCols = s.numericCols || [];
+        (s.rows || []).forEach((rowVals, rIdx) => {
+          const row = ws.addRow(rowVals);
+          row.height = 19;
+          const isEven = rIdx % 2 === 0;
+
+          row.eachCell((cell, colNum) => {
+            cell.font = { name: 'Arial', size: 9.5 };
+            cell.border = {
+              bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+            };
+
+            const isNumeric = numCols.includes(colNum - 1) || typeof cell.value === 'number';
+            if (isNumeric && typeof cell.value === 'number') {
+              cell.alignment = { vertical: 'middle', horizontal: 'right' };
+              cell.numFmt = '#,##0.00;[Red]-#,##0.00;"-"';
+            } else {
+              cell.alignment = { vertical: 'middle', horizontal: 'left' };
+            }
+
+            if (isEven) {
+              cell.fill = {
+                type: 'pattern',
+                pattern: 'solid',
+                fgColor: { argb: 'FFF8FAFC' }
+              };
+            }
+          });
+        });
+
+        // Auto-fit column widths
+        ws.columns.forEach((col, idx) => {
+          const headerText = s.headers && s.headers[idx] ? String(s.headers[idx]) : '';
+          let maxLen = headerText.length + 4;
+          col.width = Math.min(42, Math.max(12, maxLen));
+        });
+      });
+
+      return workbook;
+    },
+
+    exportPackageExcel: async function (packageKey) {
+      const fy = this.getSelectedFy();
+      loading(true);
+      try {
+        const res = await window.callApi('exportBackupPackage', { packageKey, fy }, 'POST');
+        if (!res || !res.success) throw new Error(res?.message || 'Package export failed');
+
+        const workbook = await this.buildExcelWorkbook(res);
+        const buffer = await workbook.xlsx.writeBuffer();
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+
+        const todayStr = Utils.getMMTDateString ? Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
+        const cleanFy = String(fy).replace(/\s+/g, '_');
+        const filename = `Golden_ERP_${packageKey}_${cleanFy}_${todayStr}.xlsx`;
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+
+        toast('SUCCESS', `${res.packageTitle || packageKey} (.xlsx) အောင်မြင်စွာ ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ။`);
       } catch (err) {
-        console.error('[Settings:ZipBackup] error:', err);
-        alert('ZIP Backup Failed: ' + err.message);
+        console.error('[Settings:Export] exportPackageExcel error:', err);
+        toast('ERROR', 'Excel Export Error: ' + err.message);
       } finally {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
+        loading(false);
       }
     },
 
-    restoreZipBackup: async function () {
-      if (!window.JSZip) {
-        alert('JSZip library is not loaded. Cannot read zip files.');
-        return;
-      }
-
-      const fileInput = document.getElementById('zip-restore-file');
-      const file = fileInput && fileInput.files ? fileInput.files[0] : null;
-
-      if (!file) {
-        alert('Please choose a valid .zip backup archive to restore.');
-        return;
-      }
+    sendPackageEmail: async function (packageKey) {
+      const fy = this.getSelectedFy();
+      const targetEmail = this.state.adminEmail;
 
       const confirmed = confirm(
-        '⚠️ DANGER: FULL SYSTEM RESTORE ⚠️\n\n' +
-        'Restoring this backup will insert or overwrite records from the selected archive.\n\n' +
-        'Are you absolutely sure you want to proceed?'
+        `SEND BACKUP TO ADMIN EMAIL:\n\n` +
+        `Package: ${packageKey.toUpperCase()}\n` +
+        `Fiscal Year: ${fy}\n` +
+        `Recipient: ${targetEmail}\n\n` +
+        `Styled Excel (.xlsx) Backup ကို Admin Email သို့ ပို့ဆောင်လိုပါသလား?`
       );
       if (!confirmed) return;
 
+      loading(true);
       try {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
+        const res = await window.callApi('exportBackupPackage', { packageKey, fy }, 'POST');
+        if (!res || !res.success) throw new Error(res?.message || 'Package export failed');
 
-        const zip = new window.JSZip();
-        const zipContent = await zip.loadAsync(file);
+        const workbook = await this.buildExcelWorkbook(res);
+        const buffer = await workbook.xlsx.writeBuffer();
 
-        const manifestFile = zipContent.file('backup_manifest.json');
-        if (!manifestFile) {
-          throw new Error('Invalid backup archive: missing backup_manifest.json');
+        // Convert ArrayBuffer to Base64
+        let binary = '';
+        const bytes = new Uint8Array(buffer);
+        for (let i = 0; i < bytes.byteLength; i++) {
+          binary += String.fromCharCode(bytes[i]);
         }
+        const excelBase64 = btoa(binary);
 
-        const manifest = JSON.parse(await manifestFile.async('string'));
-        const tablesFolder = zipContent.folder('tables');
-        const restoredPayload = {
-          manifest: manifest,
-          tables: {}
-        };
+        const todayStr = Utils.getMMTDateString ? Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
+        const fileName = `Golden_ERP_${packageKey}_${String(fy).replace(/\s+/g, '_')}_${todayStr}.xlsx`;
 
-        const filePromises = [];
-        tablesFolder.forEach((relativePath, fileObj) => {
-          if (!fileObj.dir && relativePath.endsWith('.json')) {
-            const tableName = relativePath.replace('.json', '');
-            const p = fileObj.async('string').then((content) => {
-              restoredPayload.tables[tableName] = JSON.parse(content);
-            });
-            filePromises.push(p);
-          }
-        });
+        const emailRes = await window.callApi('sendGroupEmailBackupByFy', {
+          packageKey,
+          fy,
+          excelBase64,
+          fileName
+        }, 'POST');
 
-        await Promise.all(filePromises);
-
-        // Send to backend restore endpoint
-        const res = await window.callApi('restoreSystemBackup', restoredPayload, 'POST');
-        if (!res || !res.success) {
-          throw new Error(res ? res.message : 'Backend restore process failed');
-        }
-
-        if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
-
-        if (typeof window.showToast === 'function') {
-          window.showToast('success', 'System data restored successfully from backup.');
-        }
-
-        alert('Restoration Complete!\n\nThe backup data has been successfully imported.');
-        window.location.reload();
+        if (!emailRes || !emailRes.success) throw new Error(emailRes?.message || 'Email dispatch failed');
+        toast('SUCCESS', emailRes.message || 'Admin Email သို့ အောင်မြင်စွာ ပို့ဆောင်ပြီးပါပြီ။');
       } catch (err) {
-        console.error('[Settings:ZipRestore] error:', err);
-        alert('Restore Failed: ' + err.message);
+        console.error('[Settings:Export] sendPackageEmail error:', err);
+        toast('ERROR', 'Email Send Error: ' + err.message);
       } finally {
-        if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
+        loading(false);
+      }
+    },
+
+    bindZipAndImportEvents: function () {
+      const zipBtn = document.getElementById('zip-btn-export-backup');
+      if (zipBtn) zipBtn.onclick = () => window.SettingsModule?.backup?.generateZipBackup();
+
+      const importInput = document.getElementById('excel-import-file');
+      if (importInput) {
+        importInput.onchange = (e) => {
+          const file = e.target.files[0];
+          if (file && window.SettingsModule?.excel) {
+            window.SettingsModule.excel.state.file = file;
+            window.SettingsModule.excel.startImport();
+          }
+        };
       }
     }
   };
 
-
   /* ==========================================================================
-   * 5. D1 MONITOR & SYSTEM HEALTH SUB-MODULE
+   * 3. SUPABASE 500 MB POSTGRES MONITOR & BILLING ALERT
    * ========================================================================== */
-  const D1Monitor = {
-    init: function () {
-      this.bindEvents();
-      this.loadHealthStats();
-    },
-
-    bindEvents: function () {
-      const refreshBtn = document.getElementById('d1-btn-refresh-stats');
-      if (refreshBtn) {
-        refreshBtn.addEventListener('click', () => this.loadHealthStats());
-      }
-    },
-
+  const SupabaseMonitor = {
     loadHealthStats: async function () {
-      const container = document.getElementById('d1-stats-container');
+      const container = document.getElementById('supa-stats-container');
       if (!container) return;
 
-      container.innerHTML = '<div class="text-center py-4 text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Database statistics ဖတ်နေပါသည်...</div>';
+      container.innerHTML = '<div class="text-center py-10 text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Loading Supabase PostgreSQL usage metrics...</div>';
 
       try {
         const res = await window.callApi('getDbUsageStats', { forceRefresh: true }, 'POST');
-        if (!res || !res.success) throw new Error(res && res.message ? res.message : 'Failed to retrieve database stats');
+        if (!res || !res.success) throw new Error(res?.message || 'Failed to retrieve database stats');
 
-        const stats = res.data || {};
-        const tables = stats.tableStats || [];
-        const fmt = (n) => (Utils.formatMoney ? Utils.formatMoney(Number(n || 0), 0) : String(n || 0));
-        const sizeMb = (Number(stats.dbSizeBytes || 0) / (1024 * 1024)).toFixed(1);
-        let totalRecords = 0;
+        const d = res.data || {};
+        const storage = d.storage || {};
+        const health = d.health || {};
+        const records = d.records || {};
+        const tables = records.breakdown || [];
+
+        const usedMb = Number(storage.usedMB || 0);
+        const maxMb = Number(storage.maxMB || 500);
+        const pct = Math.min(100, Number(storage.usagePercentage || ((usedMb / maxMb) * 100).toFixed(1)));
+        const remainMb = Number(storage.remainingMB || Math.max(0, maxMb - usedMb).toFixed(1));
+        const totalRows = Number(records.totalRows || 0).toLocaleString('en-US');
+
+        // Color coding based on usage %
+        const progressColor = pct >= 85 ? 'bg-rose-500' : (pct >= 70 ? 'bg-amber-500' : 'bg-emerald-500');
+        const statusIcon = pct >= 85 ? 'fa-triangle-exclamation text-rose-400' : (pct >= 70 ? 'fa-circle-exclamation text-amber-400' : 'fa-circle-check text-emerald-400');
 
         const rowsHtml = tables.map((t) => {
-          const n = Number(t.total_rows || 0);
-          totalRecords += n;
-          return `<tr class="border-t border-slate-800/70">
-            <td class="px-3 py-1.5 text-slate-200 font-semibold">${Utils.escapeHtml(t.table_name || '')}</td>
-            <td class="px-3 py-1.5 text-right font-mono text-slate-200">${fmt(n)}</td>
-            <td class="px-3 py-1.5 text-right text-slate-500">${Utils.escapeHtml(t.fy || 'All')}</td>
-          </tr>`;
+          const count = Number(t.rowCount || 0);
+          return `
+            <tr class="border-t border-slate-800/60 hover:bg-slate-800/25 transition">
+              <td class="py-2 px-3 text-slate-200 font-semibold">${esc(t.tableName)}</td>
+              <td class="py-2 px-3 font-mono text-slate-400 text-xs">${esc(t.tableKey)}</td>
+              <td class="py-2 px-3 text-right font-mono font-bold text-slate-100">${count.toLocaleString('en-US')}</td>
+            </tr>
+          `;
         }).join('');
 
-        const card = (label, value, color) => `
-          <div class="p-3 rounded-xl border border-slate-800 bg-slate-900/50">
-            <p class="text-[10px] font-bold uppercase text-slate-500">${label}</p>
-            <p class="text-base font-black mt-1 ${color}">${value}</p>
-          </div>`;
-
         container.innerHTML = `
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
-            ${card('Total Indexed Records', fmt(totalRecords), 'text-sky-400')}
-            ${card('Database Size', sizeMb + ' MB <span class="text-[10px] text-slate-500">(Free plan: 500 MB)</span>', 'text-emerald-400')}
-            ${card('Database Engine', Utils.escapeHtml(stats.engine || 'Supabase Postgres'), 'text-white')}
+          <!-- Top 4 Summary Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div class="p-4 rounded-xl border border-slate-800 bg-[#0c1322]">
+              <p class="text-[10px] font-bold uppercase text-slate-500">Storage Used</p>
+              <h3 class="text-base font-black font-mono text-white mt-1">${usedMb} MB <span class="text-[10px] text-slate-500 font-normal">/ 500 MB</span></h3>
+            </div>
+            <div class="p-4 rounded-xl border border-slate-800 bg-[#0c1322]">
+              <p class="text-[10px] font-bold uppercase text-slate-500">Free Tier Usage</p>
+              <h3 class="text-base font-black font-mono ${health.statusColor || 'text-emerald-400'} mt-1">${pct}%</h3>
+            </div>
+            <div class="p-4 rounded-xl border border-slate-800 bg-[#0c1322]">
+              <p class="text-[10px] font-bold uppercase text-slate-500">Remaining Free Space</p>
+              <h3 class="text-base font-black font-mono text-sky-400 mt-1">${remainMb} MB</h3>
+            </div>
+            <div class="p-4 rounded-xl border border-slate-800 bg-[#0c1322]">
+              <p class="text-[10px] font-bold uppercase text-slate-500">Total Indexed Rows</p>
+              <h3 class="text-base font-black font-mono text-indigo-300 mt-1">${totalRows}</h3>
+            </div>
           </div>
-          <div class="overflow-x-auto rounded-lg border border-slate-800">
-            <table class="w-full text-xs">
-              <thead class="bg-slate-900/70"><tr>
-                <th class="px-3 py-2 text-left text-[10px] font-extrabold uppercase text-slate-400">Table Name</th>
-                <th class="px-3 py-2 text-right text-[10px] font-extrabold uppercase text-slate-400">Total Rows</th>
-                <th class="px-3 py-2 text-right text-[10px] font-extrabold uppercase text-slate-400">Academic Year</th>
-              </tr></thead>
-              <tbody>${rowsHtml || '<tr><td colspan="3" class="px-3 py-6 text-center text-slate-500">Meta statistics မရှိသေးပါ</td></tr>'}</tbody>
-            </table>
-          </div>`;
+
+          <!-- Billing Status Alert Box -->
+          <div class="p-4 rounded-xl border ${pct >= 85 ? 'border-rose-500/40 bg-rose-500/10' : (pct >= 70 ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/30 bg-emerald-500/5')} space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-black uppercase flex items-center gap-2 ${health.statusColor || 'text-emerald-400'}">
+                <i class="fa-solid ${statusIcon}"></i>
+                <span>Billing Status: ${esc(health.status || 'HEALTHY')}</span>
+              </span>
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black ${health.badgeClass || 'bg-emerald-500/15 text-emerald-400'}">
+                ${pct < 70 ? 'Bill ဆောင်ရန် မလိုသေးပါ (Free Safe)' : (pct < 85 ? 'သတိပြုရန် (Warning)' : 'Upgrade လိုအပ်သည်')}
+              </span>
+            </div>
+
+            <!-- Progress Bar -->
+            <div class="w-full bg-slate-800/80 rounded-full h-3 overflow-hidden border border-slate-700">
+              <div class="h-full ${progressColor} text-[9px] font-black text-center text-white transition-all duration-500" style="width: ${pct}%;"></div>
+            </div>
+
+            <p class="text-xs text-slate-300 leading-relaxed pt-1">
+              ${esc(health.message || '')}
+            </p>
+            <p class="text-[10px] text-slate-500 font-mono">
+              💡 ${esc(health.billingNote || 'Supabase Free Plan: 500 MB DB storage cap. When reaching 100%, upgrade to Pro ($25/mo for 8 GB).')}
+            </p>
+          </div>
+
+          <!-- Table Breakdown -->
+          <div class="space-y-2 pt-1">
+            <div class="flex justify-between items-center px-1">
+              <span class="text-xs font-black uppercase text-slate-300">Database Tables Row Count (${tables.length} Tables)</span>
+              <button type="button" onclick="window.SettingsModule?.monitor?.loadHealthStats()" class="g-act-btn border border-slate-700 text-[11px] h-7 px-2">
+                <i class="fa-solid fa-rotate text-[10px]"></i> Refresh Metrics
+              </button>
+            </div>
+
+            <div class="overflow-x-auto rounded-xl border border-slate-800 bg-[#0c1322]">
+              <table class="w-full text-xs">
+                <thead class="bg-[#0e172a]">
+                  <tr>
+                    <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">TABLE NAME</th>
+                    <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">DATABASE KEY</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">TOTAL RECORDS</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/40 text-slate-200">
+                  ${rowsHtml}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
       } catch (err) {
-        console.error('[Settings:DbMonitor] loadHealthStats error:', err);
-        container.innerHTML = `<div class="p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs">Database stats ရယူရာတွင် အမှား: ${Utils.escapeHtml(err.message)}</div>`;
+        console.error('[Settings:Monitor] error:', err);
+        container.innerHTML = `<div class="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs">Database metrics ရယူရာတွင် အမှား: ${esc(err.message)}</div>`;
       }
     }
   };
 
+  /* ==========================================================================
+   * 4. USERS & PASSWORD MANAGEMENT SUB-MODULE
+   * ========================================================================== */
+  const UsersManager = {
+    state: {
+      users: []
+    },
+
+    loadUsers: async function () {
+      const tbody = document.getElementById('set-users-table-body');
+      if (!tbody) return;
+
+      tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Loading users...</td></tr>';
+
+      try {
+        const res = await window.callApi('getUsersList', {}, 'GET');
+        if (!res || !res.success) throw new Error(res?.message || 'Failed to load users');
+
+        this.state.users = res.data || [];
+        this.renderUsersTable();
+      } catch (err) {
+        console.error('[Settings:Users] loadUsers error:', err);
+        tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-rose-400 text-xs">Error: ${esc(err.message)}</td></tr>`;
+      }
+    },
+
+    renderUsersTable: function () {
+      const tbody = document.getElementById('set-users-table-body');
+      if (!tbody) return;
+
+      if (!this.state.users || this.state.users.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-500 text-xs">အသုံးပြုသူ မရှိပါ။</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = this.state.users.map((u, idx) => {
+        const isActive = Number(u.is_active ?? 1) === 1;
+        const isLocked = Boolean(u.is_locked || u.locked);
+        const isAdmin = String(u.role || '').toLowerCase() === 'admin';
+
+        return `
+          <tr class="hover:bg-slate-800/30 transition text-xs border-b border-slate-800/40">
+            <td class="text-center font-mono text-slate-500 py-2.5 px-3">${idx + 1}</td>
+            <td class="font-bold text-white py-2.5 px-3 font-mono">${esc(u.username)}</td>
+            <td class="text-slate-200 py-2.5 px-3">${esc(u.name || u.username)}</td>
+            <td class="py-2.5 px-3">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono ${isAdmin ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-800 text-slate-300'}">
+                ${esc(u.role)}
+              </span>
+            </td>
+            <td class="text-center py-2.5 px-3">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${isActive ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}">
+                ${isActive ? 'Active' : 'Disabled'}
+              </span>
+            </td>
+            <td class="text-center py-2.5 px-3">
+              ${isLocked
+                ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-400 animate-pulse">Locked</span>'
+                : '<span class="text-slate-500 text-[10px] font-mono">OK</span>'}
+            </td>
+            <td class="text-center py-2.5 px-3">
+              <div class="flex items-center justify-center gap-1.5">
+                <button type="button" onclick="openUserPwdModal('${esc(u.username)}', '${esc(u.role)}')"
+                  class="px-2 py-1 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 rounded text-[11px] font-bold transition flex items-center gap-1"
+                  title="Change / Reset Password">
+                  <i class="fa-solid fa-key text-[10px]"></i> Password
+                </button>
+
+                ${!isAdmin ? `
+                  <button type="button" onclick="toggleUserStatus('${esc(u.username)}', ${isActive ? 1 : 0})"
+                    class="px-2 py-1 ${isActive ? 'bg-rose-500/10 text-rose-400 hover:bg-rose-500/20' : 'bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'} rounded text-[11px] font-bold transition"
+                    title="${isActive ? 'Disable Account' : 'Activate Account'}">
+                    ${isActive ? 'Disable' : 'Enable'}
+                  </button>
+                  ${isLocked ? `
+                    <button type="button" onclick="unlockUserAccount('${esc(u.username)}')"
+                      class="px-2 py-1 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 rounded text-[11px] font-bold transition"
+                      title="Unlock Login">Unlock</button>
+                  ` : ''}
+                ` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+  };
+
+  /* Password Modal Functions */
+  window.openUserPwdModal = function (username, role) {
+    const modal = document.getElementById('user-pwd-modal');
+    if (!modal) return;
+    document.getElementById('pwd-modal-username').value = username;
+    document.getElementById('pwd-modal-user-display').textContent = username;
+    document.getElementById('pwd-modal-role-display').textContent = role || 'User';
+    document.getElementById('pwd-modal-input').value = '';
+    modal.classList.remove('hidden');
+  };
+
+  window.closeUserPwdModal = function () {
+    document.getElementById('user-pwd-modal')?.classList.add('hidden');
+  };
+
+  window.generateRandomPassword = function () {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789#@!';
+    let pwd = '';
+    for (let i = 0; i < 8; i++) {
+      pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    const input = document.getElementById('pwd-modal-input');
+    if (input) input.value = pwd;
+    toast('INFO', `Password အသစ်ထုတ်ပေးပြီးပါပြီ: ${pwd}`);
+  };
+
+  window.copyPasswordToClipboard = function () {
+    const val = document.getElementById('pwd-modal-input')?.value;
+    if (!val) return;
+    navigator.clipboard.writeText(val).then(() => {
+      toast('SUCCESS', 'Password အား Clipboard သို့ ကူးယူပြီးပါပြီ။');
+    });
+  };
+
+  window.submitAdminUserPassword = async function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const username = document.getElementById('pwd-modal-username')?.value;
+    const newPassword = document.getElementById('pwd-modal-input')?.value;
+    if (!username || !newPassword) return;
+
+    loading(true);
+    try {
+      const res = await window.callApi('adminResetUserPassword', { username, newPassword }, 'POST');
+      if (!res || !res.success) throw new Error(res?.message || 'Password reset failed');
+
+      closeUserPwdModal();
+      toast('SUCCESS', `'${username}' ၏ Password အား အောင်မြင်စွာ ပြောင်းလဲပြီးပါပြီ။`);
+    } catch (err) {
+      toast('ERROR', 'Password Error: ' + err.message);
+    } finally {
+      loading(false);
+    }
+  };
+
+  window.toggleUserStatus = async function (username, currentActive) {
+    const targetStatus = currentActive === 1 ? 0 : 1;
+    if (!confirm(`'${username}' အကောင့်အား ${targetStatus === 1 ? 'ဖွင့် (Enable)' : 'ပိတ် (Disable)'} ပြုလုပ်လိုပါသလား?`)) return;
+
+    loading(true);
+    try {
+      const res = await window.callApi('toggleUserActive', { username, is_active: targetStatus }, 'POST');
+      if (!res || !res.success) throw new Error(res?.message || 'Toggle failed');
+
+      toast('SUCCESS', `'${username}' အား ${targetStatus === 1 ? 'ဖွင့်လှစ်ပြီးပါပြီ။' : 'ပိတ်သိမ်းပြီးပါပြီ။'}`);
+      UsersManager.loadUsers();
+    } catch (err) {
+      toast('ERROR', 'Error: ' + err.message);
+    } finally {
+      loading(false);
+    }
+  };
+
+  window.unlockUserAccount = async function (username) {
+    loading(true);
+    try {
+      const res = await window.callApi('unlockUserAccount', { username }, 'POST');
+      if (!res || !res.success) throw new Error(res?.message || 'Unlock failed');
+
+      toast('SUCCESS', `'${username}' အား Login Lock ဖြည်ပေးပြီးပါပြီ။`);
+      UsersManager.loadUsers();
+    } catch (err) {
+      toast('ERROR', 'Unlock Error: ' + err.message);
+    } finally {
+      loading(false);
+    }
+  };
+
+  /* ==========================================================================
+   * 5. DYNAMIC ROLE PAGE PERMISSIONS MATRIX SUB-MODULE
+   * ========================================================================== */
+  const PermissionsManager = {
+    state: {
+      pages: [],
+      roles: [],
+      policies: [],
+      currentRole: 'Accountant'
+    },
+
+    loadPolicies: async function () {
+      const container = document.getElementById('set-perm-matrix-container');
+      if (!container) return;
+
+      container.innerHTML = '<div class="text-center py-8 text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Loading permissions matrix...</div>';
+
+      try {
+        const res = await window.callApi('getAllRolePolicies', {}, 'GET');
+        if (!res || !res.success) throw new Error(res?.message || 'Failed to load permissions');
+
+        this.state.pages = res.pages || [];
+        this.state.roles = res.roles || [];
+        this.state.policies = res.policies || [];
+
+        const sel = document.getElementById('set-perm-role-select');
+        if (sel && sel.value) this.state.currentRole = sel.value;
+
+        this.renderMatrix();
+      } catch (err) {
+        console.error('[Settings:Permissions] error:', err);
+        container.innerHTML = `<div class="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs">Permissions Error: ${esc(err.message)}</div>`;
+      }
+    },
+
+    getCurrentPolicy: function () {
+      const r = this.state.currentRole;
+      return this.state.policies.find((p) => p.role === r) || {
+        role: r,
+        pages: {},
+        canEdit: true,
+        canDelete: true,
+        canExport: true
+      };
+    },
+
+    renderMatrix: function () {
+      const container = document.getElementById('set-perm-matrix-container');
+      if (!container) return;
+
+      const policy = this.getCurrentPolicy();
+      const pages = this.state.pages || [];
+      const roleName = this.state.currentRole;
+
+      // Group pages by group
+      const groups = {};
+      pages.forEach((p) => {
+        const g = p.group || 'General';
+        if (!groups[g]) groups[g] = [];
+        groups[g].push(p);
+      });
+
+      let groupsHtml = '';
+      Object.keys(groups).forEach((gName) => {
+        const pageItems = groups[gName];
+        const pageChecks = pageItems.map((p) => {
+          const isAllowed = Boolean(policy.pages && policy.pages[p.key]);
+          return `
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-[#080d1a] border border-slate-800/80 hover:border-slate-700 cursor-pointer transition">
+              <span class="text-xs font-semibold text-slate-200">${esc(p.label)}</span>
+              <input type="checkbox" data-page-key="${esc(p.key)}" ${isAllowed ? 'checked' : ''}
+                class="perm-page-cb h-4 w-4 rounded accent-teal-400 cursor-pointer">
+            </label>
+          `;
+        }).join('');
+
+        groupsHtml += `
+          <div class="space-y-2">
+            <h4 class="text-[11px] font-black uppercase tracking-wider text-teal-400">${esc(gName)}</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              ${pageChecks}
+            </div>
+          </div>
+        `;
+      });
+
+      container.innerHTML = `
+        <div class="space-y-5">
+          <!-- Role Summary Header -->
+          <div class="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <span class="font-bold text-white text-sm">Role: <span class="text-teal-300 font-mono">${esc(roleName)}</span></span>
+              <p class="text-[11px] text-slate-400 mt-0.5">ဤ Role ဝင်ရောက်ခွင့်ရမည့် စာမျက်နှာ (၁၅ ခု) နှင့် လုပ်ဆောင်ချက်များကို သတ်မှတ်ပါ။</p>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" onclick="toggleAllPagesForCurrentRole(true)" class="g-act-btn border border-slate-700 text-[11px] h-7 px-2">
+                <i class="fa-solid fa-check-double text-emerald-400"></i> Select All
+              </button>
+              <button type="button" onclick="toggleAllPagesForCurrentRole(false)" class="g-act-btn border border-slate-700 text-[11px] h-7 px-2">
+                <i class="fa-solid fa-xmark text-rose-400"></i> Uncheck All
+              </button>
+            </div>
+          </div>
+
+          <!-- Page Checkboxes by Category -->
+          <div class="space-y-4">
+            ${groupsHtml}
+          </div>
+
+          <!-- Global Action Permissions Strip -->
+          <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+            <span class="text-xs font-bold text-slate-300 uppercase block">Global Action Permissions (ဤ Role အတွက် လုပ်ပိုင်ခွင့်များ):</span>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <label class="flex items-center gap-2.5 p-2 rounded-lg bg-[#080d1a] border border-slate-800 cursor-pointer text-xs">
+                <input type="checkbox" id="perm-can-edit" ${policy.canEdit !== false ? 'checked' : ''} class="h-4 w-4 rounded accent-indigo-500 cursor-pointer">
+                <span class="font-bold text-slate-200">Can Add / Edit (စာရင်းသွင်း/ပြင်ဆင်ခွင့်)</span>
+              </label>
+              <label class="flex items-center gap-2.5 p-2 rounded-lg bg-[#080d1a] border border-slate-800 cursor-pointer text-xs">
+                <input type="checkbox" id="perm-can-delete" ${policy.canDelete !== false ? 'checked' : ''} class="h-4 w-4 rounded accent-rose-500 cursor-pointer">
+                <span class="font-bold text-rose-300">Can Delete (စာရင်းဖျက်သိမ်းခွင့်)</span>
+              </label>
+              <label class="flex items-center gap-2.5 p-2 rounded-lg bg-[#080d1a] border border-slate-800 cursor-pointer text-xs">
+                <input type="checkbox" id="perm-can-export" ${policy.canExport !== false ? 'checked' : ''} class="h-4 w-4 rounded accent-sky-500 cursor-pointer">
+                <span class="font-bold text-sky-300">Can Export CSV / Excel (ဒေါင်းလုဒ်ခွင့်)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+  };
+
+  window.onRolePolicySelectChange = function () {
+    const sel = document.getElementById('set-perm-role-select');
+    if (!sel) return;
+    PermissionsManager.state.currentRole = sel.value;
+    PermissionsManager.renderMatrix();
+  };
+
+  window.toggleAllPagesForCurrentRole = function (selectOn) {
+    document.querySelectorAll('.perm-page-cb').forEach((cb) => {
+      cb.checked = Boolean(selectOn);
+    });
+  };
+
+  window.saveCurrentRolePolicy = async function () {
+    const role = PermissionsManager.state.currentRole;
+    if (!role) return;
+
+    const pages = {};
+    document.querySelectorAll('.perm-page-cb').forEach((cb) => {
+      const key = cb.getAttribute('data-page-key');
+      if (key) pages[key] = cb.checked;
+    });
+
+    const canEdit = Boolean(document.getElementById('perm-can-edit')?.checked);
+    const canDelete = Boolean(document.getElementById('perm-can-delete')?.checked);
+    const canExport = Boolean(document.getElementById('perm-can-export')?.checked);
+
+    const updatedPolicy = { role, pages, canEdit, canDelete, canExport };
+
+    loading(true);
+    try {
+      const res = await window.callApi('saveRolePolicies', updatedPolicy, 'POST');
+      if (!res || !res.success) throw new Error(res?.message || 'Save failed');
+
+      // Update local state
+      const idx = PermissionsManager.state.policies.findIndex((p) => p.role === role);
+      if (idx !== -1) PermissionsManager.state.policies[idx] = updatedPolicy;
+      else PermissionsManager.state.policies.push(updatedPolicy);
+
+      if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
+      toast('SUCCESS', `'${role}' Permissions များကို အောင်မြင်စွာ သိမ်းဆည်းပြီးပါပြီ။`);
+    } catch (err) {
+      toast('ERROR', 'Permissions Save Error: ' + err.message);
+    } finally {
+      loading(false);
+    }
+  };
+
+  // Global Action Helpers for HTML inline onclick
+  window.exportPackageExcel = (pkg) => ExportManager.exportPackageExcel(pkg);
+  window.sendPackageEmail = (pkg) => ExportManager.sendPackageEmail(pkg);
 
   /* ==========================================================================
    * EXPOSE TO GLOBAL NAMESPACE
    * ========================================================================== */
   window.SettingsModule = {
-    coa: COAManager,
     balances: BalancesControl,
-    excel: ExcelImporter,
-    backup: ZipBackupRestore,
-    monitor: D1Monitor,
+    export: ExportManager,
+    monitor: SupabaseMonitor,
+    users: UsersManager,
+    permissions: PermissionsManager,
+    backup: window.ZipBackupRestore || {},
+    excel: window.ExcelImporter || {},
     initSettingsView: function () {
-      COAManager.init();
       BalancesControl.init();
-      ExcelImporter.init();
-      ZipBackupRestore.init();
-      D1Monitor.init();
+      ExportManager.init();
+      SupabaseMonitor.loadHealthStats();
     }
+  };
+
+  // Backward compatibility alias for app.js
+  window.loadSettingsData = function () {
+    return ExportManager.loadInitialSettings();
   };
 
 })(window);
