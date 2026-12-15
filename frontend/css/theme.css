@@ -1,14 +1,14 @@
 /* ==============================================================================
- * GOLDEN ERP SYSTEM - UNIFIED DESIGN SYSTEM & THEME STYLESHEET (V2.3)
+ * GOLDEN ERP SYSTEM - UNIFIED DESIGN SYSTEM & THEME STYLESHEET (V2.4)
  * File: css/theme.css (Location: cashbook-frontend/css/theme.css)
  *
  * 💡 Single Source of Truth:
  *   1. Anti-Shake Viewport & Scrollbar Stability (`scrollbar-gutter: stable`)
- *   2. Unified Page Shell, 4-Column KPI Grid, Toolbar & Sub-Tabs Bar Geometry
- *      (Strictly guarded with :not(.hidden):not(.fixed):not([id$="-modal"]))
- *   3. Global Unified Compact Table Spacing (Controlled from :root)
- *   4. Enterprise Modal Scrollable Form + Sticky Footer Action Buttons
- *   5. Dynamic COA Borderless Typography & Dual-Mode Print Engine
+ *   2. Unified Page Shell, 4-Column KPI Grid, Single-Line Toolbar & Sub-Tabs Bar
+ *   3. Crisp Bordered Action Buttons (`.g-act-btn`) across all pages
+ *   4. Global Unified Compact Table Spacing (Controlled from :root)
+ *   5. Enterprise Modal Scrollable Form + Sticky Footer Action Buttons
+ *   6. Dynamic COA Borderless Typography & Dual-Mode Print Engine
  * ============================================================================== */
 
 :root {
@@ -291,16 +291,16 @@ div:not(.hidden):has(> .stats-card) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex: 1 1 auto;
   min-width: 0;
 }
 
 .g-search-wrap {
   position: relative;
-  flex: 1 1 200px;
-  max-width: 265px;
-  min-width: 165px;
+  flex: 1 1 160px;
+  max-width: 250px;
+  min-width: 125px;
 }
 
 .g-search-icon {
@@ -366,6 +366,32 @@ div:not(.hidden):has(> .stats-card) {
   color: #94a3b8;
   font-size: 9px;
   pointer-events: none;
+}
+
+/* Keep COA & Multi-Filter Toolbars cleanly on 1 single line on Desktop */
+@media (min-width: 1024px) {
+  .g-toolbar:not(.hidden) {
+    flex-wrap: nowrap !important;
+  }
+  .g-toolbar-left {
+    flex-wrap: nowrap !important;
+  }
+  .g-search-wrap {
+    flex: 1 1 130px !important;
+    min-width: 115px !important;
+    max-width: 240px !important;
+  }
+  .g-fy-pill:has(#coa-type-filter),
+  .g-fy-pill:has(#coa-scope-filter) {
+    max-width: 145px !important;
+  }
+  .g-fy-pill:has(#coa-type-filter) .g-fy-select,
+  .g-fy-pill:has(#coa-scope-filter) .g-fy-select {
+    width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
 }
 
 .g-qdate-group {
@@ -511,13 +537,14 @@ div:not(.hidden):has(> .stats-card) {
   margin-left: auto;
 }
 
+/* Crisp, Distinct Dark-Glass Action Buttons (Refresh, Export CSV, Prev/Next) */
 .g-act-btn {
   height: 34px;
-  padding: 0 10px;
+  padding: 0 11px;
   border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: #cbd5e1;
+  border: 1px solid rgba(71, 85, 105, 0.55) !important;
+  background: rgba(15, 23, 42, 0.9) !important;
+  color: #e2e8f0 !important;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
@@ -527,14 +554,20 @@ div:not(.hidden):has(> .stats-card) {
   gap: 6px;
   transition: all 0.15s ease;
   outline: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
-.g-act-btn:hover { color: #ffffff; background: rgba(30, 41, 59, 0.65); }
+.g-act-btn:hover {
+  color: #ffffff !important;
+  background: rgba(30, 41, 59, 0.98) !important;
+  border-color: rgba(148, 163, 184, 0.7) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
 
 .g-add-btn {
   height: 34px;
   padding: 0 14px;
   border-radius: 8px;
-  border: none;
+  border: 1px solid rgba(99, 102, 241, 0.6);
   background: #4f46e5;
   color: #ffffff;
   font-size: 12px;
