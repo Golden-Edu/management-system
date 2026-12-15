@@ -11,13 +11,17 @@ import {
 
 export * from "./settings-backup.ts";
 
-async function safeCountTable(db: any, tbl: string): Promise<number> {
+async function safeCountTable(db: any, tbl: string): Promise<number | null> {
+  // This helper is retained for callers that need an exact count. Errors are
+  // represented as unknown, never silently converted into a valid zero.
   try {
     const res = await db.prepare(`SELECT COUNT(*) as cnt FROM ${tbl}`).first();
-    const val = res ? (res.cnt !== undefined ? res.cnt : Object.values(res)[0]) : 0;
-    return parseInt(String(val || 0), 10);
+    if (!res || res.cnt === undefined || res.cnt === null) return null;
+    const value = Number(res.cnt);
+    return Number.isFinite(value) ? value : null;
   } catch (e) {
-    return 0;
+    console.warn(`Unable to count table ${tbl}:`, e);
+    return null;
   }
 }
 
@@ -54,18 +58,9 @@ async function getAvailableFysFromDb(db: any): Promise<string[]> {
     }
   } catch (e) { }
 
-  const tables = ["bank", "cash", "office", "kitchen", "payroll", "income", "student", "student_money"];
-  await Promise.all(tables.map(async (tbl) => {
-    try {
-      const res = await db.prepare(`SELECT DISTINCT fy FROM ${tbl} WHERE fy IS NOT NULL AND fy != ''`).all();
-      (res?.results || []).forEach((r: any) => {
-        if (r.fy) {
-          const cleanFy = String(r.fy).trim().replace(/^FY\s*/i, "");
-          if (cleanFy) fys.add(cleanFy);
-        }
-      });
-    } catch (e) { }
-  }));
+  // Do not fan out across every ledger table during Settings initialization.
+  // The current and adjacent fiscal years above remain available if metadata is
+  // temporarily unavailable; the next successful metadata refresh fills history.
   return Array.from(fys).sort().reverse();
 }
 
@@ -75,10 +70,16 @@ async function getAvailableFysFromDb(db: any): Promise<string[]> {
 export async function getPgDatabaseUsage(db: any) {
   try {
     let exactBytes = 0;
+    let sizeAvailable = false;
     try {
       const sizeRes = await db.prepare(`SELECT pg_database_size(current_database())::BIGINT AS db_bytes`).first();
-      exactBytes = Number(sizeRes?.db_bytes || 0);
-    } catch (e) { }
+      if (sizeRes?.db_bytes !== undefined && sizeRes?.db_bytes !== null) {
+        exactBytes = Number(sizeRes.db_bytes);
+        sizeAvailable = Number.isFinite(exactBytes);
+      }
+    } catch (e) {
+      console.warn("Database size query unavailable:", e);
+    }
 
     const tablesTracked = [
       { name: "Income Book", key: "income" },
@@ -106,6 +107,7 @@ export async function getPgDatabaseUsage(db: any) {
     ];
 
     const metaCountsMap = new Map<string, number>();
+    let countsAvailable = false;
     try {
       const metaRes = await db.prepare(`
         SELECT table_name, COALESCE(SUM(total_rows), 0) as cnt
@@ -113,20 +115,37 @@ export async function getPgDatabaseUsage(db: any) {
         WHERE table_name NOT LIKE '%:%'
         GROUP BY table_name
       `).all();
+      countsAvailable = true;
       (metaRes?.results || []).forEach((r: any) => {
-        if (r.table_name) metaCountsMap.set(r.table_name, parseInt(r.cnt || 0, 10));
+        if (r.table_name) metaCountsMap.set(r.table_name, Number(r.cnt || 0));
       });
-    } catch (e) { }
+    } catch (e) {
+      console.warn("Database row-count metadata unavailable:", e);
+    }
 
-    const counts = await Promise.all(
-      tablesTracked.map((t) => metaCountsMap.has(t.key) ? Promise.resolve(metaCountsMap.get(t.key)!) : safeCountTable(db, t.key))
-    );
+    // PostgreSQL catalog estimates are intentionally used instead of 22 COUNT(*)
+    // scans. They are fast and suitable for a health dashboard, not accounting.
+    if (!countsAvailable) {
+      try {
+        const estimateRows = await db.prepare(`
+          SELECT relname AS table_name, GREATEST(n_live_tup, 0)::BIGINT AS cnt
+          FROM pg_stat_user_tables
+        `).all();
+        countsAvailable = true;
+        (estimateRows?.results || []).forEach((r: any) => {
+          if (r.table_name) metaCountsMap.set(r.table_name, Number(r.cnt || 0));
+        });
+      } catch (e) {
+        console.warn("PostgreSQL row estimates unavailable:", e);
+      }
+    }
 
     let totalRows = 0;
-    const tableBreakdown = tablesTracked.map((t, idx) => {
-      const rowCount = counts[idx] || 0;
-      totalRows += rowCount;
-      return { tableName: t.name, tableKey: t.key, rowCount };
+    const tableBreakdown = tablesTracked.map((t) => {
+      const known = metaCountsMap.has(t.key);
+      const rowCount = known ? metaCountsMap.get(t.key)! : null;
+      if (rowCount !== null) totalRows += rowCount;
+      return { tableName: t.name, tableKey: t.key, rowCount, countStatus: known ? "ESTIMATED_OR_CACHED" : "UNKNOWN" };
     });
 
     tableBreakdown.sort((a, b) => b.rowCount - a.rowCount);
@@ -136,17 +155,21 @@ export async function getPgDatabaseUsage(db: any) {
     const MAX_STORAGE_MB = 500; // Supabase Free Tier 500 MB Database Cap
     const usagePercent = Number(((sizeMB / MAX_STORAGE_MB) * 100).toFixed(2));
 
-    let healthStatus = "HEALTHY";
-    let statusMessage = "Free Plan Safe — Bill ဆောင်ရန် မလိုသေးပါ (ပုံမှန် အသုံးပြုနိုင်ပါသည်)။";
-    let statusColor = "text-emerald-400";
-    let badgeClass = "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
+    let healthStatus = sizeAvailable ? "HEALTHY" : "UNKNOWN";
+    let statusMessage = sizeAvailable
+      ? "Free Plan Safe — Bill ဆောင်ရန် မလိုသေးပါ (ပုံမှန် အသုံးပြုနိုင်ပါသည်)။"
+      : "Database size မရရှိသေးပါ။ Health status ကို အတည်မပြုနိုင်ပါ။";
+    let statusColor = sizeAvailable ? "text-emerald-400" : "text-slate-400";
+    let badgeClass = sizeAvailable
+      ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+      : "bg-slate-500/15 text-slate-400 border border-slate-500/30";
 
-    if (usagePercent >= 85) {
+    if (sizeAvailable && usagePercent >= 85) {
       healthStatus = "CRITICAL";
       statusMessage = "⚠️ Alert: Database သိုလှောင်မှု ၈၅% ကျော်လွန်နေပါပြီ။ Supabase Pro Plan ($25/mo for 8 GB) သို့ ပြောင်းရန် လိုအပ်လာပါပြီ။";
       statusColor = "text-rose-400";
       badgeClass = "bg-rose-500/20 text-rose-400 border border-rose-500/40 animate-pulse";
-    } else if (usagePercent >= 70) {
+    } else if (sizeAvailable && usagePercent >= 70) {
       healthStatus = "WARNING";
       statusMessage = "သတိပေးချက်: Database သိုလှောင်မှု ၇၀% ကျော်လွန်လာပါပြီ။ စာရင်းဟောင်းများ Backup ထုတ်ယူရန် စဉ်းစားသင့်ပါသည်။";
       statusColor = "text-amber-400";
@@ -156,12 +179,13 @@ export async function getPgDatabaseUsage(db: any) {
     return {
       engine: "Supabase PostgreSQL (Cloud)",
       storage: {
-        usedBytes: exactBytes,
-        usedKB: sizeKB,
-        usedMB: sizeMB,
+        available: sizeAvailable,
+        usedBytes: sizeAvailable ? exactBytes : null,
+        usedKB: sizeAvailable ? sizeKB : null,
+        usedMB: sizeAvailable ? sizeMB : null,
         maxMB: MAX_STORAGE_MB,
-        usagePercentage: usagePercent,
-        remainingMB: Number(Math.max(0, MAX_STORAGE_MB - sizeMB).toFixed(2))
+        usagePercentage: sizeAvailable ? usagePercent : null,
+        remainingMB: sizeAvailable ? Number(Math.max(0, MAX_STORAGE_MB - sizeMB).toFixed(2)) : null
       },
       records: {
         totalRows,
@@ -181,9 +205,9 @@ export async function getPgDatabaseUsage(db: any) {
     console.error("Error in getPgDatabaseUsage:", err);
     return {
       engine: "Supabase PostgreSQL",
-      storage: { usedMB: 0, maxMB: 500, usagePercentage: 0, remainingMB: 500 },
-      records: { totalRows: 0, totalTables: 22, breakdown: [] },
-      health: { status: "UNKNOWN", message: "Usage data unavailable", statusColor: "text-slate-400", isFreePlan: true }
+      storage: { available: false, usedMB: null, maxMB: 500, usagePercentage: null, remainingMB: null },
+      records: { totalRows: null, totalTables: 22, breakdown: [] },
+      health: { status: "UNKNOWN", message: "Usage data unavailable; database statistics could not be read.", statusColor: "text-slate-400", isFreePlan: true }
     };
   }
 }
