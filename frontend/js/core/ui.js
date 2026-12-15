@@ -10,8 +10,8 @@
  *   4. Unified FY Filter, Quick-Date Popover & Server-Side Pagination UI Helpers
  *   5. Dynamic COA Picker (`window.COAUI`):
  *      - Fetches `coa_accounts` dynamically per `bookScope` (with offline fallback)
- *      - Linked Category -> Sub-Category Dropdowns with `+ Add New Category` & `+ Add New Sub-Category`
- *      - Self-contained Quick-Create COA Modal + Auto `account_code` & `account_type` Binding
+ *      - Linked Category -> Sub-Category Dropdowns (COA-Only Creation Policy: `allowQuickCreate = false`)
+ *      - Auto `account_code` & `account_type` Binding
  * ==============================================================================
  */
 
@@ -357,7 +357,7 @@
   }
 
   // ============================================================================
-  // 6. DYNAMIC CHART OF ACCOUNTS (COA) PICKER & QUICK-CREATE MODAL ENGINE
+  // 6. DYNAMIC CHART OF ACCOUNTS (COA) PICKER ENGINE
   // ============================================================================
 
   const ADD_NEW_CATEGORY_VALUE = '__COA_ADD_CATEGORY__';
@@ -455,7 +455,7 @@
     if (document.getElementById('coa-quick-create-modal')) return;
 
     const modalHtml = `
-      <div id="coa-quick-create-modal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-[120] flex items-center justify-center hidden p-4">
+      <div id="coa-quick-create-modal" style="z-index: 9999;" class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center hidden p-4">
         <div class="bg-[#0c1322] border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col">
           <div class="px-5 py-3.5 border-b border-slate-800 flex justify-between items-center bg-[#0e172a]">
             <h3 id="coa-qc-title" class="text-xs font-black text-indigo-300 uppercase tracking-wider flex items-center gap-2">
@@ -578,8 +578,7 @@
 
   /**
    * Binds dynamic Category -> Sub-Category COA pickers inside any Entry Modal.
-   * Updates hidden `coa_id`, displays auto `account_code` & `account_type`,
-   * and attaches `+ Add New Category` / `+ Add New Sub-Category` handlers.
+   * Policy: allowQuickCreate = false (All new COA entries are created from COA page).
    */
   async function bindCoaPicker(cfg = {}) {
     const {
@@ -687,7 +686,7 @@
 
     catSelect.onchange = async () => {
       const val = catSelect.value;
-      if (val === ADD_NEW_CATEGORY_VALUE) {
+      if (allowQuickCreate && val === ADD_NEW_CATEGORY_VALUE) {
         catSelect.value = lastValidCategory;
         openQuickCreateModal({
           mode: 'category',
@@ -711,7 +710,7 @@
     if (subSelect) {
       subSelect.onchange = () => {
         const subVal = subSelect.value;
-        if (subVal === ADD_NEW_SUBCATEGORY_VALUE) {
+        if (allowQuickCreate && subVal === ADD_NEW_SUBCATEGORY_VALUE) {
           subSelect.value = lastValidSub;
           const catMatch = accounts.find(a => a.category === lastValidCategory);
           openQuickCreateModal({
