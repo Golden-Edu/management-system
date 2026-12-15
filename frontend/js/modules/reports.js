@@ -1,6 +1,6 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM — REPORTS & DASHBOARD MODULE (Supabase backend edition)
+ * GOLDEN ERP SYSTEM — REPORTS & DASHBOARD MODULE (V2.1 MODERN CONTROL MATRIX)
  * File: frontend/js/modules/reports.js
  *
  * Backend actions used (supabase/functions/api):
@@ -28,7 +28,7 @@
     const n = Number(v);
     return Number.isFinite(n) ? n : 0;
   };
-  const money = (v, d) => (Utils.formatMoney ? Utils.formatMoney(num(v), d || 0) : num(v).toLocaleString());
+  const money = (v, d = 0) => (Utils.formatMoney ? Utils.formatMoney(num(v), d) : num(v).toLocaleString('en-US'));
   const toast = (type, msg) => { if (typeof window.showToast === 'function') window.showToast(type, msg); };
   const loading = (on) => { if (typeof window.toggleLoading === 'function') window.toggleLoading(on); };
   const currentFy = () => (Utils.getCurrentAcademicYear ? Utils.getCurrentAcademicYear() : '');
@@ -38,40 +38,56 @@
    * 1. DASHBOARD
    * ========================================================================== */
   const Dashboard = {
-    state: { currentFy: '', loading: false },
+    state: {
+      currentFy: '',
+      dateFrom: '',
+      dateTo: '',
+      dateMode: 'all',
+      loading: false
+    },
 
     init: function () {
       this.state.currentFy = currentFy();
+      this.state.dateFrom = '';
+      this.state.dateTo = '';
+      this.state.dateMode = 'all';
+
       if (typeof UI.populateFyFilterSelect === 'function') {
-        UI.populateFyFilterSelect('dash-fy-filter', this.state.currentFy, false);
+        UI.populateFyFilterSelect('dash-fy-filter', this.state.currentFy, true);
       }
       const fySelect = document.getElementById('dash-fy-filter');
       if (fySelect) {
-        fySelect.addEventListener('change', (e) => {
+        fySelect.onchange = (e) => {
           this.state.currentFy = e.target.value;
-          this.loadDashboardData();
-        });
+          this.loadDashboardData(false);
+        };
       }
       return this.loadDashboardData(true);
     },
 
-    // useCache === true -> allow cached response (first open). Refresh button -> force refresh.
-    loadDashboardData: async function (useCache) {
+    loadDashboardData: async function (useCache = false) {
       if (this.state.loading) return;
       this.state.loading = true;
       loading(true);
       try {
-        const res = await window.callApi(
-          'getDashboardData',
-          { fy: this.state.currentFy || currentFy(), forceRefresh: useCache !== true },
-          'POST'
-        );
+        const payload = {
+          fy: this.state.currentFy || currentFy(),
+          dateFrom: this.state.dateFrom || '',
+          dateTo: this.state.dateTo || '',
+          forceRefresh: useCache !== true
+        };
+
+        const res = await window.callApi('getDashboardData', payload, 'POST');
         if (!res || !res.success) throw new Error(res && res.message ? res.message : 'Dashboard data ရယူ၍ မရပါ');
         const d = res.data || {};
-        this.renderBalances(d.balances || {});
+
         this.renderKpis(d);
         this.renderSevenDay(d.last7Days || []);
-        this.renderDemographics((d.demographics || {}).students || {});
+        this.renderDemographics(d.demographics || {});
+        this.renderDailyBalances(d.dailyBalances || [], d.dailyBalancesTotal || null);
+        this.renderHrBreakdown(d.hrPayrollBreakdown || {});
+        this.renderReceivables(d.receivables || {});
+        this.renderPayables(d.liabilities || {}, (d.balances || {}).vault || 0);
       } catch (err) {
         console.error('[Reports:Dashboard] load error:', err);
         toast('ERROR', 'Dashboard Error: ' + err.message);
@@ -81,77 +97,307 @@
       }
     },
 
-    renderBalances: function (b) {
-      const bank = num(b.bank), cash = num(b.cash), office = num(b.office), kitchen = num(b.kitchen), vault = num(b.vault);
-      setText('dash-bal-bank', money(bank));
-      setText('dash-bal-cash', money(cash));
-      setText('dash-bal-office', money(office));
-      setText('dash-bal-kitchen', money(kitchen));
-      setText('dash-bal-vault', money(vault));
-      setText('dash-bal-total', money(bank + cash + office + kitchen + vault));
-    },
-
     renderKpis: function (d) {
       const f = d.financials || {};
+      const b = d.balances || {};
+
+      const totalBalance = num(b.total || (num(b.bank) + num(b.cash) + num(b.office) + num(b.kitchen) + num(b.payroll)));
       const hasPl = num(f.plRevenue) !== 0 || num(f.plExpense) !== 0;
       const revenue = hasPl ? num(f.plRevenue) : num(f.totalIncome);
       const expense = hasPl ? num(f.plExpense) : num(f.totalExpense);
       const net = hasPl ? num(f.plNetProfit) : num(f.netProfit);
-      setText('dash-kpi-revenue', money(revenue) + ' MMK');
-      setText('dash-kpi-expense', money(expense) + ' MMK');
-      setText('dash-kpi-net', money(net) + ' MMK');
-      setText('dash-kpi-receivables', money((d.receivables || {}).total) + ' MMK');
-      setText('dash-kpi-liabilities', money((d.liabilities || {}).total) + ' MMK');
+
+      setText('dash-kpi-total-balance', money(totalBalance));
+      setText('dash-kpi-revenue', money(revenue));
+      setText('dash-kpi-expense', money(expense));
+      setText('dash-kpi-net', (net < 0 ? '-' : '') + money(Math.abs(net)));
+
       const netEl = document.getElementById('dash-kpi-net');
       if (netEl) {
         netEl.classList.remove('text-white', 'text-emerald-400', 'text-rose-400');
-        netEl.classList.add(net > 0 ? 'text-emerald-400' : net < 0 ? 'text-rose-400' : 'text-white');
+        netEl.classList.add(net > 0 ? 'text-emerald-400' : (net < 0 ? 'text-rose-400' : 'text-white'));
+      }
+
+      if (typeof window.adjustKpiFontSizes === 'function') {
+        window.adjustKpiFontSizes(['dash-kpi-total-balance', 'dash-kpi-revenue', 'dash-kpi-expense', 'dash-kpi-net'], 22, 13);
       }
     },
 
     renderSevenDay: function (rows) {
       const box = document.getElementById('dash-seven-day-container');
+      const titleEl = document.getElementById('dash-chart-title');
       if (!box) return;
-      if (!rows.length) {
-        box.innerHTML = '<div class="text-center text-slate-500 text-xs py-6">လွန်ခဲ့သော ၇ ရက်အတွင်း ငွေစာရင်း မရှိပါ။</div>';
+
+      if (titleEl) {
+        const mode = this.state.dateMode;
+        if (mode === 'today') titleEl.innerHTML = '<i class="fa-solid fa-chart-column text-sm"></i> Today Cashflow Movement (ယနေ့ ဝင်ငွေ / ထွက်ငွေ)';
+        else if (mode === 'month') titleEl.innerHTML = '<i class="fa-solid fa-chart-column text-sm"></i> This Month Cashflow Movement (ယခုလ ဝင်ငွေ / ထွက်ငွေ)';
+        else if (mode === 'custom') titleEl.innerHTML = '<i class="fa-solid fa-chart-column text-sm"></i> Selected Period Cashflow Movement (ကာလတွင်း ဝင်ငွေ / ထွက်ငွေ)';
+        else titleEl.innerHTML = '<i class="fa-solid fa-chart-column text-sm"></i> 7-Day Rolling Cashflow Trend (ဝင်ငွေ / ထွက်ငွေ)';
+      }
+
+      if (!rows || rows.length === 0) {
+        box.innerHTML = '<div class="text-center text-slate-500 text-xs py-8">ရွေးချယ်ထားသော ကာလအတွင်း ဝင်ငွေ/ထွက်ငွေ မှတ်တမ်း မရှိပါ။</div>';
         return;
       }
+
       const max = Math.max(1, ...rows.map((r) => Math.max(num(r.revenue), num(r.expense))));
       const bars = rows.map((r) => {
-        const rev = num(r.revenue), exp = num(r.expense);
-        const hr = Math.max(3, Math.round((rev / max) * 100));
-        const he = Math.max(3, Math.round((exp / max) * 100));
+        const rev = num(r.revenue);
+        const exp = num(r.expense);
+        const hr = Math.max(4, Math.round((rev / max) * 100));
+        const he = Math.max(4, Math.round((exp / max) * 100));
+        const dateLabel = String(r.date || '').slice(5);
+
         return `
-          <div class="flex flex-col items-center flex-1 min-w-[34px]" title="${esc(r.date)}\nRevenue: ${money(rev)}\nExpense: ${money(exp)}">
-            <div class="flex items-end justify-center gap-1 w-full" style="height:110px">
-              <div class="rounded-t bg-emerald-500/80" style="height:${hr}%;width:42%"></div>
-              <div class="rounded-t bg-rose-500/80" style="height:${he}%;width:42%"></div>
+          <div class="flex flex-col items-center flex-1 min-w-[32px] group" title="${esc(r.date)}\nRevenue: ${money(rev)} MMK\nExpense: ${money(exp)} MMK">
+            <div class="flex items-end justify-center gap-1 w-full" style="height: 110px;">
+              <div class="rounded-t transition-all duration-200" style="height: ${hr}%; width: 44%; background: linear-gradient(180deg, #34d399 0%, #059669 100%);"></div>
+              <div class="rounded-t transition-all duration-200" style="height: ${he}%; width: 44%; background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);"></div>
             </div>
-            <div class="text-[10px] text-slate-500 mt-1.5 font-mono">${esc(String(r.date || '').substring(5))}</div>
-          </div>`;
+            <div class="text-[10px] text-slate-400 mt-2 font-mono group-hover:text-white transition">${esc(dateLabel)}</div>
+          </div>
+        `;
       }).join('');
+
       box.innerHTML = `
-        <div class="flex items-end justify-between gap-2 px-1 pt-2">${bars}</div>
-        <div class="flex justify-center gap-5 mt-3 pt-2 border-t border-slate-800 text-[11px] text-slate-400">
-          <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-500/80 mr-1"></span>Revenue</span>
-          <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-rose-500/80 mr-1"></span>Expense</span>
-        </div>`;
+        <div class="flex items-end justify-between gap-1.5 px-2 pt-2">${bars}</div>
+        <div class="flex justify-center gap-6 mt-3 pt-2.5 border-t border-slate-800 text-[11px] text-slate-400 font-semibold">
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>Revenue (ဝင်ငွေ)</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span>Expense (ထွက်ငွေ)</span>
+        </div>
+      `;
     },
 
-    renderDemographics: function (s) {
-      setText('dash-demo-total', String(num(s.total)));
-      setText('dash-demo-boarder', String(num(s.boarder)));
-      setText('dash-demo-semiboard', String(num(s.semiBoarder)));
-      setText('dash-demo-day', String(num(s.dayStudent)));
-      setText('dash-demo-male', String(num(s.male)));
-      setText('dash-demo-female', String(num(s.female)));
+    renderDemographics: function (demo) {
+      const s = demo.students || {};
+      const staffTotal = num(demo.totalActive) - num(s.total);
+      const safeStaff = staffTotal > 0 ? staffTotal : (num((demo.fullTimeStaff || {}).total) + num((demo.partTimeStaff || {}).total));
+
+      setText('dash-demo-total', money(num(s.total)));
+      setText('dash-demo-staff', money(safeStaff));
+      setText('dash-demo-boarder', money(num(s.boarder)));
+      setText('dash-demo-semiboard', money(num(s.semiBoarder)));
+      setText('dash-demo-day', money(num(s.dayStudent)));
+      setText('dash-demo-male', money(num(s.male)));
+      setText('dash-demo-female', money(num(s.female)));
+    },
+
+    /* ----------------------- 2x2 Tables Renderers --------------------------- */
+    renderDailyBalances: function (rows, total) {
+      const tbody = document.getElementById('dash-daily-balances-body');
+      const tfoot = document.getElementById('dash-daily-balances-foot');
+      if (!tbody) return;
+
+      if (!rows || rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-slate-500">စာရင်းမှတ်တမ်း မရှိပါ။</td></tr>';
+        if (tfoot) tfoot.innerHTML = '';
+        return;
+      }
+
+      tbody.innerHTML = rows.map((r) => {
+        const diff = num(r.diff);
+        const isMatched = Math.abs(diff) < 0.01;
+        const diffClass = isMatched
+          ? 'text-emerald-400'
+          : (diff < 0 ? 'text-rose-400 font-bold' : 'text-amber-400 font-bold');
+
+        return `
+          <tr class="hover:bg-slate-800/30 transition">
+            <td class="py-2.5 px-4 font-semibold text-slate-100">${esc(r.label)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-emerald-400 font-semibold">${money(r.account)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-sky-400 font-semibold">${money(r.cashier)}</td>
+            <td class="py-2.5 px-4 text-right font-mono ${diffClass}">
+              ${isMatched ? '0' : money(diff)}
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      if (tfoot && total) {
+        const totDiff = num(total.diff);
+        const isMatched = Math.abs(totDiff) < 0.01;
+        const diffClass = isMatched ? 'text-emerald-400' : 'text-amber-400';
+
+        tfoot.innerHTML = `
+          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700">
+            <td class="py-3 px-4 text-slate-100">Total</td>
+            <td class="py-3 px-3 text-right font-mono text-emerald-300">${money(total.account)}</td>
+            <td class="py-3 px-3 text-right font-mono text-sky-300">${money(total.cashier)}</td>
+            <td class="py-3 px-4 text-right font-mono ${diffClass}">${isMatched ? '0' : money(totDiff)}</td>
+          </tr>
+        `;
+      }
+    },
+
+    renderHrBreakdown: function (hr) {
+      const tbody = document.getElementById('dash-hr-breakdown-body');
+      const tfoot = document.getElementById('dash-hr-breakdown-foot');
+      if (!tbody) return;
+
+      const items = [
+        { label: '1. Opening', amount: num(hr.opening) },
+        { label: '2. Unpaid Bonus', amount: num(hr.unpaidBonus), color: 'text-emerald-400' },
+        { label: '3. Unpaid Fund', amount: num(hr.unpaidFund), color: 'text-teal-400' },
+        { label: '4. Bank Interest', amount: num(hr.bankInterest) },
+        { label: '5. Others', amount: num(hr.others) }
+      ];
+
+      tbody.innerHTML = items.map((it) => `
+        <tr class="hover:bg-slate-800/30 transition">
+          <td class="py-2.5 px-4 text-slate-200">${esc(it.label)}</td>
+          <td class="py-2.5 px-4 text-right font-mono font-bold ${it.color || 'text-slate-100'}">${money(it.amount)}</td>
+        </tr>
+      `).join('');
+
+      if (tfoot) {
+        tfoot.innerHTML = `
+          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700">
+            <td class="py-3 px-4 text-purple-300">Total</td>
+            <td class="py-3 px-4 text-right font-mono text-purple-300">${money(hr.total)}</td>
+          </tr>
+        `;
+      }
+    },
+
+    renderReceivables: function (rec) {
+      const tbody = document.getElementById('dash-receivables-body');
+      const tfoot = document.getElementById('dash-receivables-foot');
+      if (!tbody) return;
+
+      const items = rec.items || [];
+      if (items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="2" class="py-6 text-center text-slate-500">ရရန်ကြွေး Account သတ်မှတ်ထားခြင်း မရှိသေးပါ။</td></tr>';
+        if (tfoot) tfoot.innerHTML = '';
+        return;
+      }
+
+      tbody.innerHTML = items.map((it, idx) => `
+        <tr class="hover:bg-slate-800/30 transition">
+          <td class="py-2.5 px-4 text-slate-200">
+            <span class="text-slate-500 font-mono text-[10px] mr-1.5">${idx + 1}.</span>
+            ${esc(it.label)}
+          </td>
+          <td class="py-2.5 px-4 text-right font-mono font-bold text-teal-300">${money(it.amount)}</td>
+        </tr>
+      `).join('');
+
+      if (tfoot) {
+        tfoot.innerHTML = `
+          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700">
+            <td class="py-3 px-4 text-teal-300">Total</td>
+            <td class="py-3 px-4 text-right font-mono text-teal-300">${money(rec.total)}</td>
+          </tr>
+        `;
+      }
+    },
+
+    renderPayables: function (liab, vaultBalance) {
+      const tbody = document.getElementById('dash-payables-body');
+      const tfoot = document.getElementById('dash-payables-foot');
+      if (!tbody) return;
+
+      const items = liab.items || [];
+      tbody.innerHTML = items.map((it, idx) => {
+        const isOffice = Boolean(it.isOfficePayable);
+        return `
+          <tr class="hover:bg-slate-800/30 transition">
+            <td class="py-2.5 px-4 text-slate-200">
+              <span class="text-slate-500 font-mono text-[10px] mr-1.5">${idx + 1}.</span>
+              ${esc(it.label)}
+              ${isOffice ? '<span class="text-[9px] text-slate-500 ml-1">(Office Exp Book)</span>' : ''}
+            </td>
+            <td class="py-2.5 px-4 text-right font-mono font-bold text-rose-400">${money(it.amount)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      if (tfoot) {
+        tfoot.innerHTML = `
+          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700">
+            <td class="py-3 px-4 text-rose-300">Total</td>
+            <td class="py-3 px-4 text-right font-mono text-rose-300">${money(liab.total)}</td>
+          </tr>
+        `;
+      }
+
+      setText('dash-student-money-balance', money(vaultBalance));
     }
   };
 
   /* ==========================================================================
-   * 2. REPORTS CENTER
-   * Every loader builds a "model": { title, sections: [{ title, headers, rows, totalRow, note }] }
-   * One renderer draws it and one exporter turns it into CSV.
+   * DASHBOARD FILTER HOOKS (Triggered from dashboard.html inline onclick)
+   * ========================================================================== */
+  window.setQuickDateDashboard = function (mode) {
+    Dashboard.state.dateMode = mode;
+    const fromEl = document.getElementById('dash-date-from');
+    const toEl = document.getElementById('dash-date-to');
+    const pop = document.getElementById('dash-custom-date-popover');
+    if (pop) pop.style.display = 'none';
+
+    const todayStr = Utils.getMMTDateString ? Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
+
+    if (mode === 'today') {
+      Dashboard.state.dateFrom = todayStr;
+      Dashboard.state.dateTo = todayStr;
+      if (fromEl) fromEl.value = todayStr;
+      if (toEl) toEl.value = todayStr;
+    } else if (mode === 'month') {
+      const [y, m] = todayStr.split('-').map(Number);
+      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const mm = String(m).padStart(2, '0');
+      Dashboard.state.dateFrom = `${y}-${mm}-01`;
+      Dashboard.state.dateTo = `${y}-${mm}-${String(lastDay).padStart(2, '0')}`;
+      if (fromEl) fromEl.value = Dashboard.state.dateFrom;
+      if (toEl) toEl.value = Dashboard.state.dateTo;
+    } else {
+      Dashboard.state.dateFrom = '';
+      Dashboard.state.dateTo = '';
+      Dashboard.state.dateMode = 'all';
+      if (fromEl) fromEl.value = '';
+      if (toEl) toEl.value = '';
+    }
+
+    ['all', 'today', 'month'].forEach((m) => {
+      const btn = document.getElementById(`dash-qdate-${m}`);
+      if (btn) btn.className = m === Dashboard.state.dateMode ? 'g-qdate-btn is-active' : 'g-qdate-btn';
+    });
+    const customBtn = document.getElementById('dash-qdate-custom-btn');
+    if (customBtn) customBtn.className = 'g-qdate-btn';
+
+    Dashboard.loadDashboardData(false);
+  };
+
+  window.toggleCustomDatePopoverDashboard = function (e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    const pop = document.getElementById('dash-custom-date-popover');
+    if (!pop) return;
+    pop.style.display = pop.style.display === 'flex' ? 'none' : 'flex';
+  };
+
+  window.onCustomDateChangeDashboard = function () {
+    const fromEl = document.getElementById('dash-date-from');
+    const toEl = document.getElementById('dash-date-to');
+    Dashboard.state.dateFrom = fromEl?.value || '';
+    Dashboard.state.dateTo = toEl?.value || '';
+    Dashboard.state.dateMode = (Dashboard.state.dateFrom || Dashboard.state.dateTo) ? 'custom' : 'all';
+
+    ['all', 'today', 'month'].forEach((m) => {
+      const btn = document.getElementById(`dash-qdate-${m}`);
+      if (btn) btn.className = m === Dashboard.state.dateMode ? 'g-qdate-btn is-active' : 'g-qdate-btn';
+    });
+    const customBtn = document.getElementById('dash-qdate-custom-btn');
+    if (customBtn) customBtn.className = Dashboard.state.dateMode === 'custom' ? 'g-qdate-btn is-active' : 'g-qdate-btn';
+
+    Dashboard.loadDashboardData(false);
+  };
+
+  window.clearDateFilterDashboard = function () {
+    window.setQuickDateDashboard('all');
+  };
+
+  /* ==========================================================================
+   * 2. REPORTS CENTER (REPORTS.HTML)
    * ========================================================================== */
   const RAW_COLUMNS = /^(NO|ID|FYID|FY|STAFF ID|STAFFID)$/i;
 
@@ -166,7 +412,6 @@
       model: null
     },
 
-    // Called by app.js after the reports view is injected (and by the tab buttons).
     open: function (tabKey) {
       const box = document.getElementById('rep-content-container');
       if (!box) return;
@@ -186,7 +431,6 @@
     init: function () { this.open('pl'); },
 
     hideUnusedControls: function () {
-      // The backend reports are per-fiscal-year; the date range box is not used.
       const s = document.getElementById('rep-start-date');
       const wrap = s ? s.closest('.flex') : null;
       if (wrap) wrap.style.display = 'none';
@@ -257,7 +501,6 @@
       return res;
     },
 
-    /* ----------------------- loaders -> models ------------------------------ */
     loadFinancial: async function () {
       const res = await this.call('getFinancialReportData');
       const d = res.data || {};
@@ -311,7 +554,7 @@
           ['Total Expense (Office + Kitchen + Payroll)', totalExpense],
           ['Net Surplus / (Deficit)', totalRevenue - totalExpense]
         ],
-        note: 'COA report_group အလိုက် စုစည်းထားသော စာရင်းဖြစ်ပါသည်။ Office ထဲတွင် Drawing / Asset / Refund များပါဝင်နေသောကြောင့် Net သည် ကျောင်း၏ လုပ်ငန်းအမြတ်အစွန်းအတိအကျ မဟုတ်နိုင်ပါ။',
+        note: 'COA report_group အလိုက် စုစည်းထားသော စာရင်းဖြစ်ပါသည်။',
         sections
       };
     },
@@ -326,7 +569,7 @@
       return {
         title: `Financial Position Summary — FY ${esc(String(this.state.currentFy))}`,
         summary: [['Total Assets', assets], ['Total Liabilities', liabs], ['Net Position (Assets − Liabilities)', assets - liabs]],
-        note: 'Dashboard ၏ လက်ကျန်ငွေ၊ ရရန်ရှိငွေ၊ ပေးရန်ရှိငွေ များကို အခြေခံထားသော အကျဉ်းချုပ်ဖြစ်ပါသည်။ (Backend တွင် သီးခြား Balance Sheet API မရှိသေးပါ။)',
+        note: 'Dashboard ၏ လက်ကျန်ငွေ၊ ရရန်ရှိငွေ၊ ပေးရန်ရှိငွေ များကို အခြေခံထားသော အကျဉ်းချုပ်ဖြစ်ပါသည်။',
         sections: [
           { title: 'Assets — Liquid Balances', headers: H,
             rows: [['Bank', num(b.bank)], ['Cash', num(b.cash)], ['Office', num(b.office)], ['Kitchen', num(b.kitchen)], ['Payroll', num(b.payroll)], ['Vault', num(b.vault)]] },
@@ -386,7 +629,6 @@
       };
     },
 
-    /* ----------------------------- renderer --------------------------------- */
     cell: function (v, header, isTotal) {
       const raw = RAW_COLUMNS.test(String(header || '').trim());
       if (typeof v === 'number' && !raw) {
@@ -447,7 +689,6 @@
       if (next) next.addEventListener('click', () => { this.state.page += 1; this.loadActiveReport(); });
     },
 
-    /* ------------------------------ export ---------------------------------- */
     exportCsv: function () {
       const m = this.state.model;
       if (!m) { toast('ERROR', 'Export လုပ်ရန် report မရှိသေးပါ။'); return; }
