@@ -268,8 +268,8 @@ Deno.serve(async (request: Request) => {
       case "saveCOAAccount":
       case "saveCoaAccount":
       case "createCOAAccount":
-        if (!can(userSession, "ledger_write") && !can(userSession, "settings_write")) {
-          return forbidden(corsHeaders, "Account အမျိုးအစားအသစ် ထည့်သွင်းခွင့် မရှိပါ။");
+        if (!can(userSession, "coa_write")) {
+          return forbidden(corsHeaders, "COA Account အသစ် ထည့်သွင်းခွင့် မရှိပါ (Admin / Finance / HR Only)။");
         }
         if (action === "saveCoaAccount" && Number(body.id) > 0) {
           result = await CoaHandlers.updateCOAAccount(db, userSession, body);
@@ -279,8 +279,8 @@ Deno.serve(async (request: Request) => {
         break;
 
       case "updateCOAAccount":
-        if (!can(userSession, "settings_write") && !can(userSession, "ledger_write")) {
-          return forbidden(corsHeaders, "Account အမျိုးအစား ပြင်ဆင်ခွင့် မရှိပါ။");
+        if (!can(userSession, "coa_write")) {
+          return forbidden(corsHeaders, "COA Account ပြင်ဆင်ခွင့် မရှိပါ (Admin / Finance / HR Only)။");
         }
         result = await CoaHandlers.updateCOAAccount(db, userSession, body);
         break;
@@ -289,8 +289,8 @@ Deno.serve(async (request: Request) => {
       case "toggleCoaAccountStatus":
       case "deleteCOAAccount":
       case "deleteCoaAccount":
-        if (!can(userSession, "settings_write") && !can(userSession, "ledger_write")) {
-          return forbidden(corsHeaders, "Account အမျိုးအစား ဖျက်သိမ်း/ပိတ်သိမ်းခွင့် မရှိပါ။");
+        if (!can(userSession, "coa_write")) {
+          return forbidden(corsHeaders, "COA Account ဖျက်သိမ်း/ပိတ်သိမ်းခွင့် မရှိပါ (Admin / Finance / HR Only)။");
         }
         if (/^toggle/i.test(action)) body.mode = "toggle";
         result = await CoaHandlers.deleteCOAAccount(db, userSession, body);
