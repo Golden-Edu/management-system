@@ -1,11 +1,11 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - CANTEEN POS DEDICATED SERVICE WORKER
+ * GOLDEN ERP SYSTEM - CANTEEN POS DEDICATED SERVICE WORKER (V2.2)
  * File: sw.js (Strictly Scoped to Canteen POS Offline Mode Only)
  * ==============================================================================
  */
 
-const CACHE_NAME = 'golden-canteen-pos-v2026.12.12';
+const CACHE_NAME = 'golden-canteen-pos-v2026.12.16';
 
 // 💡 Canteen POS အော့ဖ်လိုင်းသုံးနိုင်ရန် လိုအပ်သော ဖိုင်အမှန်များသာ သိမ်းဆည်းမည်
 const PRECACHE_ASSETS = [
@@ -81,7 +81,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // API များကို လုံးဝ မထိပါ
+  // API များကို လုံးဝ မထိပါ (Supabase Edge Functions / Workers)
   if (
     request.method !== 'GET' ||
     url.pathname.startsWith('/api') ||
@@ -95,7 +95,6 @@ self.addEventListener('fetch', (event) => {
   const pathname = url.pathname.toLowerCase();
 
   // 🎯 Navigation Request ဖြစ်ပါက Canteen POS တစ်ခုတည်းကိုသာ Offline Fallback ပေးမည်
-  // (Main ERP index.html နှင့် pm-cashier.html တို့ကို Browser တိုက်ရိုက် Online ဖွင့်စေမည်)
   if (request.mode === 'navigate') {
     if (!pathname.includes('canteen-pos')) {
       return; // Main ERP နှင့် PM Cashier အား SW က လုံးဝ ဝင်မစွက်ဖက်ပါ
