@@ -1,4 +1,5 @@
 // @ts-nocheck
+
 /**
  * GOLDEN ERP SYSTEM - ROLE-BASED ACCESS CONTROL (RBAC) & DYNAMIC PAGE PERMISSIONS (V2.1)
  * File: supabase/functions/api/core/rbac.ts
