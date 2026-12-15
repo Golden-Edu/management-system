@@ -55,10 +55,10 @@
   </script>
 
   <!-- External Stylesheets -->
-  <link rel="stylesheet" href="css/tailwind.min.css?v=20260808b">
-  <link rel="stylesheet" href="css/fontawesome.min.css?v=20260808b">
+  <link rel="stylesheet" href="css/tailwind.min.css?v=20261216">
+  <link rel="stylesheet" href="css/fontawesome.min.css?v=20261216">
   <!-- 🎨 Unified Single Source of Truth Theme -->
-  <link rel="stylesheet" href="css/theme.css?v=3.3">
+  <link rel="stylesheet" href="css/theme.css?v=20261216">
 
   <!-- 💡 SheetJS (.xlsx), ExcelJS (Styled Multi-Tab Reports) & JSZip (.zip Backup/Restore) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin="anonymous"></script>
@@ -137,7 +137,7 @@
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           <span class="font-medium text-slate-400">System Ready</span>
         </div>
-        <span class="font-mono text-slate-500">v2.0 Enterprise</span>
+        <span class="font-mono text-slate-500">v2.2 Enterprise</span>
       </div>
 
     </div>
@@ -255,6 +255,15 @@
         </div>
 
         <div class="flex items-center gap-2.5 shrink-0">
+          <!-- 💡 Pending Offline Queue Header Button (Bound to AppState / OfflineSync) -->
+          <button type="button" id="header-pending-btn" onclick="openPendingSyncModal()"
+            class="inline-flex items-center text-xs font-bold px-3 py-1.5 rounded-full gap-2 transition-colors duration-300 shrink-0 cursor-pointer"
+            style="background-color: transparent; border: 1px solid rgba(16, 185, 129, 0.3); color: #34d399;"
+            title="Pending Offline Transactions">
+            <i class="fa-solid fa-cloud-arrow-up text-[11px]"></i>
+            <span id="pending-count-label">Synced (0)</span>
+          </button>
+
           <div id="header-status-capsule"
             class="inline-flex items-center text-xs font-bold px-3.5 py-1.5 rounded-full gap-2.5 transition-colors duration-300 shrink-0"
             style="background-color: transparent; border: 1px solid rgba(16, 185, 129, 0.3);">
@@ -744,25 +753,25 @@
   </div>
 
   <!-- ==================== 6. CORE ARCHITECTURE & UNIFIED MODULE SCRIPTS ==================== -->
-  <script src="js/core/config.js?v=2.2" defer></script>
-  <script src="js/core/utils.js?v=2.2" defer></script>
-  <script src="js/core/ui.js?v=2.2" defer></script>
-  <script src="js/core/api.js?v=2.2" defer></script>
-  <script src="js/core/auth.js?v=2.2" defer></script>
-  <script src="js/core/app.js?v=2.2" defer></script>
+  <script src="js/core/config.js?v=20261216" defer></script>
+  <script src="js/core/utils.js?v=20261216" defer></script>
+  <script src="js/core/ui.js?v=20261216" defer></script>
+  <script src="js/core/api.js?v=20261216" defer></script>
+  <script src="js/core/auth.js?v=20261216" defer></script>
+  <script src="js/core/app.js?v=20261216" defer></script>
 
-  <script src="js/modules/ledger.js?v=2.2" defer></script>
-  <script src="js/modules/income.js?v=2.2" defer></script>
-  <script src="js/modules/payroll.js?v=2.2" defer></script>
-  <script src="js/modules/hr-report.js?v=2.2" defer></script>
-  <script src="js/modules/staff.js?v=2.2" defer></script>
-  <script src="js/modules/student.js?v=2.2" defer></script>
-  <script src="js/modules/student-report.js?v=2.2" defer></script>
-  <script src="js/modules/student-money.js?v=2.2" defer></script>
-  <script src="js/modules/catalog.js?v=2.2" defer></script>
-  <script src="js/modules/reports.js?v=2.2" defer></script>
-  <script src="js/modules/coa.js?v=2.2" defer></script>
-  <script src="js/modules/settings.js?v=2.2" defer></script>
+  <script src="js/modules/ledger.js?v=20261216" defer></script>
+  <script src="js/modules/income.js?v=20261216" defer></script>
+  <script src="js/modules/payroll.js?v=20261216" defer></script>
+  <script src="js/modules/hr-report.js?v=20261216" defer></script>
+  <script src="js/modules/staff.js?v=20261216" defer></script>
+  <script src="js/modules/student.js?v=20261216" defer></script>
+  <script src="js/modules/student-report.js?v=20261216" defer></script>
+  <script src="js/modules/student-money.js?v=20261216" defer></script>
+  <script src="js/modules/catalog.js?v=20261216" defer></script>
+  <script src="js/modules/reports.js?v=20261216" defer></script>
+  <script src="js/modules/coa.js?v=20261216" defer></script>
+  <script src="js/modules/settings.js?v=20261216" defer></script>
 
 </body>
 
