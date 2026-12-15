@@ -1,24 +1,22 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD & FINANCIAL STATEMENTS (POSTGRESQL V2.1)
+ * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD & FINANCIAL STATEMENTS (POSTGRESQL V2.2)
  * File: supabase/functions/api/modules/reports-dashboard.ts
  *
  * STRICT RULE:
  *   All financial reports read ONLY from Main Books:
- *   ('INCOME', 'BANK', 'CASH', 'OFFICE', 'KITCHEN', 'PAYROLL') & 'student_money'.
- *   Cashier mirror books (ca_bank, ca_cash, ca_office, ca_kitchen, ca_payroll)
- *   are strictly EXCLUDED from Financial Reports.
+ *   ('INCOME', 'BANK', 'CASH', 'OFFICE', 'KITCHEN', 'PAYROLL').
+ *   Cashier mirror books (ca_*) and Student Money (Vault) are strictly EXCLUDED
+ *   from Financial Statements (P&L, Balance Sheet, Income, Expense, Cash Flow).
  */
 
 import {
   getMyanmarDateString,
-  normalizeFyStr,
   normalizeFyClean,
   getCurrentAcademicYear,
   autoDetectGender
 } from "../core/utils.ts";
 
-const MAIN_BOOK_CODES = ["INCOME", "BANK", "CASH", "OFFICE", "KITCHEN", "PAYROLL"];
 const MAIN_BOOK_SQL_LIST = `'INCOME', 'BANK', 'CASH', 'OFFICE', 'KITCHEN', 'PAYROLL'`;
 
 const BOOK_META: Record<string, { order: number; name: string }> = {
@@ -118,37 +116,19 @@ export async function getDashboardData(db: any, body: any = {}) {
     const trendStart = dateFrom || sevenDaysAgo;
     const trendEnd = dateTo || todayMmt;
 
-    // 1. Period Flow Filters (Strictly Main Books Only)
     const periodClauses: string[] = [`UPPER(d.book_code) IN (${MAIN_BOOK_SQL_LIST})`];
     const periodParams: any[] = [];
-    if (!isAllFy) {
-      periodClauses.push(`d.fy = ?`);
-      periodParams.push(fyPrefixed);
-    }
-    if (dateFrom) {
-      periodClauses.push(`d.date >= ?`);
-      periodParams.push(dateFrom);
-    }
-    if (dateTo) {
-      periodClauses.push(`d.date <= ?`);
-      periodParams.push(dateTo);
-    }
+    if (!isAllFy) { periodClauses.push(`d.fy = ?`); periodParams.push(fyPrefixed); }
+    if (dateFrom) { periodClauses.push(`d.date >= ?`); periodParams.push(dateFrom); }
+    if (dateTo)   { periodClauses.push(`d.date <= ?`); periodParams.push(dateTo); }
     const periodWhereSql = `AND ${periodClauses.join(" AND ")}`;
 
-    // 2. As-Of Balance Filters (Strictly Main Books Only)
     const asOfJoinClauses: string[] = [`UPPER(d.book_code) IN (${MAIN_BOOK_SQL_LIST})`];
     const asOfJoinParams: any[] = [];
-    if (!isAllFy) {
-      asOfJoinClauses.push(`d.fy = ?`);
-      asOfJoinParams.push(fyPrefixed);
-    }
-    if (dateTo) {
-      asOfJoinClauses.push(`d.date <= ?`);
-      asOfJoinParams.push(dateTo);
-    }
+    if (!isAllFy) { asOfJoinClauses.push(`d.fy = ?`); asOfJoinParams.push(fyPrefixed); }
+    if (dateTo)   { asOfJoinClauses.push(`d.date <= ?`); asOfJoinParams.push(dateTo); }
     const asOfJoinSql = `AND ${asOfJoinClauses.join(" AND ")}`;
 
-    // 3. Trend Chart Filters (Strictly Main Books Only)
     const trendClauses: string[] = [
       `UPPER(d.book_code) IN (${MAIN_BOOK_SQL_LIST})`,
       `d.date >= ?`,
@@ -156,25 +136,14 @@ export async function getDashboardData(db: any, body: any = {}) {
       `c.is_pl_impact = 1`
     ];
     const trendParams: any[] = [trendStart, trendEnd];
-    if (!isAllFy) {
-      trendClauses.push(`d.fy = ?`);
-      trendParams.push(fyPrefixed);
-    }
+    if (!isAllFy) { trendClauses.push(`d.fy = ?`); trendParams.push(fyPrefixed); }
 
-    // 4. Direct Table Filters for HR Breakdown & Office Liabilities
     const directClauses: string[] = [];
     const directParams: any[] = [];
-    if (!isAllFy) {
-      directClauses.push(`fy = ?`);
-      directParams.push(fyPrefixed);
-    }
-    if (dateTo) {
-      directClauses.push(`date <= ?`);
-      directParams.push(dateTo);
-    }
+    if (!isAllFy) { directClauses.push(`fy = ?`); directParams.push(fyPrefixed); }
+    if (dateTo)   { directClauses.push(`date <= ?`); directParams.push(dateTo); }
     const directWhereSql = directClauses.length > 0 ? `WHERE ${directClauses.join(" AND ")}` : "";
 
-    // 5. Ledger Balances Query
     const ledgerTables = [
       "bank", "cash", "office", "kitchen", "payroll",
       "ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll"
@@ -230,35 +199,28 @@ export async function getDashboardData(db: any, body: any = {}) {
     }
 
     const coreBatch = [
-      // [0] Dynamic COA Receivables (account_type = 'ASSET' -> Credit - Debit, Main Books Only)
       db.prepare(`
         SELECT c.id, c.account_code, c.category, c.sub_category, c.report_group,
                COALESCE(SUM(d.total_debit), 0) as deb,
                COALESCE(SUM(d.total_credit), 0) as cred
         FROM coa_accounts c
-        LEFT JOIN daily_coa_summary d
-          ON d.coa_id = c.id
-          ${asOfJoinSql}
+        LEFT JOIN daily_coa_summary d ON d.coa_id = c.id ${asOfJoinSql}
         WHERE c.account_type = 'ASSET' AND c.is_active = 1
         GROUP BY c.id, c.account_code, c.category, c.sub_category, c.report_group
         ORDER BY c.account_code ASC, c.id ASC
       `).bind(...asOfJoinParams),
 
-      // [1] Dynamic COA Payables (account_type = 'LIABILITY' -> Debit - Credit, Main Books Only)
       db.prepare(`
         SELECT c.id, c.account_code, c.category, c.sub_category, c.report_group,
                COALESCE(SUM(d.total_debit), 0) as deb,
                COALESCE(SUM(d.total_credit), 0) as cred
         FROM coa_accounts c
-        LEFT JOIN daily_coa_summary d
-          ON d.coa_id = c.id
-          ${asOfJoinSql}
+        LEFT JOIN daily_coa_summary d ON d.coa_id = c.id ${asOfJoinSql}
         WHERE c.account_type = 'LIABILITY' AND c.is_active = 1
         GROUP BY c.id, c.account_code, c.category, c.sub_category, c.report_group
         ORDER BY c.account_code ASC, c.id ASC
       `).bind(...asOfJoinParams),
 
-      // [2] Period P&L Impact Summary via `daily_coa_summary` (Main Books Only)
       db.prepare(`
         SELECT c.account_type,
                COALESCE(SUM(CASE WHEN UPPER(d.book_code) = 'INCOME' THEN (d.total_credit - d.total_debit) ELSE (d.total_debit - d.total_credit) END), 0) as rev_net,
@@ -269,7 +231,6 @@ export async function getDashboardData(db: any, body: any = {}) {
         GROUP BY c.account_type
       `).bind(...periodParams),
 
-      // [3] Cashflow Trend Chart via `daily_coa_summary` (Main Books Only)
       db.prepare(`
         SELECT d.date,
                COALESCE(SUM(CASE WHEN c.account_type = 'REVENUE' AND UPPER(d.book_code) = 'INCOME' THEN (d.total_credit - d.total_debit)
@@ -286,10 +247,8 @@ export async function getDashboardData(db: any, body: any = {}) {
         LIMIT 31
       `).bind(...trendParams),
 
-      // [4] Office Unpaid Liabilities Column Aggregate
       db.prepare(`SELECT COALESCE(SUM(COALESCE(liabilities, 0)), 0) as "allLiab" FROM office ${directWhereSql}`).bind(...directParams),
 
-      // [5] HR Payroll 5-Item Breakdown
       db.prepare(`
         SELECT
           COALESCE(SUM(CASE WHEN LOWER(TRIM(COALESCE(category, ''))) = 'opening' THEN (debit - credit) ELSE 0 END), 0) as opening,
@@ -301,7 +260,6 @@ export async function getDashboardData(db: any, body: any = {}) {
         ${directWhereSql}
       `).bind(...directParams),
 
-      // [6] Student Active Demographics
       db.prepare(`
         SELECT
           COUNT(id) as "totalCnt",
@@ -321,7 +279,6 @@ export async function getDashboardData(db: any, body: any = {}) {
         WHERE fy = ?
       `).bind(demoFy),
 
-      // [7] Staff Full-Time Demographics
       db.prepare(`
         SELECT
           COUNT(id) as "activeCnt",
@@ -335,7 +292,6 @@ export async function getDashboardData(db: any, body: any = {}) {
         WHERE status = 'Active' AND COALESCE(resigned_date, '') = ''
       `),
 
-      // [8] Staff Part-Time Demographics
       db.prepare(`
         SELECT
           COUNT(id) as "activeCnt",
@@ -624,7 +580,7 @@ export async function getDashboardData(db: any, body: any = {}) {
 
 // ==============================================================================
 // 2. FINANCIAL STATEMENT REPORT (COA PROFIT & LOSS + COA BALANCE SHEET)
-//    Strictly Main Books Only (NO Cashier Books)
+//    Strictly Main Books Only (NO Cashier Books, NO Student Money Vault)
 // ==============================================================================
 export async function getFinancialReportData(db: any, body: any = {}) {
   try {
@@ -632,42 +588,17 @@ export async function getFinancialReportData(db: any, body: any = {}) {
     const periodClauses = [`UPPER(d.book_code) IN (${MAIN_BOOK_SQL_LIST})`, ...f.clauses];
     const periodWhereSql = `WHERE ${periodClauses.join(" AND ")}`;
 
-    // Balance Sheet As-Of filter (up to dateTo, ignoring dateFrom)
     const bsJoinClauses: string[] = [`UPPER(d.book_code) IN (${MAIN_BOOK_SQL_LIST})`];
     const bsJoinParams: any[] = [];
-    if (!f.isAllFy) {
-      bsJoinClauses.push(`d.fy = ?`);
-      bsJoinParams.push(f.fyPrefixed);
-    }
-    if (f.dateTo) {
-      bsJoinClauses.push(`d.date <= ?`);
-      bsJoinParams.push(f.dateTo);
-    }
+    if (!f.isAllFy) { bsJoinClauses.push(`d.fy = ?`); bsJoinParams.push(f.fyPrefixed); }
+    if (f.dateTo)   { bsJoinClauses.push(`d.date <= ?`); bsJoinParams.push(f.dateTo); }
     const bsJoinSql = `AND ${bsJoinClauses.join(" AND ")}`;
 
     const bsDirectClauses: string[] = [];
     const bsDirectParams: any[] = [];
-    if (!f.isAllFy) {
-      bsDirectClauses.push(`fy = ?`);
-      bsDirectParams.push(f.fyPrefixed);
-    }
-    if (f.dateTo) {
-      bsDirectClauses.push(`date <= ?`);
-      bsDirectParams.push(f.dateTo);
-    }
+    if (!f.isAllFy) { bsDirectClauses.push(`fy = ?`); bsDirectParams.push(f.fyPrefixed); }
+    if (f.dateTo)   { bsDirectClauses.push(`date <= ?`); bsDirectParams.push(f.dateTo); }
     const bsDirectWhere = bsDirectClauses.length > 0 ? `WHERE ${bsDirectClauses.join(" AND ")}` : "";
-
-    const smClauses: string[] = [];
-    const smParams: any[] = [];
-    if (!f.isAllFy) {
-      smClauses.push(`fy = ?`);
-      smParams.push(f.activeFy);
-    }
-    if (f.dateTo) {
-      smClauses.push(`date <= ?`);
-      smParams.push(f.dateTo);
-    }
-    const smWhere = smClauses.length > 0 ? `WHERE ${smClauses.join(" AND ")}` : "";
 
     const [
       plRes,
@@ -678,7 +609,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
       officeSum,
       kitchenSum,
       payrollSum,
-      vaultSum,
       officeLiabRes,
       hrAccrualRes
     ] = await db.batch([
@@ -689,8 +619,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
           COALESCE(c.account_type, '') as account_type,
           COALESCE(NULLIF(TRIM(c.category), ''), 'Uncategorized') as category,
           COALESCE(NULLIF(TRIM(c.sub_category), ''), 'General') as sub_category,
-          COALESCE(c.report_group, '') as report_group,
-          COALESCE(c.is_pl_impact, 1) as is_pl_impact,
           COALESCE(SUM(d.total_debit), 0) as deb,
           COALESCE(SUM(d.total_credit), 0) as cred
         FROM daily_coa_summary d
@@ -699,7 +627,7 @@ export async function getFinancialReportData(db: any, body: any = {}) {
           AND c.is_pl_impact = 1
           AND c.account_type IN ('REVENUE', 'EXPENSE')
         GROUP BY UPPER(d.book_code), c.account_type, COALESCE(NULLIF(TRIM(c.category), ''), 'Uncategorized'),
-                 COALESCE(NULLIF(TRIM(c.sub_category), ''), 'General'), c.report_group, c.is_pl_impact
+                 COALESCE(NULLIF(TRIM(c.sub_category), ''), 'General')
       `).bind(...f.params),
 
       // [1] Balance Sheet COA ASSETS (Main Books Only)
@@ -730,18 +658,17 @@ export async function getFinancialReportData(db: any, body: any = {}) {
         ORDER BY c.account_code ASC, c.id ASC
       `).bind(...bsJoinParams),
 
-      // [3..8] Liquid Book Balances (Strictly Main Books + Student Money Vault, NO ca_*)
+      // [3..7] Liquid Book Balances (Strictly 5 Main Books, NO ca_*, NO student_money)
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM bank ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM cash ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM office ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM kitchen ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM payroll ${bsDirectWhere}`).bind(...bsDirectParams),
-      db.prepare(`SELECT COALESCE(SUM(CASE WHEN COALESCE(student_id, 0) > 0 THEN (debit - credit) ELSE 0 END), 0) as bal FROM student_money ${smWhere}`).bind(...smParams),
 
-      // [9] Office Payables (office.liabilities column)
+      // [8] Office Payables
       db.prepare(`SELECT COALESCE(SUM(COALESCE(liabilities, 0)), 0) as "officeLiab" FROM office ${bsDirectWhere}`).bind(...bsDirectParams),
 
-      // [10] HR Unpaid Bonus & Fund Accruals (payroll table)
+      // [9] HR Unpaid Bonus & Fund Accruals
       db.prepare(`
         SELECT
           COALESCE(SUM(COALESCE(unpaid_bonus, 0)), 0) as "hrBonus",
@@ -750,9 +677,7 @@ export async function getFinancialReportData(db: any, body: any = {}) {
       `).bind(...bsDirectParams)
     ]);
 
-    // --------------------------------------------------------------------------
     // A. Build P&L Grouped by Book -> Category
-    // --------------------------------------------------------------------------
     const revBookMap = new Map<string, Map<string, number>>();
     const expBookMap = new Map<string, Map<string, number>>();
 
@@ -787,12 +712,11 @@ export async function getFinancialReportData(db: any, body: any = {}) {
             category,
             amount: round2(amount)
           }));
-          const total = round2(items.reduce((s, it) => s + it.amount, 0));
           return {
             bookCode,
             bookName: getBookDisplayName(bookCode),
             items,
-            total
+            total: round2(items.reduce((s, it) => s + it.amount, 0))
           };
         });
     };
@@ -803,25 +727,21 @@ export async function getFinancialReportData(db: any, body: any = {}) {
     const totalExpense = round2(expenseBooks.reduce((s, b) => s + b.total, 0));
     const netSurplus = round2(totalRevenue - totalExpense);
 
-    // --------------------------------------------------------------------------
-    // B. Build Balance Sheet: Assets (Category -> Sub-Category) & Liabilities (Category -> Sub-Category)
-    // --------------------------------------------------------------------------
+    // B. Build Balance Sheet: Assets (5 Liquid Books + COA ASSET) & Liabilities (COA LIABILITY + Office + HR)
     const bankBal = round2(bankSum?.results?.[0]?.bal);
     const cashBal = round2(cashSum?.results?.[0]?.bal);
     const officeBal = round2(officeSum?.results?.[0]?.bal);
     const kitchenBal = round2(kitchenSum?.results?.[0]?.bal);
     const payrollBal = round2(payrollSum?.results?.[0]?.bal);
-    const vaultBal = round2(vaultSum?.results?.[0]?.bal);
-    const totalLiquid = round2(bankBal + cashBal + officeBal + kitchenBal + payrollBal + vaultBal);
+    const totalLiquid = round2(bankBal + cashBal + officeBal + kitchenBal + payrollBal);
 
     const assetCatMap = new Map<string, Array<{ accountCode: string; subCategory: string; amount: number }>>();
     assetCatMap.set("Liquid Balances (Cash & Bank)", [
-      { accountCode: "1001", subCategory: "Main Bank Book", amount: bankBal },
-      { accountCode: "1002", subCategory: "Main Cash Book", amount: cashBal },
-      { accountCode: "1003", subCategory: "Office Exp Book", amount: officeBal },
-      { accountCode: "1004", subCategory: "Kitchen Exp Book", amount: kitchenBal },
-      { accountCode: "1005", subCategory: "HR Payroll Book", amount: payrollBal },
-      { accountCode: "1006", subCategory: "Student Money (Vault)", amount: vaultBal }
+      { accountCode: "", subCategory: "Main Bank Book", amount: bankBal },
+      { accountCode: "", subCategory: "Main Cash Book", amount: cashBal },
+      { accountCode: "", subCategory: "Office Exp Book", amount: officeBal },
+      { accountCode: "", subCategory: "Kitchen Exp Book", amount: kitchenBal },
+      { accountCode: "", subCategory: "HR Payroll Book", amount: payrollBal }
     ]);
 
     for (const r of (bsAssetRes?.results || [])) {
@@ -843,7 +763,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
     }));
     const totalAssets = round2(assetCategories.reduce((s, c) => s + c.total, 0));
 
-    // Liabilities grouped by COA Category -> Sub-Category + Office Payables + HR Unpaid Bonus/Fund
     const liabCatMap = new Map<string, Array<{ accountCode: string; subCategory: string; amount: number }>>();
     for (const r of (bsLiabRes?.results || [])) {
       const amt = round2(parseFloat(r.deb || 0) - parseFloat(r.cred || 0));
@@ -927,7 +846,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
 
 // ==============================================================================
 // 3. INCOME REPORT (ALL MAIN BOOKS: 1. Book->Cat->Sub, 2. Cat/Sub Summary, 3. By Class)
-//    Strictly Main Books Only (NO Cashier Books)
 // ==============================================================================
 export async function getIncomeReportData(db: any, body: any = {}) {
   try {
@@ -942,7 +860,6 @@ export async function getIncomeReportData(db: any, body: any = {}) {
     const incWhereSql = incClauses.length ? `WHERE ${incClauses.join(" AND ")}` : "";
 
     const [coaIncRes, classRes] = await db.batch([
-      // [0] All Revenue across ALL Main Books via `daily_coa_summary`
       db.prepare(`
         SELECT
           UPPER(d.book_code) as book_code,
@@ -962,7 +879,6 @@ export async function getIncomeReportData(db: any, body: any = {}) {
         ORDER BY UPPER(d.book_code) ASC, c.account_code ASC
       `).bind(...f.params),
 
-      // [1] Income by Student Class (from `income` table)
       db.prepare(`
         SELECT
           COALESCE(NULLIF(TRIM(class), ''), 'Other / Unassigned') as class_name,
@@ -974,9 +890,7 @@ export async function getIncomeReportData(db: any, body: any = {}) {
       `).bind(...incParams)
     ]);
 
-    // 1. Format byBook -> categories -> subCategories
     const bookMap = new Map<string, Map<string, Array<{ accountCode: string; subCategory: string; amount: number }>>>();
-    // 2. Format byCategorySub flat + summaries
     const catSubMap = new Map<string, { category: string; subCategory: string; amount: number }>();
     const catSumMap = new Map<string, number>();
     const subSumMap = new Map<string, number>();
@@ -1032,7 +946,6 @@ export async function getIncomeReportData(db: any, body: any = {}) {
 
     const byCategorySub = Array.from(catSubMap.values());
 
-    // 3. Format byClass
     const classMap = new Map<string, any>();
     for (const r of (classRes?.results || [])) {
       const cls = String(r.class_name || "Other / Unassigned").trim();
@@ -1082,8 +995,7 @@ export async function getIncomeReportData(db: any, body: any = {}) {
 }
 
 // ==============================================================================
-// 4. EXPENSE REPORT (PER MAIN BOOK -> CATEGORY -> SUB-CATEGORY DETAIL)
-//    Strictly Main Books Only (NO Cashier Books)
+// 4. EXPENSE REPORT (PER MAIN BOOK -> FLAT NUMBERED SUB-CATEGORY LIST)
 // ==============================================================================
 export async function getExpenseReportData(db: any, body: any = {}) {
   try {
@@ -1109,7 +1021,7 @@ export async function getExpenseReportData(db: any, body: any = {}) {
       ORDER BY UPPER(d.book_code) ASC, c.account_code ASC
     `).bind(...f.params).all();
 
-    const bookMap = new Map<string, Map<string, Array<{ accountCode: string; subCategory: string; amount: number }>>>();
+    const bookMap = new Map<string, Array<{ accountCode: string; category: string; subCategory: string; label: string; amount: number }>>();
 
     for (const r of (expRes?.results || [])) {
       const bookCode = String(r.book_code || "").toUpperCase();
@@ -1121,28 +1033,21 @@ export async function getExpenseReportData(db: any, body: any = {}) {
       const category = String(r.category || "Uncategorized").trim();
       const subCategory = String(r.sub_category || "General").trim();
       const accountCode = String(r.account_code || "").trim();
+      const isGenericSub = !subCategory || subCategory.toLowerCase() === "general" || subCategory.toLowerCase() === category.toLowerCase();
+      const label = isGenericSub ? category : `${category} — ${subCategory}`;
 
-      if (!bookMap.has(bookCode)) bookMap.set(bookCode, new Map());
-      const cMap = bookMap.get(bookCode)!;
-      if (!cMap.has(category)) cMap.set(category, []);
-      cMap.get(category)!.push({ accountCode, subCategory, amount: amt });
+      if (!bookMap.has(bookCode)) bookMap.set(bookCode, []);
+      bookMap.get(bookCode)!.push({ accountCode, category, subCategory, label, amount: amt });
     }
 
     const byBook = Array.from(bookMap.entries())
       .sort(([a], [b]) => getBookSortOrder(a) - getBookSortOrder(b))
-      .map(([bookCode, cMap]) => {
-        const categories = Array.from(cMap.entries()).map(([category, items]) => ({
-          category,
-          items,
-          total: round2(items.reduce((s, it) => s + it.amount, 0))
-        }));
-        return {
-          bookCode,
-          bookName: getBookDisplayName(bookCode),
-          categories,
-          total: round2(categories.reduce((s, c) => s + c.total, 0))
-        };
-      });
+      .map(([bookCode, items]) => ({
+        bookCode,
+        bookName: getBookDisplayName(bookCode),
+        items: items.map((it, idx) => ({ no: idx + 1, ...it })),
+        total: round2(items.reduce((s, it) => s + it.amount, 0))
+      }));
 
     const totalExpense = round2(byBook.reduce((s, b) => s + b.total, 0));
 
@@ -1163,33 +1068,26 @@ export async function getExpenseReportData(db: any, body: any = {}) {
 
 // ==============================================================================
 // 5. CASH FLOW STATEMENT REPORT
-//    Strictly Main Books + Student Money Vault (NO Cashier Books)
+//    Strictly 5 Main Books (bank, cash, office, kitchen, payroll) — NO ca_*, NO Vault
 // ==============================================================================
 export async function getCashFlowReportData(db: any, body: any = {}) {
   try {
     const f = buildPeriodFilters(body, "");
 
     const cashBooks = [
-      { key: "bank",          name: "Main Bank Book" },
-      { key: "cash",          name: "Main Cash Book" },
-      { key: "office",        name: "Office Exp Book" },
-      { key: "kitchen",       name: "Kitchen Exp Book" },
-      { key: "payroll",       name: "HR Payroll Book" },
-      { key: "student_money", name: "Student Money (Vault)" }
+      { key: "bank",    name: "Main Bank Book" },
+      { key: "cash",    name: "Main Cash Book" },
+      { key: "office",  name: "Office Exp Book" },
+      { key: "kitchen", name: "Kitchen Exp Book" },
+      { key: "payroll", name: "HR Payroll Book" }
     ];
 
     const stmts: any[] = [];
     for (const b of cashBooks) {
-      const isVault = b.key === "student_money";
-      const fyMatchVal = isVault ? f.activeFy : f.fyPrefixed;
-      const condFy = !f.isAllFy ? `fy = ?` : "";
-      const condStudent = isVault ? `COALESCE(student_id, 0) > 0` : "";
-
       const buildWhere = (extra: string[] = [], extraParams: any[] = []) => {
         const w: string[] = [];
         const p: any[] = [];
-        if (condFy) { w.push(condFy); p.push(fyMatchVal); }
-        if (condStudent) w.push(condStudent);
+        if (!f.isAllFy) { w.push(`fy = ?`); p.push(f.fyPrefixed); }
         w.push(...extra);
         p.push(...extraParams);
         return {
@@ -1199,7 +1097,6 @@ export async function getCashFlowReportData(db: any, body: any = {}) {
       };
 
       if (f.dateFrom) {
-        // Opening = prior to dateFrom + any Opening category on/after dateFrom? Standard: prior to dateFrom
         const openW = buildWhere([`date < ?`], [f.dateFrom]);
         const periodWParts = [`date >= ?`];
         const periodP = [f.dateFrom];
@@ -1211,7 +1108,6 @@ export async function getCashFlowReportData(db: any, body: any = {}) {
           db.prepare(`SELECT '${b.key}' as book_key, COALESCE(SUM(debit), 0) as inflow, COALESCE(SUM(credit), 0) as outflow FROM ${b.key} ${periodW.sql}`).bind(...periodW.params)
         );
       } else {
-        // Full FY (or up to dateTo): separate explicit 'Opening' category rows from period activity
         const extra = f.dateTo ? [`date <= ?`] : [];
         const extraP = f.dateTo ? [f.dateTo] : [];
         const allW = buildWhere(extra, extraP);
@@ -1227,7 +1123,6 @@ export async function getCashFlowReportData(db: any, body: any = {}) {
       }
     }
 
-    // Activity Breakdown from Main Books via `daily_coa_summary`
     const cfClauses: string[] = [`UPPER(d.book_code) IN ('BANK', 'CASH', 'OFFICE', 'KITCHEN', 'PAYROLL')`];
     const cfParams: any[] = [];
     if (!f.isAllFy) { cfClauses.push(`d.fy = ?`); cfParams.push(f.fyPrefixed); }
