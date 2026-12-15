@@ -1,7 +1,7 @@
 // @ts-nocheck
 /**
  * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD & FINANCIAL STATEMENTS (POSTGRESQL V2.2)
- * File: supabase/functions/api/modules/reports-dashboard.ts
+ * File: supabase/functions/api/modules/reports-dashboard.ts 
  *
  * STRICT RULE:
  *   All financial reports read ONLY from Main Books:
