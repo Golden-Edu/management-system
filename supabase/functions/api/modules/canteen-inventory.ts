@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - CANTEEN INVENTORY, PURCHASES & WASTAGE (POSTGRESQL V2.0)
+ * GOLDEN ERP SYSTEM - CANTEEN INVENTORY, PURCHASES & WASTAGE (POSTGRESQL V2.2)
  * File: supabase/functions/api/modules/canteen-inventory.ts
  */
 
@@ -9,6 +9,8 @@ import {
   getMonthYearLabel,
   normalizeFyStr,
   generateUniqueId,
+  generateAtomicDocNo,
+  allocateAtomicSeq,
   generateVoucherNo,
   generateFyNo,
   recalculateLedgerBalances
@@ -711,12 +713,12 @@ export async function savePosPurchase(db: any, session: any, body: any) {
       );
     }
 
-    const lastPurRow = await db.prepare("SELECT MAX(CAST(no AS INTEGER)) as \"maxNo\", COUNT(id) as cnt FROM pos_purchases").first();
-    let nextPurNo = Math.max(parseInt(lastPurRow?.maxNo || 0, 10), parseInt(lastPurRow?.cnt || 0, 10));
-
     for (let i = 0; i < validItems.length; i++) {
       const it = validItems[i];
-      nextPurNo += 1;
+      const nextPurNo = await allocateAtomicSeq(db, "pos_purchases:no", async () => {
+        const lastPurRow = await db.prepare(`SELECT MAX(CAST(no AS INTEGER)) as "maxNo", COUNT(id) as cnt FROM pos_purchases`).first();
+        return Math.max(parseInt(lastPurRow?.maxNo || 0, 10), parseInt(lastPurRow?.cnt || 0, 10));
+      });
       const linePurchaseNo = `${voucherNo}-${String(i + 1).padStart(2, "0")}`;
       const lineUid = `PUR_${rawCore}_${i + 1}`;
 
@@ -838,7 +840,7 @@ export async function updatePosPurchase(db: any, session: any, body: any) {
 
       db.prepare(`
         UPDATE pos_items_master
-        SET current_stock = current_stock + ?,
+        SET current_stock = GREATEST(0, current_stock + ?),
             cost_price = ?,
             markup_percent = ?,
             selling_price = ?,
@@ -1047,7 +1049,7 @@ export async function savePosWasteEntry(db: any, session: any, body: any) {
     const itemsJson = JSON.stringify(stockDeductions);
     const rawCore = body.uniqueId ? String(body.uniqueId).trim().replace(/^WST_/i, "") : generateUniqueId("").replace(/^_/, "");
     const wasteUniqueId = `WST_${rawCore}`;
-    const wasteNo = `WST-${entryDate.replace(/-/g, "")}-${generateUniqueId("").slice(-3).toUpperCase()}`;
+    const wasteNo = await generateAtomicDocNo(db, "WST", entryDate, "pos_waste_records", "waste_no", 4);
 
     const batchStatements: any[] = [
       db.prepare(`
@@ -1062,7 +1064,7 @@ export async function savePosWasteEntry(db: any, session: any, body: any) {
       batchStatements.push(
         db.prepare(`
           UPDATE pos_items_master
-          SET current_stock = current_stock - ?,
+          SET current_stock = GREATEST(0, current_stock - ?),
               surplus_stock = GREATEST(0, COALESCE(surplus_stock, 0) - ?),
               updated_at = NOW()
           WHERE barcode = ?
@@ -1227,7 +1229,7 @@ export async function savePosSurplusEntry(db: any, session: any, body: any) {
     const itemsJson = JSON.stringify(stockAdditions);
     const rawCore = body.uniqueId ? String(body.uniqueId).trim().replace(/^SUR_/i, "") : generateUniqueId("").replace(/^_/, "");
     const surplusUniqueId = `SUR_${rawCore}`;
-    const surplusNo = `SUR-${entryDate.replace(/-/g, "")}-${generateUniqueId("").slice(-3).toUpperCase()}`;
+    const surplusNo = await generateAtomicDocNo(db, "SUR", entryDate, "pos_surplus_records", "surplus_no", 4);
 
     const batchStatements: any[] = [
       db.prepare(`
