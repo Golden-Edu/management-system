@@ -365,7 +365,6 @@
       if (method === 'GET') {
         const params = new URLSearchParams({
           action,
-          token: currentToken,
           role: currentRole,
           ...serverPayload
         });
@@ -376,8 +375,6 @@
           ? { action, ...serverPayload }
           : {
               action,
-              token: currentToken,
-              authToken: currentToken,
               role: currentRole,
               ...serverPayload
             };
