@@ -35,9 +35,9 @@
 
   const NORMALIZED_ROLE_PERMS = {
     admin: PERM_GROUPS.ADMIN_FULL,
-    finance: PERM_GROUPS.FINANCE_RW,
-    hr: PERM_GROUPS.HR_LEDGERS_RW,
-    hrstaff: PERM_GROUPS.HR_LEDGERS_RW,
+    finance: PERM_GROUPS.ALL_LEDGERS_RW,
+    hr: PERM_GROUPS.ALL_LEDGERS_RW,
+    hrstaff: PERM_GROUPS.ALL_LEDGERS_RW,
     accountant: PERM_GROUPS.GENERAL_LEDGERS_RW,
     cashier: PERM_GROUPS.GENERAL_LEDGERS_RW,
     maincashier: PERM_GROUPS.GENERAL_LEDGERS_RW,
@@ -45,7 +45,7 @@
     owner: PERM_GROUPS.VIEW_ONLY,
     viewer: PERM_GROUPS.VIEW_ONLY
   };
-  
+
   function getNormRole(roleOverride = null) {
     const raw = roleOverride || window.AppState?.currentUserRole || localStorage.getItem('golden_user_role') || 'Viewer';
     return String(raw).trim().toLowerCase().replace(/[\s_-]/g, '');
