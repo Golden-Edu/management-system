@@ -157,7 +157,6 @@
       const isPl = Number(row.is_pl_impact ?? (row.isPlImpact ? 1 : 0)) === 1;
       const rawType = String(row.account_type || row.accountType || 'EXPENSE').toUpperCase();
 
-      // 🎯 Account Type အရောင်များ သတ်မှတ်ခြင်း
       let typeColor = 'text-slate-400';
       if (rawType === 'REVENUE') typeColor = 'text-emerald-400';
       else if (rawType === 'EXPENSE') typeColor = 'text-rose-400';
@@ -176,7 +175,6 @@
         ? '<span class="text-emerald-400 font-extrabold text-xs flex items-center justify-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Active</span>'
         : '<span class="text-slate-500 font-semibold text-xs flex items-center justify-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-slate-600"></span> Disabled</span>';
 
-      // 🎯 Lock Icon ကို ရွှေအဝါရောင် (text-amber-400) သို့ ပြောင်းလဲခြင်း
       const lockedIcon = isLocked
         ? '<i class="fa-solid fa-lock text-amber-400 text-xs ml-1.5" title="System Locked Account"></i>'
         : '';
@@ -234,7 +232,89 @@
   }
 
   // ============================================================================
-  // 3. AUTO P&L ENGINE & MODAL CONTROLLERS
+  // 3. MULTI-SELECT BOOK SCOPE CHECKBOXES & REPORT GROUP HELPERS
+  // ============================================================================
+
+  function syncScopeStateFromCheckboxes() {
+    const checkboxes = Array.from(document.querySelectorAll('#coa-scope-checkboxes .coa-scope-cb'));
+    if (checkboxes.length === 0) return;
+
+    const checked = checkboxes.filter(cb => cb.checked).map(cb => String(cb.value || '').toUpperCase());
+    let finalScope = 'GLOBAL';
+    if (checked.length > 0 && !checked.includes('GLOBAL')) {
+      finalScope = checked.join(',');
+    } else {
+      checkboxes.forEach(cb => {
+        cb.checked = (String(cb.value || '').toUpperCase() === 'GLOBAL');
+      });
+    }
+
+    const hiddenInput = document.getElementById('coa-entry-scope');
+    if (hiddenInput) hiddenInput.value = finalScope;
+
+    const previewEl = document.getElementById('coa-scope-preview');
+    if (previewEl) previewEl.textContent = finalScope.replace(/,/g, ', ');
+  }
+
+  function onCoaScopeCheckboxChange(changedCb) {
+    const checkboxes = Array.from(document.querySelectorAll('#coa-scope-checkboxes .coa-scope-cb'));
+    if (checkboxes.length === 0) return;
+
+    const val = String(changedCb?.value || '').toUpperCase();
+    if (val === 'GLOBAL' && changedCb.checked) {
+      checkboxes.forEach(cb => {
+        if (String(cb.value || '').toUpperCase() !== 'GLOBAL') cb.checked = false;
+      });
+    } else if (val !== 'GLOBAL' && changedCb.checked) {
+      const globalCb = checkboxes.find(cb => String(cb.value || '').toUpperCase() === 'GLOBAL');
+      if (globalCb) globalCb.checked = false;
+    }
+
+    syncScopeStateFromCheckboxes();
+  }
+
+  function setCoaScopeCheckboxes(scopeStr) {
+    const checkboxes = Array.from(document.querySelectorAll('#coa-scope-checkboxes .coa-scope-cb'));
+    const rawTokens = String(scopeStr || 'GLOBAL')
+      .toUpperCase()
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    const isGlobal = rawTokens.length === 0 || rawTokens.includes('ALL') || rawTokens.includes('GLOBAL');
+
+    if (checkboxes.length > 0) {
+      checkboxes.forEach(cb => {
+        const cbVal = String(cb.value || '').toUpperCase();
+        cb.checked = isGlobal ? (cbVal === 'GLOBAL') : rawTokens.includes(cbVal);
+      });
+      syncScopeStateFromCheckboxes();
+    } else {
+      const hiddenInput = document.getElementById('coa-entry-scope');
+      if (hiddenInput) hiddenInput.value = isGlobal ? 'GLOBAL' : rawTokens.join(',');
+    }
+  }
+
+  function setCoaReportGroupValue(rawGroup) {
+    const sel = document.getElementById('coa-entry-reportgroup');
+    if (!sel) return;
+    const val = String(rawGroup || '').trim().toUpperCase();
+    if (!val || val === 'AUTO') {
+      sel.value = '';
+      return;
+    }
+    const hasOpt = Array.from(sel.options).some(opt => opt.value.toUpperCase() === val);
+    if (!hasOpt) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = val;
+      sel.appendChild(opt);
+    }
+    sel.value = val;
+  }
+
+  // ============================================================================
+  // 4. AUTO P&L ENGINE & MODAL CONTROLLERS
   // ============================================================================
 
   function onCoaModalTypeChange() {
@@ -294,8 +374,8 @@
     document.getElementById('coa-entry-type').value = 'EXPENSE';
     document.getElementById('coa-entry-category').value = '';
     document.getElementById('coa-entry-subcategory').value = '';
-    document.getElementById('coa-entry-scope').value = 'GLOBAL';
-    document.getElementById('coa-entry-reportgroup').value = '';
+    setCoaScopeCheckboxes('GLOBAL');
+    setCoaReportGroupValue('');
 
     const activeCb = document.getElementById('coa-entry-active');
     if (activeCb) {
@@ -325,8 +405,8 @@
     document.getElementById('coa-entry-type').value = row.account_type || row.accountType || 'EXPENSE';
     document.getElementById('coa-entry-category').value = row.category || '';
     document.getElementById('coa-entry-subcategory').value = row.sub_category || row.subCategory || '';
-    document.getElementById('coa-entry-scope').value = row.book_scope || row.bookScope || 'GLOBAL';
-    document.getElementById('coa-entry-reportgroup').value = row.report_group || row.reportGroup || '';
+    setCoaScopeCheckboxes(row.book_scope || row.bookScope || 'GLOBAL');
+    setCoaReportGroupValue(row.report_group || row.reportGroup || '');
 
     const isActive = Number(row.is_active ?? (row.isActive ? 1 : 0)) === 1;
     const activeCb = document.getElementById('coa-entry-active');
@@ -356,6 +436,8 @@
     if (isCoaSubmitting) return;
     isCoaSubmitting = true;
 
+    syncScopeStateFromCheckboxes();
+
     const id = document.getElementById('coa-entry-id')?.value;
     const rawCode = document.getElementById('coa-entry-code')?.value.trim();
     const accountCode = rawCode.startsWith('AUTO') ? '' : rawCode;
@@ -363,7 +445,7 @@
     const category = document.getElementById('coa-entry-category')?.value.trim();
     const subCategory = document.getElementById('coa-entry-subcategory')?.value.trim();
     const bookScope = document.getElementById('coa-entry-scope')?.value || 'GLOBAL';
-    const reportGroup = document.getElementById('coa-entry-reportgroup')?.value.trim();
+    const reportGroup = document.getElementById('coa-entry-reportgroup')?.value.trim() || '';
     const isPlImpact = parseInt(document.getElementById('coa-entry-pl')?.value || '1', 10);
     const isActive = document.getElementById('coa-entry-active')?.checked ? 1 : 0;
 
@@ -496,7 +578,8 @@
     deleteCoaEntry,
     exportToCSVCOA,
     onCoaModalTypeChange,
-    onCoaActiveToggleChange
+    onCoaActiveToggleChange,
+    onCoaScopeCheckboxChange
   };
 
   window.loadCoaData = loadCoaData;
@@ -511,5 +594,6 @@
   window.exportToCSVCOA = exportToCSVCOA;
   window.onCoaModalTypeChange = onCoaModalTypeChange;
   window.onCoaActiveToggleChange = onCoaActiveToggleChange;
+  window.onCoaScopeCheckboxChange = onCoaScopeCheckboxChange;
 
 })(window);
