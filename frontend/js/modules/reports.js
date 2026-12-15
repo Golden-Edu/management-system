@@ -84,7 +84,7 @@
         this.renderKpis(d);
         this.renderDailyBalances(d.dailyBalances || [], d.dailyBalancesTotal || null);
         this.renderHrBreakdown(d.hrPayrollBreakdown || {});
-        this.renderReceivables(d.receivables || {}, d.balances || {});
+        this.renderReceivables(d.receivables || {});
         this.renderPayables(d.liabilities || {}, (d.balances || {}).vault || 0);
       } catch (err) {
         console.error('[Reports:Dashboard] load error:', err);
@@ -198,7 +198,7 @@
       }
     },
 
-    renderReceivables: function (rec, balances = {}) {
+    renderReceivables: function (rec) {
       const tbody = document.getElementById('dash-receivables-body');
       const tfoot = document.getElementById('dash-receivables-foot');
       if (!tbody) return;
@@ -227,12 +227,7 @@
           `;
         }
       }
-
-      // 🌟 Balance Left Footer with Right Footer: Total Liquid Assets (Cash + Bank + Receivables)
-      const liquidTotal = num(balances.total) + num(rec.total);
-      setText('dash-liquid-assets-balance', money(liquidTotal));
     },
-
 
     renderPayables: function (liab, vaultBalance) {
       const tbody = document.getElementById('dash-payables-body');
@@ -269,7 +264,7 @@
           </tr>
         `;
       }
-    }
+
       setText('dash-student-money-balance', money(vaultBalance));
     }
   };
