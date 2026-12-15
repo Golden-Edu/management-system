@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - OFFICE & KITCHEN EXPENSE BOOKS (POSTGRESQL V2.0)
+ * GOLDEN ERP SYSTEM - OFFICE, KITCHEN & HR PAYROLL EXPENSE BOOKS (POSTGRESQL V2.2)
  * File: supabase/functions/api/modules/ledger-expense.ts
  */
 
@@ -38,6 +38,7 @@ const EXPENSE_TABLE_MAP: Record<string, string> = {
   "office expense book": "office",
   "payroll": "payroll",
   "hr payroll exp book": "payroll",
+  "salary book": "payroll",
   "caoffice": "ca_office",
   "ca_office": "ca_office",
   "cakitchen": "ca_kitchen",
@@ -96,8 +97,8 @@ async function resolveUniformProfit(db: any, body: any, unit: number, descriptio
   return 0;
 }
 
-async function syncUniformStock(db: any, productId: any, unitDelta: number) {
-  if (!productId || unitDelta === 0) return;
+async function buildUniformStockStmt(db: any, productId: any, unitDelta: number) {
+  if (!productId || unitDelta === 0) return null;
   try {
     const rawPid = String(productId).trim();
     const cleanNum = rawPid.replace(/^PID\s*/i, "").trim();
@@ -105,24 +106,63 @@ async function syncUniformStock(db: any, productId: any, unitDelta: number) {
     const numId = parseInt(cleanNum, 10) || 0;
 
     const item = await db.prepare(`
-      SELECT id, opening_stock, selling_unit, unit_price FROM uniform_ledger
+      SELECT id FROM uniform_ledger
       WHERE product_id = ? OR product_id = ? OR id = ? OR uniqueid = ?
       LIMIT 1
     `).bind(formattedPid, rawPid, numId, rawPid).first();
 
-    if (item) {
-      const openStock = parseFloat(item.opening_stock || 0);
-      const newSellingUnit = Math.max(0, parseFloat(item.selling_unit || 0) + unitDelta);
-      const newCurrentQty = Math.max(0, openStock - newSellingUnit);
-      const newStockVal = newCurrentQty * parseFloat(item.unit_price || 0);
+    if (!item) return null;
 
-      await db.prepare(`
-        UPDATE uniform_ledger SET selling_unit = ?, current_qty = ?, total_stock_value = ? WHERE id = ?
-      `).bind(newSellingUnit, newCurrentQty, newStockVal, item.id).run();
-    }
+    return db.prepare(`
+      UPDATE uniform_ledger
+      SET selling_unit = GREATEST(0, COALESCE(selling_unit, 0) + ?),
+          current_qty = GREATEST(0, COALESCE(opening_stock, 0) - GREATEST(0, COALESCE(selling_unit, 0) + ?)),
+          total_stock_value = ROUND((GREATEST(0, COALESCE(opening_stock, 0) - GREATEST(0, COALESCE(selling_unit, 0) + ?)) * COALESCE(unit_price, 0))::numeric, 2)
+      WHERE id = ?
+    `).bind(unitDelta, unitDelta, unitDelta, item.id);
   } catch (e: any) {
-    console.warn("Uniform Stock Sync Warning:", e.message);
+    console.warn("Uniform Stock Statement Warning:", e.message);
+    return null;
   }
+}
+
+function parseFullTimeStaffNum(rawStaffId: any, category: string): { dbStaffId: string; ftStaffNum: number | null } {
+  const raw = String(rawStaffId || "").trim();
+  const isNonStaffCategory = ["Bank Interest", "Other", "Opening", "Closing", "Transfer"].includes(category);
+  if (isNonStaffCategory || !raw || raw.toLowerCase() === "normal") {
+    return { dbStaffId: "Normal", ftStaffNum: null };
+  }
+  const numMatch = raw.match(/\d+/);
+  const staffNum = numMatch ? parseInt(numMatch[0], 10) : null;
+  const isPartTime = category.toLowerCase().includes("part time");
+  const prefix = isPartTime ? "PID" : "FID";
+  const dbStaffId = staffNum ? `${prefix} ${String(staffNum).padStart(3, "0")}` : raw;
+  return {
+    dbStaffId,
+    ftStaffNum: (!isPartTime && staffNum && staffNum > 0) ? staffNum : null
+  };
+}
+
+function computePayrollAccrualDeltas(category: string, creditVal: number, body: any) {
+  const catLower = String(category || "").toLowerCase();
+  const isNonStaff = ["bank interest", "other", "opening", "closing", "transfer"].includes(catLower.trim());
+  const isPartTime = catLower.includes("part time");
+  const isFullTime = catLower.includes("full time") && !isPartTime;
+
+  let bonusDelta = 0;
+  let fundDelta = 0;
+
+  if (isFullTime && !isNonStaff) {
+    if (catLower.includes("salary")) {
+      bonusDelta = Math.abs(parseAccountingNum(body.unpaidBonus ?? body.unpaid_bonus));
+      fundDelta = Math.abs(parseAccountingNum(body.unpaidFund ?? body.unpaid_fund));
+    } else if (catLower.includes("bonus")) {
+      bonusDelta = creditVal > 0 ? -Math.abs(creditVal) : 0;
+    } else if (catLower.includes("fund")) {
+      fundDelta = creditVal > 0 ? -Math.abs(creditVal) : 0;
+    }
+  }
+  return { bonusDelta, fundDelta };
 }
 
 export async function getExpenseData(db: any, body: any) {
@@ -345,6 +385,28 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
           vrNo, my, fy, sourceBookTitle, createdBy, uniqueid,
           coa.coaId, coa.accountCode, coa.accountType
         ).run();
+      } else if (tableName === "payroll") {
+        const { dbStaffId } = parseFullTimeStaffNum(body.staffId, coa.category);
+        const { bonusDelta, fundDelta } = computePayrollAccrualDeltas(coa.category, credit, body);
+        await db.prepare(`
+          INSERT INTO payroll (
+            no, date, category, sub_category, staff_id, description, method, debit, credit, balances,
+            unpaid_bonus, unpaid_fund, transfer, vr_no, my, fy, book_name, created_by, created_at, uniqueid,
+            coa_id, account_code, account_type
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)
+          ON CONFLICT (uniqueid) DO UPDATE SET
+            no = EXCLUDED.no, date = EXCLUDED.date, category = EXCLUDED.category,
+            sub_category = EXCLUDED.sub_category, staff_id = EXCLUDED.staff_id, description = EXCLUDED.description,
+            method = EXCLUDED.method, debit = EXCLUDED.debit, credit = EXCLUDED.credit,
+            unpaid_bonus = EXCLUDED.unpaid_bonus, unpaid_fund = EXCLUDED.unpaid_fund,
+            transfer = EXCLUDED.transfer, vr_no = EXCLUDED.vr_no, my = EXCLUDED.my, fy = EXCLUDED.fy,
+            coa_id = EXCLUDED.coa_id, account_code = EXCLUDED.account_code, account_type = EXCLUDED.account_type
+        `).bind(
+          newNo, entryDate, coa.category, coa.subCategory, dbStaffId, body.description || "",
+          methodVal, debit, credit, bonusDelta, fundDelta, body.transfer || "",
+          vrNo, my, fy, sourceBookTitle, createdBy, uniqueid,
+          coa.coaId, coa.accountCode, coa.accountType
+        ).run();
       } else {
         await db.prepare(`
           INSERT INTO office (
@@ -393,6 +455,34 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
           coa.coaId, coa.accountCode, coa.accountType
         )
       );
+    } else if (tableName === "payroll") {
+      const { dbStaffId, ftStaffNum } = parseFullTimeStaffNum(body.staffId, coa.category);
+      const { bonusDelta, fundDelta } = computePayrollAccrualDeltas(coa.category, credit, body);
+      batchStatements.push(
+        db.prepare(`
+          INSERT INTO payroll (
+            no, date, category, sub_category, staff_id, description, method, debit, credit, balances,
+            unpaid_bonus, unpaid_fund, transfer, vr_no, my, fy, book_name, created_by, created_at, uniqueid,
+            coa_id, account_code, account_type
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)
+        `).bind(
+          newNo, entryDate, coa.category, coa.subCategory, dbStaffId, body.description || "",
+          methodVal, debit, credit, bonusDelta, fundDelta, body.transfer || "",
+          vrNo, my, fy, sourceBookTitle, createdBy, uniqueid,
+          coa.coaId, coa.accountCode, coa.accountType
+        )
+      );
+
+      if (ftStaffNum && (bonusDelta !== 0 || fundDelta !== 0)) {
+        batchStatements.push(
+          db.prepare(`
+            UPDATE staff_fulltime
+            SET unpaid_bonus = GREATEST(0, COALESCE(unpaid_bonus, 0) + ?),
+                unpaid_fund = GREATEST(0, COALESCE(unpaid_fund, 0) + ?)
+            WHERE staff_id = ?
+          `).bind(bonusDelta, fundDelta, ftStaffNum)
+        );
+      }
     } else {
       batchStatements.push(
         db.prepare(`
@@ -410,7 +500,6 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
       );
     }
 
-    // 🌟 Two-Way Transfer 4-Way Mirroring (Main Expense Book -> Main Bank/Cash + Cashier Source & Target)
     const isTransfer = String(coa.category || "").trim() === "Transfer" && body.transfer;
     let targetTable: string | null = null;
     let targetInsertedNo: number | null = null;
@@ -453,7 +542,6 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
       }
     }
 
-    // 🌟 Advance Uniform 4-Way Mirroring (Cost -> Office + CAOffice, Profit -> Main Cash/Bank + Cashier Cash/Bank)
     const isUniform = (tableName === "office") && (coa.category === "Advance Uniform" || coa.category === "Advance Unifrom");
     const methodLower = String(methodVal).toLowerCase();
     const profit = isUniform ? await resolveUniformProfit(db, body, unit, body.description || "") : 0;
@@ -548,16 +636,15 @@ export async function saveExpenseEntry(db: any, session: any, body: any) {
           )
         );
       }
+
+      const targetPid = extractProductId(body, body.description, null);
+      if (targetPid && unit > 0) {
+        const stockStmt = await buildUniformStockStmt(db, targetPid, unit);
+        if (stockStmt) batchStatements.push(stockStmt);
+      }
     }
 
     await db.batch(batchStatements);
-
-    if (isUniform) {
-      const targetPid = extractProductId(body, body.description, null);
-      if (targetPid && unit > 0) {
-        await syncUniformStock(db, targetPid, unit);
-      }
-    }
 
     await recalculateLedgerBalances(db, tableName, fy, entryDate, { fromNo: newNo });
     if (targetTable && targetTable !== tableName) {
@@ -598,7 +685,7 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
     if (tableName === "office") {
       existingQuery = `SELECT no, fy, date, unit, description, id, category, transfer, is_locked, uniqueid FROM office WHERE uniqueid = ?`;
     } else if (tableName === "payroll") {
-      existingQuery = `SELECT no, fy, date, description, id, category, transfer, is_locked, uniqueid FROM payroll WHERE uniqueid = ?`;
+      existingQuery = `SELECT no, fy, date, description, id, category, staff_id, unpaid_bonus, unpaid_fund, credit, transfer, is_locked, uniqueid FROM payroll WHERE uniqueid = ?`;
     } else {
       existingQuery = `SELECT no, fy, date, description, id, category, transfer, is_locked, uniqueid FROM kitchen WHERE uniqueid = ?`;
     }
@@ -778,19 +865,63 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
         )
       );
     } else if (tableName === "payroll") {
+      const rawStaff = body.staffId !== undefined ? body.staffId : existing.staff_id;
+      const { dbStaffId, ftStaffNum: newFtNum } = parseFullTimeStaffNum(rawStaff, coa.category);
+      const { ftStaffNum: oldFtNum } = parseFullTimeStaffNum(existing.staff_id, existing.category);
+
+      const oldBonusDelta = parseFloat(existing.unpaid_bonus || 0);
+      const oldFundDelta = parseFloat(existing.unpaid_fund || 0);
+      const { bonusDelta: newBonusDelta, fundDelta: newFundDelta } = computePayrollAccrualDeltas(coa.category, credit, body);
+
       batchStatements.push(
         db.prepare(`
           UPDATE payroll SET
-            no=?, date=?, category=?, sub_category=?, description=?, method=?,
-            debit=?, credit=?, transfer=?, my=?, fy=?,
+            no=?, date=?, category=?, sub_category=?, staff_id=?, description=?, method=?,
+            debit=?, credit=?, unpaid_bonus=?, unpaid_fund=?, transfer=?, my=?, fy=?,
             coa_id=?, account_code=?, account_type=?
           WHERE uniqueid=?
         `).bind(
-          assignedNo, entryDate, coa.category, coa.subCategory, body.description || "",
-          methodVal, debit, credit, body.transfer || "", my, fy,
+          assignedNo, entryDate, coa.category, coa.subCategory, dbStaffId, body.description || "",
+          methodVal, debit, credit, newBonusDelta, newFundDelta, body.transfer || "", my, fy,
           coa.coaId, coa.accountCode, coa.accountType, uniqueid
         )
       );
+
+      if (oldFtNum && newFtNum && oldFtNum === newFtNum) {
+        const diffBonus = Math.round((newBonusDelta - oldBonusDelta) * 100) / 100;
+        const diffFund = Math.round((newFundDelta - oldFundDelta) * 100) / 100;
+        if (diffBonus !== 0 || diffFund !== 0) {
+          batchStatements.push(
+            db.prepare(`
+              UPDATE staff_fulltime
+              SET unpaid_bonus = GREATEST(0, COALESCE(unpaid_bonus, 0) + ?),
+                  unpaid_fund = GREATEST(0, COALESCE(unpaid_fund, 0) + ?)
+              WHERE staff_id = ?
+            `).bind(diffBonus, diffFund, newFtNum)
+          );
+        }
+      } else {
+        if (oldFtNum && (oldBonusDelta !== 0 || oldFundDelta !== 0)) {
+          batchStatements.push(
+            db.prepare(`
+              UPDATE staff_fulltime
+              SET unpaid_bonus = GREATEST(0, COALESCE(unpaid_bonus, 0) - ?),
+                  unpaid_fund = GREATEST(0, COALESCE(unpaid_fund, 0) - ?)
+              WHERE staff_id = ?
+            `).bind(oldBonusDelta, oldFundDelta, oldFtNum)
+          );
+        }
+        if (newFtNum && (newBonusDelta !== 0 || newFundDelta !== 0)) {
+          batchStatements.push(
+            db.prepare(`
+              UPDATE staff_fulltime
+              SET unpaid_bonus = GREATEST(0, COALESCE(unpaid_bonus, 0) + ?),
+                  unpaid_fund = GREATEST(0, COALESCE(unpaid_fund, 0) + ?)
+              WHERE staff_id = ?
+            `).bind(newBonusDelta, newFundDelta, newFtNum)
+          );
+        }
+      }
     } else {
       batchStatements.push(
         db.prepare(`
@@ -920,17 +1051,19 @@ export async function updateExpenseEntry(db: any, session: any, body: any) {
       }
     }
 
-    await db.batch(batchStatements);
-
     if (wasUniform && oldPid && oldUnit > 0) {
-      await syncUniformStock(db, oldPid, -oldUnit);
+      const undoStockStmt = await buildUniformStockStmt(db, oldPid, -oldUnit);
+      if (undoStockStmt) batchStatements.push(undoStockStmt);
     }
     if (isUniform) {
       const targetPid = extractProductId(body, body.description, null);
       if (targetPid && unit > 0) {
-        await syncUniformStock(db, targetPid, unit);
+        const addStockStmt = await buildUniformStockStmt(db, targetPid, unit);
+        if (addStockStmt) batchStatements.push(addStockStmt);
       }
     }
+
+    await db.batch(batchStatements);
 
     await recalculateLedgerBalances(db, tableName, fy, recalcDate, assignedNo ? { fromNo: assignedNo } : {});
     if (fyChanged) {
@@ -988,7 +1121,7 @@ export async function deleteExpenseEntry(db: any, session: any, body: any) {
     if (tableName === "office") {
       existingQuery = `SELECT no, fy, date, category, unit, description, id, transfer, is_locked, uniqueid FROM office WHERE uniqueid = ?`;
     } else if (tableName === "payroll") {
-      existingQuery = `SELECT no, fy, date, category, description, id, transfer, is_locked, uniqueid FROM payroll WHERE uniqueid = ?`;
+      existingQuery = `SELECT no, fy, date, category, staff_id, unpaid_bonus, unpaid_fund, description, id, transfer, is_locked, uniqueid FROM payroll WHERE uniqueid = ?`;
     } else {
       existingQuery = `SELECT no, fy, date, category, description, id, transfer, is_locked, uniqueid FROM kitchen WHERE uniqueid = ?`;
     }
@@ -1020,6 +1153,23 @@ export async function deleteExpenseEntry(db: any, session: any, body: any) {
     const batchStatements = [
       db.prepare(`DELETE FROM ${tableName} WHERE uniqueid = ?`).bind(uniqueid)
     ];
+
+    // Roll back HR staff accrued bonus/fund balances when deleting a payroll entry
+    if (tableName === "payroll") {
+      const { ftStaffNum } = parseFullTimeStaffNum(existing.staff_id, existing.category);
+      const oldBonusDelta = parseFloat(existing.unpaid_bonus || 0);
+      const oldFundDelta = parseFloat(existing.unpaid_fund || 0);
+      if (ftStaffNum && (oldBonusDelta !== 0 || oldFundDelta !== 0)) {
+        batchStatements.push(
+          db.prepare(`
+            UPDATE staff_fulltime
+            SET unpaid_bonus = GREATEST(0, COALESCE(unpaid_bonus, 0) - ?),
+                unpaid_fund = GREATEST(0, COALESCE(unpaid_fund, 0) - ?)
+            WHERE staff_id = ?
+          `).bind(oldBonusDelta, oldFundDelta, ftStaffNum)
+        );
+      }
+    }
 
     const linkedRecalcs = new Map<string, any>();
     const trackLinked = (tbl: string, fyVal: any, noVal: any) => {
@@ -1053,6 +1203,13 @@ export async function deleteExpenseEntry(db: any, session: any, body: any) {
           batchStatements.push(db.prepare(`DELETE FROM ${t.tbl} WHERE uniqueid = ?`).bind(t.uid));
         }
       });
+
+      const oldUnit = parseFloat(existing.unit || 0);
+      const oldPid = extractProductId(existing, existing.description, existing.id);
+      if (oldPid && oldUnit > 0) {
+        const undoStockStmt = await buildUniformStockStmt(db, oldPid, -oldUnit);
+        if (undoStockStmt) batchStatements.push(undoStockStmt);
+      }
     }
 
     if (existing.transfer || uid.startsWith("TRANS_")) {
@@ -1084,14 +1241,6 @@ export async function deleteExpenseEntry(db: any, session: any, body: any) {
     }
 
     await db.batch(batchStatements);
-
-    if (wasUniform) {
-      const oldUnit = parseFloat(existing.unit || 0);
-      const oldPid = extractProductId(existing, existing.description, existing.id);
-      if (oldPid && oldUnit > 0) {
-        await syncUniformStock(db, oldPid, -oldUnit);
-      }
-    }
 
     await recalculateLedgerBalances(db, tableName, targetFy, oldDate, existing.no ? { fromNo: parseInt(existing.no, 10) } : {});
     for (const item of linkedRecalcs.values()) {
