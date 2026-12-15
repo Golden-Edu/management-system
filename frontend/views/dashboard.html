@@ -1,157 +1,252 @@
-<!-- views/reports.html (Financial Statement & Control Reports V2.2) -->
-<div class="space-y-2 max-w-[1920px] mx-auto">
+<!-- views/dashboard.html (Executive Financial Dashboard V2.5 - Clean Seamless Bottom Alignment) --> 
+<div class="space-y-3 max-w-[1920px] mx-auto">
 
-  <!-- 💡 ၁။ Top KPI Stats Cards Grid (Cashier Cash Book Style) -->
+  <!-- 💡 ၁။ Top 4 Executive KPI Cards (CSS Fixed 4-Column: စခရင်တိုင်းတွင် ၁ တန်းတည်း မကျိုးမကျဲ အပြည့်ပြမည်) -->
   <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;">
-    <!-- 1. Total Revenue -->
-    <div
-      class="stats-card p-3 sm:p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
-      <div class="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
-        <i class="fa-solid fa-arrow-trend-up text-base"></i>
-      </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Revenue (MMK)</p>
-        <h3 id="rep-kpi-revenue" class="text-sm sm:text-base font-extrabold text-emerald-400 mt-0.5">0</h3>
-      </div>
-    </div>
-
-    <!-- 2. Total Expense -->
-    <div
-      class="stats-card p-3 sm:p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
-      <div class="p-2.5 rounded-lg bg-rose-500/10 text-rose-400 shrink-0">
-        <i class="fa-solid fa-arrow-trend-down text-base"></i>
-      </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Expense (MMK)</p>
-        <h3 id="rep-kpi-expense" class="text-sm sm:text-base font-extrabold text-rose-400 mt-0.5">0</h3>
-      </div>
-    </div>
-
-    <!-- 3. Net Surplus / (Deficit) -->
-    <div
-      class="stats-card p-3 sm:p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
-      <div class="p-2.5 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
-        <i class="fa-solid fa-scale-balanced text-base"></i>
-      </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Net Surplus / (Deficit)</p>
-        <h3 id="rep-kpi-net" class="text-sm sm:text-base font-extrabold text-white mt-0.5">0</h3>
-      </div>
-    </div>
-
-    <!-- 4. Net Position (Assets - Liabilities) -->
-    <div
-      class="stats-card p-3 sm:p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
+    <!-- 1. Total Cash & Bank Balance -->
+    <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
       <div class="p-2.5 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
         <i class="fa-solid fa-landmark text-base"></i>
       </div>
-      <div class="min-w-0">
-        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Net Position (MMK)</p>
-        <h3 id="rep-kpi-net-position" class="text-sm sm:text-base font-extrabold text-sky-400 mt-0.5">0</h3>
+      <div class="min-w-0 flex-1">
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Total Cash &amp; Bank</p>
+        <h3 id="dash-kpi-total-balance" class="text-sm sm:text-base font-extrabold font-mono tabular-nums text-sky-400 mt-0.5 truncate">0</h3>
+      </div>
+    </div>
+
+    <!-- 2. Operating Revenue -->
+    <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
+      <div class="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
+        <i class="fa-solid fa-arrow-trend-up text-base"></i>
+      </div>
+      <div class="min-w-0 flex-1">
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Operating Revenue</p>
+        <h3 id="dash-kpi-revenue" class="text-sm sm:text-base font-extrabold font-mono tabular-nums text-emerald-400 mt-0.5 truncate">0</h3>
+      </div>
+    </div>
+
+    <!-- 3. Operating Expense -->
+    <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
+      <div class="p-2.5 rounded-lg bg-rose-500/10 text-rose-400 shrink-0">
+        <i class="fa-solid fa-arrow-trend-down text-base"></i>
+      </div>
+      <div class="min-w-0 flex-1">
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Operating Expense</p>
+        <h3 id="dash-kpi-expense" class="text-sm sm:text-base font-extrabold font-mono tabular-nums text-rose-400 mt-0.5 truncate">0</h3>
+      </div>
+    </div>
+
+    <!-- 4. Net Surplus / (Deficit) -->
+    <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
+      <div class="p-2.5 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
+        <i class="fa-solid fa-scale-balanced text-base"></i>
+      </div>
+      <div class="min-w-0 flex-1">
+        <p class="text-[10px] uppercase font-bold tracking-wider text-slate-500 truncate">Net Surplus (Profit)</p>
+        <h3 id="dash-kpi-net" class="text-sm sm:text-base font-extrabold font-mono tabular-nums text-white mt-0.5 truncate">0</h3>
       </div>
     </div>
   </div>
 
-  <!-- 💡 ၂။ Unified Control Search, FY, Quick Date & Action Bar -->
+  <!-- 💡 ၂။ Control Bar (This Month ဘေးတွင် HR Book ခလုတ် တွဲဖက်ထားသည်) -->
   <div class="g-toolbar">
     <div class="g-toolbar-left">
-      <div class="g-search-wrap">
-        <i class="fa-solid fa-magnifying-glass g-search-icon"></i>
-        <input type="text" id="rep-search" placeholder="Search book, category, account..." class="g-search-input">
+      <div class="flex items-center gap-2 text-xs font-extrabold text-indigo-300 uppercase tracking-wider px-1">
+        <i class="fa-solid fa-chart-line text-indigo-400"></i>
+        <span>Financial Overview</span>
       </div>
 
-      <!-- Academic Year Pill -->
+      <!-- FY Filter -->
       <div class="g-fy-pill">
-        <i class="fa-regular fa-calendar-days" style="color: #818cf8; font-size: 12px;"></i>
-        <select id="rep-fy-filter" class="g-fy-select"></select>
+        <i class="fa-regular fa-calendar-days" style="color: #818cf8; font-size: 11px;"></i>
+        <select id="dash-fy-filter" class="g-fy-select"></select>
         <i class="fa-solid fa-chevron-down g-fy-caret"></i>
       </div>
 
-      <!-- Quick Date Group -->
+      <!-- Quick Date & Calendar Popover -->
       <div class="g-qdate-group">
-        <button type="button" id="rep-qdate-all" onclick="window.setQuickDateReports && window.setQuickDateReports('all')"
+        <button type="button" id="dash-qdate-all" onclick="window.setQuickDateDashboard && window.setQuickDateDashboard('all')"
           class="g-qdate-btn is-active">All</button>
-        <button type="button" id="rep-qdate-today" onclick="window.setQuickDateReports && window.setQuickDateReports('today')"
+        <button type="button" id="dash-qdate-today" onclick="window.setQuickDateDashboard && window.setQuickDateDashboard('today')"
           class="g-qdate-btn">Today</button>
-        <button type="button" id="rep-qdate-month" onclick="window.setQuickDateReports && window.setQuickDateReports('month')"
+        <button type="button" id="dash-qdate-month" onclick="window.setQuickDateDashboard && window.setQuickDateDashboard('month')"
           class="g-qdate-btn">This Month</button>
-        <button type="button" id="rep-qdate-custom-btn" onclick="window.toggleCustomDatePopoverReports && window.toggleCustomDatePopoverReports(event)"
+        <button type="button" id="dash-qdate-custom-btn" onclick="window.toggleCustomDatePopoverDashboard && window.toggleCustomDatePopoverDashboard(event)"
           class="g-qdate-btn" style="padding: 0 8px;" title="Custom Date Range">
           <i class="fa-regular fa-calendar"></i>
         </button>
 
-        <div id="rep-custom-date-popover" class="g-date-popover" onclick="event.stopPropagation()">
+        <div id="dash-custom-date-popover" class="g-date-popover" onclick="event.stopPropagation()">
           <div class="g-date-field">
             <span>From:</span>
-            <input type="date" id="rep-start-date" onchange="window.onCustomDateChangeReports && window.onCustomDateChangeReports()">
+            <input type="date" id="dash-date-from" onchange="window.onCustomDateChangeDashboard && window.onCustomDateChangeDashboard()">
           </div>
           <div class="g-date-field">
             <span>To:</span>
-            <input type="date" id="rep-end-date" onchange="window.onCustomDateChangeReports && window.onCustomDateChangeReports()">
+            <input type="date" id="dash-date-to" onchange="window.onCustomDateChangeDashboard && window.onCustomDateChangeDashboard()">
           </div>
-          <button type="button" onclick="window.clearDateFilterReports && window.clearDateFilterReports()"
-            class="g-popover-reset">Reset</button>
+          <button type="button" onclick="window.clearDateFilterDashboard && window.clearDateFilterDashboard()" class="g-popover-reset">Reset</button>
         </div>
       </div>
+
+      <!-- 🌟 This Month ဘေးရှိ HR BOOK Tab Button -->
+      <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.remove('hidden')"
+        class="g-qdate-btn flex items-center gap-1.5 font-bold cursor-pointer"
+        style="background: rgba(168, 85, 247, 0.12); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35);"
+        title="View HR Payroll Exp Book Summary">
+        <i class="fa-solid fa-hand-holding-dollar text-purple-400 text-xs"></i>
+        <span>HR Book</span>
+      </button>
     </div>
 
     <div class="g-toolbar-right">
-      <button type="button" id="rep-btn-refresh" class="g-act-btn" title="Refresh Data">
-        <i class="fa-solid fa-rotate" style="font-size: 11px;"></i> Refresh
-      </button>
-      <button type="button" id="rep-btn-export" class="g-act-btn" title="Export CSV">
-        <i class="fa-solid fa-file-export" style="font-size: 11px;"></i> Export CSV
-      </button>
-      <button type="button" id="rep-btn-print" class="g-add-btn" title="Print A4 Report">
-        <i class="fa-solid fa-print" style="font-size: 11px;"></i> Print A4
+      <button type="button" id="dash-btn-refresh"
+        onclick="(window.ReportsModule && window.ReportsModule.dashboard) ? window.ReportsModule.dashboard.loadDashboardData(false) : (window.loadDashboardData && window.loadDashboardData(false))"
+        class="g-add-btn">
+        <i class="fa-solid fa-rotate" style="font-size: 11px;"></i> Refresh Live Data
       </button>
     </div>
   </div>
 
-  <!-- 💡 ၃။ Financial Report Sub-Tabs Bar (5 Clean Tabs) -->
-  <div class="bg-[#0c1322] border border-slate-800 p-1.5 rounded-xl shadow-lg overflow-x-auto">
-    <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;"
-      class="w-full min-w-[700px] xl:min-w-0">
+  <!-- 💡 ၃။ Main Balanced 2-Column Financial Grid (အောက်ခြေ တိတိကျကျ ညီညာစွာ ထားရှိသည်) -->
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;" class="items-start">
 
-      <!-- 1. Profit & Loss (P&L) -->
-      <button type="button" data-tab="pl" id="rep-tab-pl" style="border: 1.5px solid #38bdf8; gap: 6px;"
-        class="rep-nav-tab active w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center bg-sky-500/10 text-white shadow-sm whitespace-nowrap">
-        <i class="fa-solid fa-file-invoice-dollar text-emerald-400 text-xs"></i> Profit &amp; Loss (P&amp;L)
-      </button>
+    <!-- ==================== LEFT COLUMN (DAILY BALANCES + RECEIVABLES) ==================== -->
+    <div class="space-y-3.5">
 
-      <!-- 2. Balance Sheet -->
-      <button type="button" data-tab="bs" id="rep-tab-bs" style="border: none; gap: 6px;"
-        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
-        <i class="fa-solid fa-building-columns text-indigo-400 text-xs"></i> Balance Sheet
-      </button>
+      <!-- [1] Daily Balances (Account vs Cashier) -->
+      <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
+        <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
+          <h3 class="text-xs font-black uppercase tracking-wider text-sky-400 flex items-center gap-2">
+            <i class="fa-solid fa-scale-balanced"></i> Daily Balances (Account vs Cashier)
+          </h3>
+          <span class="text-[10px] font-mono text-slate-400 font-bold">MMK</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-900/70 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+                <th class="py-2 px-3">Daily Balances</th>
+                <th class="py-2 px-2.5 text-right text-emerald-400">Account</th>
+                <th class="py-2 px-2.5 text-right text-sky-400">Cashier</th>
+                <th class="py-2 px-3 text-right text-amber-400">Different</th>
+              </tr>
+            </thead>
+            <tbody id="dash-daily-balances-body" class="divide-y divide-slate-800/40 text-slate-200">
+              <tr><td colspan="4" class="py-4 text-center text-slate-500">Loading...</td></tr>
+            </tbody>
+            <tfoot id="dash-daily-balances-foot"></tfoot>
+          </table>
+        </div>
+      </div>
 
-      <!-- 3. Income Report -->
-      <button type="button" data-tab="income_rep" id="rep-tab-income_rep" style="border: none; gap: 6px;"
-        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
-        <i class="fa-solid fa-chart-pie text-sky-400 text-xs"></i> Income Report
-      </button>
-
-      <!-- 4. Expense Report -->
-      <button type="button" data-tab="expense_rep" id="rep-tab-expense_rep" style="border: none; gap: 6px;"
-        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
-        <i class="fa-solid fa-receipt text-rose-400 text-xs"></i> Expense Report
-      </button>
-
-      <!-- 5. Cash Flow -->
-      <button type="button" data-tab="cash_flow" id="rep-tab-cash_flow" style="border: none; gap: 6px;"
-        class="rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
-        <i class="fa-solid fa-water text-cyan-400 text-xs"></i> Cash Flow
-      </button>
+      <!-- [2] Receivable Account (ရရန်ကြွေး) -->
+      <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
+        <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
+          <h3 class="text-xs font-black uppercase tracking-wider text-teal-400 flex items-center gap-2">
+            <i class="fa-solid fa-file-invoice-dollar"></i> Receivable Account (ရရန်ကြွေး)
+          </h3>
+          <span class="text-[9px] font-mono font-bold text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded">COA: ASSET</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-900/70 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+                <th class="py-2 px-3">Receivable Account</th>
+                <th class="py-2 px-3 text-right">Amount (MMK)</th>
+              </tr>
+            </thead>
+            <tbody id="dash-receivables-body" class="divide-y divide-slate-800/40 text-slate-200">
+              <tr><td colspan="2" class="py-4 text-center text-slate-500">Loading...</td></tr>
+            </tbody>
+            <tfoot id="dash-receivables-foot"></tfoot>
+          </table>
+        </div>
+      </div>
 
     </div>
+
+    <!-- ==================== RIGHT COLUMN (PAYABLES + INTEGRATED STUDENT MONEY ROW) ==================== -->
+    <div class="space-y-3.5">
+
+      <!-- [1] Payable (Liabilities) Table with integrated Student Money Balances row -->
+      <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
+        <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
+          <h3 class="text-xs font-black uppercase tracking-wider text-rose-400 flex items-center gap-2">
+            <i class="fa-solid fa-file-circle-exclamation"></i> Payable (Liabilities)
+          </h3>
+          <span class="text-[9px] font-mono font-bold text-orange-400 bg-orange-500/10 border border-orange-500/20 px-2 py-0.5 rounded">COA: LIABILITY</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-900/70 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+                <th class="py-2 px-3">Payable (Liabilities)</th>
+                <th class="py-2 px-3 text-right">Amount (MMK)</th>
+              </tr>
+            </thead>
+            <tbody id="dash-payables-body" class="divide-y divide-slate-800/40 text-slate-200">
+              <tr><td colspan="2" class="py-4 text-center text-slate-500">Loading...</td></tr>
+            </tbody>
+            <tfoot id="dash-payables-foot"></tfoot>
+          </table>
+        </div>
+      </div>
+
+    </div>
+
   </div>
 
-  <!-- 💡 ၄။ Dynamic Report Output Container (Populated by js/modules/reports.js) -->
-  <div id="rep-content-container"
-    class="bg-[#0c1322] border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xl min-h-[380px]">
-    <div class="text-center py-12 text-slate-500 text-xs">
-      <i class="fa-solid fa-spinner fa-spin" style="margin-right: 8px;"></i> Preparing Financial Reports...
+</div>
+
+<!-- 💡 ၄။ HR PAYROLL EXP BOOK MODAL (ကျစ်ကျစ်လျစ်လျစ် Sleek Mini Dialog ပုံစံ) -->
+<div id="dash-hr-modal"
+  class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-[#0c1322] border border-purple-500/30 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200"
+    style="box-shadow: 0 25px 50px -12px rgba(168, 85, 247, 0.15);">
+
+    <!-- Header -->
+    <div class="px-5 py-3.5 bg-[#0e172a] border-b border-slate-800 flex justify-between items-center shrink-0">
+      <div class="flex items-center gap-2.5">
+        <div class="p-1.5 rounded-lg bg-purple-500/15 text-purple-400">
+          <i class="fa-solid fa-hand-holding-dollar text-sm"></i>
+        </div>
+        <div>
+          <h3 class="text-xs font-black text-purple-200 uppercase tracking-wider">HR Payroll Exp Book</h3>
+          <p class="text-[10px] text-slate-400 font-mono">Accrued &amp; Net Balance Summary</p>
+        </div>
+      </div>
+      <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.add('hidden')"
+        class="text-slate-400 hover:text-white transition p-1 cursor-pointer">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <!-- Table Body -->
+    <div class="p-4 space-y-2">
+      <div class="overflow-x-auto rounded-xl border border-slate-800/90 bg-[#080d1a]">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-900 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+              <th class="py-2.5 px-3.5">Category</th>
+              <th class="py-2.5 px-3.5 text-right">Amount (MMK)</th>
+            </tr>
+          </thead>
+          <tbody id="dash-hr-breakdown-body" class="divide-y divide-slate-800/50 text-slate-200">
+            <tr><td colspan="2" class="py-4 text-center text-slate-500 font-mono text-[11px]">Loading...</td></tr>
+          </tbody>
+          <tfoot id="dash-hr-breakdown-foot"></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="px-5 py-2.5 border-t border-slate-800 bg-[#0e172a] flex justify-end">
+      <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.add('hidden')"
+        class="px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 transition cursor-pointer">
+        Close
+      </button>
     </div>
   </div>
-
 </div>
