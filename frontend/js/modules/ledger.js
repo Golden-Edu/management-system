@@ -8,14 +8,7 @@
  *   Powers 3 View Templates seamlessly with zero duplicate utility code:
  *     1. Main Bank & Cash Books (`views/bank-cash.html`)
  *     2. Office & Kitchen Expense Books (`views/office-kit.html`)
- *     3. Cashier 5 Sub-Ledgers (`views/cashier.html`)
- *
- * 💡 Features:
- *   - True Server-Side 20-Row Pagination (`limit: 20` saves 99% D1 Read Quota)
- *   - Dynamic COA Combobox Integration (`COAUI.bindCoaPicker` + Auto Account Code/Type)
- *   - Display No Formula `(page - 1) * limit + idx + 1` (Zero `no` rewrites on delete)
- *   - On-Demand Chunked CSV Export (`isExport: true`, max 5,000 rows per chunk)
- *   - 100% Preserved Hooks: Advance Uniform 4-Way Sync, Inter-Book Transfers, Liabilities
+ *     3. Cashier 5 Sub-Ledgers + Today Income (`views/cashier.html`)
  * ==============================================================================
  */
 
@@ -229,7 +222,6 @@ function renderTableBankCashKit() {
     const creditStr = row.credit > 0 ? (window.Utils ? window.Utils.formatCurrency2(row.credit) : Number(row.credit).toLocaleString()) : '-';
     const balStr = window.Utils ? window.Utils.formatCurrency2(row.balances || 0) : Number(row.balances || 0).toLocaleString();
 
-    // 💡 Quota-Shield Display No: (page - 1) * limit + idx + 1
     const displayNo = (bckPage - 1) * bckLimit + idx + 1;
 
     return `
@@ -307,7 +299,6 @@ async function populateDropdownsBCK(existingCategory = '', existingSubCategory =
       available.map(b => `<option value="${window.Utils ? window.Utils.escapeHtml(b.name) : b.name}">${window.Utils ? window.Utils.escapeHtml(b.name) : b.name}</option>`).join('');
   }
 
-  // Dynamic COA Combobox Integration
   if (window.COAUI?.bindCoaPicker) {
     await window.COAUI.bindCoaPicker({
       bookScope: currentSubBook === 'bank' ? 'BANK' : 'CASH',
@@ -318,7 +309,7 @@ async function populateDropdownsBCK(existingCategory = '', existingSubCategory =
       typeDisplayId: 'bck-account-type',
       defaultCategory: existingCategory || 'Income',
       defaultSubCategory: existingSubCategory || 'General',
-      onChange: (matchedAcc, cat, sub) => {
+      onChange: () => {
         onCategoryChangeBCK();
       }
     });
@@ -384,7 +375,8 @@ async function saveBankCashKitForm(e) {
   const bookName = currentSubBook === 'bank' ? 'Main Bank Book' : 'Main Cash Book';
   const uniqueId = document.getElementById('bck-uniqueId')?.value || '';
   const coaId = parseInt(document.getElementById('bck-coa-id')?.value || '0', 10);
-  const accountCode = document.getElementById('bck-account-code')?.textContent?.trim() || '';
+  const rawCode = document.getElementById('bck-account-code')?.textContent?.trim() || '';
+  const accountCode = rawCode === 'AUTO' ? '' : rawCode;
   const accountType = document.getElementById('bck-account-type')?.textContent?.trim() || '';
 
   const payload = {
@@ -422,7 +414,7 @@ async function saveBankCashKitForm(e) {
     if (typeof window.showToast === 'function') window.showToast("ERROR", "မအောင်မြင်ပါ: " + err.message);
   } finally {
     isBankCashSubmitting = false;
-    if (typeof window.toggleLoading === 'function') toggleLoading(false);
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
 }
 
@@ -482,11 +474,10 @@ async function deleteBankCashKitEntry(uniqueId) {
   } catch (err) {
     if (typeof window.showToast === 'function') window.showToast("ERROR", "ဖျက်သိမ်းမှု အမှား: " + err.message);
   } finally {
-    if (typeof window.toggleLoading === 'function') toggleLoading(false);
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
 }
 
-// 🚀 On-Demand Chunked Full CSV Exporter
 async function exportToCSVBankCashKit() {
   try {
     if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
@@ -756,7 +747,7 @@ function renderOfficeTable() {
   const ctx = getExpenseBookContext();
 
   if (!offActiveData || offActiveData.length === 0) {
-    const emptyColspan = ctx.isKitchen ? 16 : 17;
+    const emptyColspan = ctx.isKitchen ? 18 : 19;
     tbody.innerHTML = `<tr><td colspan="${emptyColspan}" class="text-center py-8 text-slate-500 font-bold">ရှာဖွေမှုနှင့် ကိုက်ညီသော စာရင်း မရှိပါ။</td></tr>`;
     toggleOfficeLiabilitiesColumn();
     if (window.UI?.renderPaginationBar) {
@@ -860,17 +851,25 @@ function changePageOffice(dir) {
 
 // 🎯 Advance Uniform Product Selection Helpers
 async function fetchUniformProductsListOffice() {
-  if (gUniformProductsCache.length > 0) return gUniformProductsCache;
+  const select = document.getElementById('office-product-id');
+  const populateSelect = (list) => {
+    if (!select) return;
+    const prevVal = select.value;
+    select.innerHTML = '<option value="">-- Select Product ID --</option>' +
+      list.map(p => `<option value="${p.product_id || p.productId}" data-unit-price="${p.unit_price || p.unitPrice || 0}" data-selling-price="${p.selling_price || p.sellingPrice || 0}" data-stock="${p.current_qty || p.currentQty || 0}">${p.product_id || p.productId} - ${p.product_name || p.productName || ''} (${p.size || ''})</option>`).join('');
+    if (prevVal) select.value = prevVal;
+  };
+
+  if (gUniformProductsCache.length > 0) {
+    populateSelect(gUniformProductsCache);
+    return gUniformProductsCache;
+  }
 
   try {
     const res = await window.callApi('getUniformData', { page: 1, limit: 1000, forceRefresh: false }, 'GET');
     if (res && res.success && Array.isArray(res.data)) {
       gUniformProductsCache = res.data;
-      const select = document.getElementById('office-product-id');
-      if (select) {
-        select.innerHTML = '<option value="">-- Select Product ID --</option>' +
-          gUniformProductsCache.map(p => `<option value="${p.product_id || p.productId}" data-unit-price="${p.unit_price || p.unitPrice || 0}" data-selling-price="${p.selling_price || p.sellingPrice || 0}" data-stock="${p.current_qty || p.currentQty || 0}">${p.product_id || p.productId} - ${p.product_name || p.productName || ''} (${p.size || ''})</option>`).join('');
-      }
+      populateSelect(gUniformProductsCache);
     }
   } catch (e) {
     console.warn("Uniform products fetch warning:", e);
@@ -895,27 +894,33 @@ function onProductChangeOffice() {
     stockBadge.classList.remove('hidden');
   }
 
+  const descEl = document.getElementById('office-description');
+  if (descEl && !descEl.value.trim()) {
+    descEl.value = opt.textContent.trim();
+  }
+
   calculateDebitOffice();
 }
 
-function calculateDebitOffice() {
+function calculateDebitOffice(skipDebitOverwrite = false) {
   const unit = parseFloat(document.getElementById('office-unit')?.value || 1);
   const unitPrice = parseFloat(document.getElementById('office-unit-price')?.value || 0);
 
   const debitInput = document.getElementById('office-debit');
-  if (debitInput && (document.getElementById('office-credit')?.value == 0 || !document.getElementById('office-credit')?.value)) {
+  if (!skipDebitOverwrite && debitInput && (document.getElementById('office-credit')?.value == 0 || !document.getElementById('office-credit')?.value)) {
     debitInput.value = Math.round(unit * unitPrice * 100) / 100;
   }
 
   const select = document.getElementById('office-product-id');
   const opt = select && select.selectedIndex >= 0 ? select.options[select.selectedIndex] : null;
+  const profitDisplay = document.getElementById('office-calculated-profit');
   if (opt && opt.value) {
     const sellingPrice = parseFloat(opt.getAttribute('data-selling-price') || 0);
     const profitPerUnit = Math.max(0, sellingPrice - unitPrice);
     const calcProfit = Math.round(unit * profitPerUnit * 100) / 100;
-
-    const profitDisplay = document.getElementById('office-calculated-profit');
     if (profitDisplay) profitDisplay.textContent = `${Number(calcProfit).toLocaleString('en-US')} MMK`;
+  } else if (profitDisplay) {
+    profitDisplay.textContent = '0 MMK';
   }
 }
 
@@ -938,7 +943,6 @@ async function populateDropdownsOffice(existingCategory = '', existingSubCategor
     `;
   }
 
-  // Dynamic COA Combobox Integration
   if (window.COAUI?.bindCoaPicker) {
     await window.COAUI.bindCoaPicker({
       bookScope: ctx.isKitchen ? 'KITCHEN' : 'OFFICE',
@@ -949,7 +953,7 @@ async function populateDropdownsOffice(existingCategory = '', existingSubCategor
       typeDisplayId: 'office-account-type',
       defaultCategory: existingCategory || (ctx.isKitchen ? 'Others' : 'Admin Exp'),
       defaultSubCategory: existingSubCategory || 'General',
-      onChange: (matchedAcc, cat, sub) => {
+      onChange: () => {
         onCategoryChangeOffice();
       }
     });
@@ -979,10 +983,11 @@ async function onCategoryChangeOffice() {
 }
 
 function onTransferTargetChangeOffice() {
+  const ctx = getExpenseBookContext();
   const transSelect = document.getElementById('office-transfer');
   const descInput = document.getElementById('office-description');
   if (transSelect && descInput && transSelect.value) {
-    descInput.value = `[Transfer to ${transSelect.value}] `;
+    descInput.value = `${ctx.bookName} Transfer to ${transSelect.value}`;
   }
 }
 
@@ -1004,6 +1009,9 @@ async function openAddModalOffice() {
 
   const creditEl = document.getElementById('office-credit');
   if (creditEl) creditEl.value = 0;
+
+  const profitDisplay = document.getElementById('office-calculated-profit');
+  if (profitDisplay) profitDisplay.textContent = '0 MMK';
 
   await populateDropdownsOffice();
 
@@ -1029,15 +1037,31 @@ async function saveOfficeForm(e) {
   const category = document.getElementById('office-category')?.value || 'Admin Exp';
   const subCategory = document.getElementById('office-sub-category')?.value || 'General';
   const coaId = parseInt(document.getElementById('office-coa-id')?.value || '0', 10);
-  const accountCode = document.getElementById('office-account-code')?.textContent?.trim() || '';
+  const rawCode = document.getElementById('office-account-code')?.textContent?.trim() || '';
+  const accountCode = rawCode === 'AUTO' ? '' : rawCode;
   const accountType = document.getElementById('office-account-type')?.textContent?.trim() || 'EXPENSE';
 
   const unit = parseFloat(document.getElementById('office-unit')?.value || 0);
   const unitPrice = parseFloat(document.getElementById('office-unit-price')?.value || 0);
   const productId = document.getElementById('office-product-id')?.value || '';
 
+  let profit = 0;
+  if (category === 'Advance Uniform' || category === 'Advance Unifrom') {
+    const prodSelect = document.getElementById('office-product-id');
+    const prodOpt = prodSelect && prodSelect.selectedIndex >= 0 ? prodSelect.options[prodSelect.selectedIndex] : null;
+    if (prodOpt && prodOpt.value) {
+      const sellingPrice = parseFloat(prodOpt.getAttribute('data-selling-price') || 0);
+      profit = Math.max(0, Math.round(unit * Math.max(0, sellingPrice - unitPrice) * 100) / 100);
+    } else {
+      const profitText = document.getElementById('office-calculated-profit')?.textContent || '0';
+      profit = parseFloat(profitText.replace(/[^0-9.-]+/g, '')) || 0;
+    }
+  }
+
   const rawLiab = document.getElementById('office-liabilities')?.value;
-  const liabilities = ctx.isKitchen ? 0 : (window.Utils ? window.Utils.parseLiabilityAmount(rawLiab) : parseFloat(rawLiab || 0));
+  const liabilities = ctx.isKitchen
+    ? 0
+    : (window.Utils?.parseAccountingNum ? window.Utils.parseAccountingNum(rawLiab) : parseFloat(rawLiab || 0));
 
   const payload = {
     bookName: ctx.bookName,
@@ -1051,6 +1075,7 @@ async function saveOfficeForm(e) {
     credit: parseFloat(document.getElementById('office-credit')?.value || 0),
     unit,
     unitPrice,
+    profit,
     liabilities,
     productId,
     transfer: document.getElementById('office-transfer')?.value || '',
@@ -1078,7 +1103,7 @@ async function saveOfficeForm(e) {
     if (typeof window.showToast === 'function') window.showToast("ERROR", "မအောင်မြင်ပါ: " + err.message);
   } finally {
     isOfficeSubmitting = false;
-    if (typeof window.toggleLoading === 'function') toggleLoading(false);
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
 }
 
@@ -1124,6 +1149,17 @@ async function editOfficeEntry(uniqueId) {
   const descEl = document.getElementById('office-description');
   if (descEl) descEl.value = row.description || '';
 
+  if (row.category === 'Advance Uniform' || row.category === 'Advance Unifrom') {
+    await fetchUniformProductsListOffice();
+    const pidMatch = String(row.description || '').match(/PID\s*(\d+)/i);
+    const prodSelect = document.getElementById('office-product-id');
+    if (pidMatch && prodSelect) {
+      const formattedPid = `PID ${pidMatch[1].padStart(3, '0')}`;
+      prodSelect.value = formattedPid;
+    }
+    calculateDebitOffice(true);
+  }
+
   const titleEl = document.getElementById('office-form-title');
   if (titleEl) titleEl.innerText = `Edit ${ctx.label} Entry`;
 }
@@ -1149,7 +1185,7 @@ async function deleteOfficeEntry(uniqueId) {
   } catch (err) {
     if (typeof window.showToast === 'function') window.showToast("ERROR", "ဖျက်သိမ်းမှု အမှား: " + err.message);
   } finally {
-    if (typeof window.toggleLoading === 'function') toggleLoading(false);
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
 }
 
@@ -1213,16 +1249,16 @@ async function exportToCSVOffice() {
   } catch (err) {
     if (typeof window.showToast === 'function') window.showToast("ERROR", "CSV Export အမှား: " + err.message);
   } finally {
-    if (typeof window.toggleLoading === 'function') toggleLoading(false);
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
 }
 
 
 // ==============================================================================
-// 💵 DOMAIN 3: CASHIER 5 SUB-LEDGERS CONTROLLER (`views/cashier.html`)
+// 💵 DOMAIN 3: CASHIER 5 SUB-LEDGERS + TODAY INCOME CONTROLLER (`views/cashier.html`)
 // ==============================================================================
 
-var currentCashierSubBook = 'CABank'; // 'CABank' | 'CACash' | 'CAOffice' | 'CAKitchen' | 'CAPayroll'
+var currentCashierSubBook = 'CABank'; // 'CABank' | 'CACash' | 'CAOffice' | 'CAKitchen' | 'CAPayroll' | 'todayIncome'
 var caPage = 1;
 var caLimit = 20;
 var caTotalRows = 0;
@@ -1256,7 +1292,7 @@ function switchCashierSubTab(subTab = 'CABank', useCache = true) {
   currentCashierSubBook = subTab;
   caPage = 1;
 
-  const tabs = ['CABank', 'CACash', 'CAOffice', 'CAKitchen', 'CAPayroll'];
+  const tabs = ['CABank', 'CACash', 'CAOffice', 'CAKitchen', 'CAPayroll', 'todayIncome'];
   tabs.forEach(key => {
     const btn = document.getElementById(`ca-tab-${key}`);
     if (btn) {
@@ -1267,6 +1303,9 @@ function switchCashierSubTab(subTab = 'CABank', useCache = true) {
       btn.style.border = isActive ? "1.5px solid #38bdf8" : "none";
     }
   });
+
+  const addBtn = document.getElementById('ca-btn-add');
+  if (addBtn) addBtn.classList.toggle('hidden', subTab === 'todayIncome');
 
   loadCashierData(!useCache);
 }
@@ -1328,6 +1367,36 @@ async function loadCashierData(forceRefresh = false) {
   if (!token) return;
 
   try {
+    if (currentCashierSubBook === 'todayIncome') {
+      const todayDate = document.getElementById('ca-date-from')?.value || (window.Utils ? window.Utils.getMMTDateString() : '');
+      const reqPayload = {
+        date: todayDate,
+        page: caPage,
+        limit: caLimit,
+        forceRefresh: Boolean(forceRefresh)
+      };
+
+      if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
+      const res = await window.callApi('getTodayIncomeForCashier', reqPayload, 'GET');
+
+      if (res && res.success) {
+        caActiveData = res.data || [];
+        window.caActiveData = caActiveData;
+        caTotalRows = Number(res.totalRows ?? caActiveData.length ?? 0);
+
+        let totInc = 0, totExp = 0;
+        caActiveData.forEach(r => {
+          totInc += Number(r.credit || 0);
+          totExp += Number(r.debit || 0);
+        });
+        renderStatsCashier({ totalIncome: totInc, totalExpense: totExp, balance: totInc - totExp });
+        renderCashierTable();
+      } else {
+        throw new Error(res?.message || "ယနေ့ ဝင်ငွေစာရင်းများ ခေါ်ယူခြင်း မအောင်မြင်ပါ။");
+      }
+      return;
+    }
+
     const selectedFy = ensureCashierFyFilterDropdown();
     const searchVal = (document.getElementById('cashier-search')?.value || '').trim();
     const dateFrom = document.getElementById('ca-date-from')?.value || '';
@@ -1393,6 +1462,74 @@ function renderStatsCashier(stats = {}) {
 
 function renderCashierTable() {
   const thead = document.getElementById('cashier-table-head');
+  const tbody = document.getElementById('cashier-table-body');
+  if (!tbody) return;
+
+  const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
+  const escAttr = window.Utils ? window.Utils.escapeJsAttr : (s => String(s || ''));
+
+  if (currentCashierSubBook === 'todayIncome') {
+    if (thead) {
+      thead.innerHTML = `
+        <tr class="bg-[#0e172a]">
+          <th scope="col" class="w-12 text-center text-slate-400 text-xs py-3">NO</th>
+          <th scope="col" class="w-28 text-slate-400 text-xs py-3">DATE</th>
+          <th scope="col" class="w-32 text-indigo-400 text-xs py-3">FYID</th>
+          <th scope="col" class="min-w-[200px] text-slate-200 text-xs py-3">STUDENT NAME</th>
+          <th scope="col" class="w-28 text-slate-400 text-xs py-3">CLASS</th>
+          <th scope="col" class="w-32 text-slate-400 text-xs py-3">CATEGORY</th>
+          <th scope="col" class="w-36 text-slate-300 text-xs py-3">SUB CATEGORY</th>
+          <th scope="col" class="w-24 text-slate-400 text-xs py-3">METHOD</th>
+          <th scope="col" class="w-32 text-right text-rose-400 text-xs py-3">REFUND</th>
+          <th scope="col" class="w-32 text-right text-emerald-400 text-xs py-3">INCOME</th>
+          <th scope="col" class="w-36 text-slate-400 text-xs py-3">VR NO</th>
+          <th scope="col" class="min-w-[160px] text-slate-400 text-xs py-3">REMARK</th>
+          <th scope="col" class="w-24 text-center text-slate-400 text-xs py-3 right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg">INVOICE</th>
+        </tr>
+      `;
+    }
+
+    if (!caActiveData || caActiveData.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="13" class="text-center py-8 text-slate-500 font-bold">ယနေ့ ကျောင်းသားဝင်ငွေစာရင်း မရှိသေးပါ။</td></tr>';
+    } else {
+      tbody.innerHTML = caActiveData.map((row, idx) => {
+        const displayNo = (caPage - 1) * caLimit + idx + 1;
+        const debitStr = row.debit > 0 ? (window.Utils ? window.Utils.formatCurrency2(row.debit) : Number(row.debit).toLocaleString()) : '-';
+        const creditStr = row.credit > 0 ? (window.Utils ? window.Utils.formatCurrency2(row.credit) : Number(row.credit).toLocaleString()) : '-';
+        return `
+          <tr class="hover:bg-slate-800/30 text-slate-300 border-b border-slate-800/40 text-xs">
+            <td class="text-center font-mono font-semibold text-slate-400 py-3 px-2">${displayNo}</td>
+            <td class="font-mono py-3 px-2">${esc(row.date) || '-'}</td>
+            <td class="font-mono font-bold text-indigo-400 py-3 px-2">${esc(row.fyid) || '-'}</td>
+            <td class="font-bold text-slate-100 py-3 px-2 whitespace-nowrap">${esc(row.fyidName) || '-'}</td>
+            <td class="py-3 px-2">${esc(row.class) || '-'}</td>
+            <td class="py-3 px-2">${esc(row.category) || '-'}</td>
+            <td class="font-semibold text-slate-200 py-3 px-2">${esc(row.subCategory || row.sub_category || row.accountName) || '-'}</td>
+            <td class="font-semibold py-3 px-2">${esc(row.method) || '-'}</td>
+            <td class="text-right font-mono font-bold text-rose-400 py-3 px-2">${debitStr}</td>
+            <td class="text-right font-mono font-bold text-emerald-400 py-3 px-2">${creditStr}</td>
+            <td class="font-mono text-slate-400 py-3 px-2">${esc(row.vrNo) || '-'}</td>
+            <td class="max-w-xs truncate text-slate-400 py-3 px-2" title="${esc(row.remark)}">${esc(row.remark) || '-'}</td>
+            <td class="text-center right-0 sticky bg-[#0c1322] border-l border-slate-800 shadow-lg py-3 px-2">
+              <button onclick="typeof window.printInvoice === 'function' ? window.printInvoice('${escAttr(row.uniqueId)}') : window.showToast?.('INFO', 'Main Income Book မှ Print ထုတ်နိုင်ပါသည်။')"
+                class="p-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded-lg transition" title="Print Invoice">
+                <i class="fa-solid fa-print"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    if (window.UI?.renderPaginationBar) {
+      window.UI.renderPaginationBar({
+        infoId: 'ca-pagination-info', prevId: 'ca-btn-prev', nextId: 'ca-btn-next',
+        page: caPage, limit: caLimit, totalRows: caTotalRows
+      });
+    }
+    return;
+  }
+
   if (thead) {
     thead.innerHTML = `
       <tr class="bg-[#0e172a]">
@@ -1417,9 +1554,6 @@ function renderCashierTable() {
     `;
   }
 
-  const tbody = document.getElementById('cashier-table-body');
-  if (!tbody) return;
-
   tbody.innerHTML = '';
 
   if (!caActiveData || caActiveData.length === 0) {
@@ -1434,13 +1568,16 @@ function renderCashierTable() {
   }
 
   const isViewer = (window.AppState ? window.AppState.currentUserRole : '') === 'Viewer';
-  const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
-  const escAttr = window.Utils ? window.Utils.escapeJsAttr : (s => String(s || ''));
 
   tbody.innerHTML = caActiveData.map((row, idx) => {
-    const isLocked = Boolean(row.isLocked || isViewer);
+    const mutation = typeof window.canUserMutateRecord === 'function'
+      ? window.canUserMutateRecord(row.date)
+      : { allowed: true };
+
+    const isPolicyLocked = !mutation.allowed;
+    const isLocked = Boolean(row.isLocked || isViewer || isPolicyLocked);
     const lockClass = isLocked ? "opacity-30 cursor-not-allowed pointer-events-none" : "hover:text-white";
-    const lockTitle = row.isLocked ? "Locked (Source book edit required)" : "";
+    const lockTitle = row.isLocked ? "Locked (Source book edit required)" : (isPolicyLocked ? mutation.reason : "");
     const disabledAttr = isLocked ? 'disabled' : '';
 
     const catBadge = typeof window.formatCategoryBadgeHtml === 'function'
@@ -1527,7 +1664,6 @@ async function populateDropdownsCashier(existingCategory = '', existingSubCatego
       options.map(t => `<option value="${t}">${t}</option>`).join('');
   }
 
-  // Dynamic COA Combobox Integration
   if (window.COAUI?.bindCoaPicker) {
     await window.COAUI.bindCoaPicker({
       bookScope: 'CASHIER',
@@ -1538,7 +1674,7 @@ async function populateDropdownsCashier(existingCategory = '', existingSubCatego
       typeDisplayId: 'ca-account-type',
       defaultCategory: existingCategory || 'Income',
       defaultSubCategory: existingSubCategory || 'General',
-      onChange: (matchedAcc, cat, sub) => {
+      onChange: () => {
         onCategoryChangeCashier();
       }
     });
@@ -1600,7 +1736,8 @@ async function saveCashierForm(e) {
 
   const uniqueId = document.getElementById('ca-uniqueId')?.value || '';
   const coaId = parseInt(document.getElementById('ca-coa-id')?.value || '0', 10);
-  const accountCode = document.getElementById('ca-account-code')?.textContent?.trim() || '';
+  const rawCode = document.getElementById('ca-account-code')?.textContent?.trim() || '';
+  const accountCode = rawCode === 'AUTO' ? '' : rawCode;
   const accountType = document.getElementById('ca-account-type')?.textContent?.trim() || 'EXPENSE';
 
   const payload = {
@@ -1639,7 +1776,7 @@ async function saveCashierForm(e) {
     if (typeof window.showToast === 'function') window.showToast('ERROR', `အမှားအယွင်း ဖြစ်ပေါ်ခဲ့သည်: ${err.message}`);
   } finally {
     isCashierSubmitting = false;
-    if (typeof window.toggleLoading === 'function') toggleLoading(false);
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
 }
 
@@ -1702,7 +1839,7 @@ async function deleteCashierEntry(uniqueId) {
   } catch (err) {
     if (typeof window.showToast === 'function') window.showToast('ERROR', `ဖျက်သိမ်းမှု အမှား: ${err.message}`);
   } finally {
-    if (typeof window.toggleLoading === 'function') toggleLoading(false);
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
 }
 
@@ -1775,7 +1912,7 @@ async function exportToCSVCashier() {
   } catch (err) {
     if (typeof window.showToast === 'function') window.showToast("ERROR", "CSV Export အမှား: " + err.message);
   } finally {
-    if (typeof window.toggleLoading === 'function') toggleLoading(false);
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
   }
 }
 
