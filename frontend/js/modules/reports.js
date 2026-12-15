@@ -4,12 +4,13 @@
  * File: frontend/js/modules/reports.js
  *
  * Backend actions used (supabase/functions/api):
- *   getDashboardData, getFinancialReportData, getIncomeDetailReportData,
- *   getMonthlyIncomeReportData, getStudentReportDetails, getFundReportData
+ *   getDashboardData, getFinancialReportData, getIncomeReportData,
+ *   getExpenseReportData, getCashFlowReportData, getFundReportData
  *
  * Sub-modules:
  *   1. Dashboard  -> views/dashboard.html
- *   2. Center     -> views/reports.html (tabs: pl, bs, indetail, inrep, demo, staff_fund)
+ *   2. Center     -> views/reports.html
+ *      (tabs: pl, bs, income_rep, expense_rep, cash_flow, staff_fund)
  * ==============================================================================
  */
 (function (window) {
@@ -121,7 +122,6 @@
       }
     },
 
-    /* ----------------------- 2x2 Tables Renderers --------------------------- */
     renderDailyBalances: function (rows, total) {
       const tbody = document.getElementById('dash-daily-balances-body');
       const tfoot = document.getElementById('dash-daily-balances-foot');
@@ -270,7 +270,7 @@
   };
 
   /* ==========================================================================
-   * DASHBOARD FILTER HOOKS (Triggered from dashboard.html inline onclick)
+   * DASHBOARD FILTER HOOKS
    * ========================================================================== */
   window.setQuickDateDashboard = function (mode) {
     Dashboard.state.dateMode = mode;
@@ -341,94 +341,208 @@
   };
 
   /* ==========================================================================
-   * 2. REPORTS CENTER (REPORTS.HTML)
+   * 2. FINANCIAL REPORTS CENTER (views/reports.html)
    * ========================================================================== */
-  const RAW_COLUMNS = /^(NO|ID|FYID|FY|STAFF ID|STAFFID)$/i;
-
   const Center = {
     state: {
       activeTab: 'pl',
       currentFy: '',
-      gradeFilter: 'ALL',
-      page: 1,
-      limit: 50,
-      totalRows: 0,
-      model: null
+      dateFrom: '',
+      dateTo: '',
+      dateMode: 'all',
+      searchVal: '',
+      kpiKey: '',
+      financialCache: null,
+      model: null,
+      searchTimer: null
     },
 
     open: function (tabKey) {
       const box = document.getElementById('rep-content-container');
       if (!box) return;
+
       if (!box.dataset.ready) {
         box.dataset.ready = '1';
-        this.state.currentFy = this.state.currentFy || currentFy();
-        this.state.page = 1;
-        this.hideUnusedControls();
+        this.state.currentFy = currentFy();
+        this.state.dateFrom = '';
+        this.state.dateTo = '';
+        this.state.dateMode = 'all';
+        this.state.searchVal = '';
+        this.state.kpiKey = '';
+        this.state.financialCache = null;
+
         if (typeof UI.populateFyFilterSelect === 'function') {
-          UI.populateFyFilterSelect('rep-fy-filter', this.state.currentFy, false);
+          this.state.currentFy = UI.populateFyFilterSelect('rep-fy-filter', this.state.currentFy, true);
         }
         this.bindEvents();
       }
-      return this.switchTab(tabKey || this.state.activeTab || 'pl');
+
+      const validTabs = ['pl', 'bs', 'income_rep', 'expense_rep', 'cash_flow', 'staff_fund'];
+      const targetTab = validTabs.includes(tabKey) ? tabKey : 'pl';
+      return this.switchTab(targetTab);
     },
 
-    init: function () { this.open('pl'); },
-
-    hideUnusedControls: function () {
-      const s = document.getElementById('rep-start-date');
-      const wrap = s ? s.closest('.flex') : null;
-      if (wrap) wrap.style.display = 'none';
-    },
+    init: function () { return this.open('pl'); },
 
     bindEvents: function () {
       document.querySelectorAll('.rep-nav-tab').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.preventDefault();
-          this.state.page = 1;
           this.switchTab(btn.getAttribute('data-tab'));
         });
       });
+
       const fy = document.getElementById('rep-fy-filter');
-      if (fy) fy.addEventListener('change', (e) => { this.state.currentFy = e.target.value; this.state.page = 1; this.loadActiveReport(); });
-      const grade = document.getElementById('rep-grade-filter');
-      if (grade) grade.addEventListener('change', (e) => { this.state.gradeFilter = e.target.value; this.state.page = 1; this.loadActiveReport(); });
+      if (fy) {
+        fy.addEventListener('change', (e) => {
+          this.state.currentFy = e.target.value;
+          this.state.financialCache = null;
+          this.loadActiveReport(true);
+        });
+      }
+
+      const searchEl = document.getElementById('rep-search');
+      if (searchEl) {
+        searchEl.addEventListener('input', (e) => {
+          this.state.searchVal = String(e.target.value || '').trim();
+          if (this.state.searchTimer) clearTimeout(this.state.searchTimer);
+          this.state.searchTimer = setTimeout(() => {
+            if (this.state.activeTab === 'staff_fund') {
+              this.loadActiveReport(false);
+            } else if (this.state.model) {
+              const box = document.getElementById('rep-content-container');
+              if (box) this.renderCurrentTab(box, this.state.model);
+            }
+          }, 220);
+        });
+      }
+
+      const refreshBtn = document.getElementById('rep-btn-refresh');
+      if (refreshBtn) {
+        refreshBtn.addEventListener('click', () => {
+          this.state.financialCache = null;
+          this.loadActiveReport(true);
+        });
+      }
+
       const printBtn = document.getElementById('rep-btn-print');
       if (printBtn) printBtn.addEventListener('click', () => window.print());
+
       const exportBtn = document.getElementById('rep-btn-export');
       if (exportBtn) exportBtn.addEventListener('click', () => this.exportCsv());
     },
 
     switchTab: function (tabKey) {
       this.state.activeTab = tabKey;
-      const ON = ['active', 'bg-sky-500/10', 'text-white', 'border', 'border-sky-400/50'];
-      document.querySelectorAll('.rep-nav-tab').forEach((tab) => {
-        const on = tab.getAttribute('data-tab') === tabKey;
-        ON.forEach((c) => tab.classList.toggle(c, on));
-        tab.classList.toggle('text-slate-400', !on);
+      document.querySelectorAll('.rep-nav-tab').forEach((btn) => {
+        const isActive = btn.getAttribute('data-tab') === tabKey;
+        btn.className = `rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+          isActive
+            ? 'active bg-sky-500/10 text-white shadow-sm'
+            : 'text-slate-400 hover:text-white hover:bg-slate-800/30'
+        }`;
+        btn.style.border = isActive ? '1.5px solid #38bdf8' : 'none';
       });
-      const gradeWrap = document.getElementById('rep-grade-filter-wrap');
-      if (gradeWrap) gradeWrap.style.display = tabKey === 'indetail' ? 'flex' : 'none';
-      return this.loadActiveReport();
+      return this.loadActiveReport(false);
     },
 
-    loadActiveReport: async function () {
+    getFilterPayload: function (forceRefresh = false) {
+      return {
+        fy: this.state.currentFy || currentFy(),
+        dateFrom: this.state.dateFrom || '',
+        dateTo: this.state.dateTo || '',
+        searchVal: this.state.searchVal || '',
+        forceRefresh: Boolean(forceRefresh)
+      };
+    },
+
+    call: async function (action, extra = {}) {
+      const payload = Object.assign(this.getFilterPayload(extra.forceRefresh), extra || {});
+      const res = await window.callApi(action, payload, 'POST');
+      if (!res || !res.success) throw new Error(res && res.message ? res.message : action + ' failed');
+      return res;
+    },
+
+    ensureKpisLoaded: async function (forceRefresh = false) {
+      const key = `${this.state.currentFy}|${this.state.dateFrom}|${this.state.dateTo}`;
+      if (!forceRefresh && this.state.financialCache && this.state.kpiKey === key) {
+        this.renderKpis(this.state.financialCache.kpis || {});
+        return this.state.financialCache;
+      }
+      const res = await this.call('getFinancialReportData', { forceRefresh });
+      this.state.financialCache = res.data || {};
+      this.state.kpiKey = key;
+      this.renderKpis(this.state.financialCache.kpis || {});
+      return this.state.financialCache;
+    },
+
+    renderKpis: function (k) {
+      const rev = num(k.totalRevenue);
+      const exp = num(k.totalExpense);
+      const net = num(k.netSurplus);
+      const pos = num(k.netPosition);
+
+      setText('rep-kpi-revenue', money(rev));
+      setText('rep-kpi-expense', money(exp));
+      setText('rep-kpi-net', (net < 0 ? '-' : '') + money(Math.abs(net)));
+      setText('rep-kpi-net-position', (pos < 0 ? '-' : '') + money(Math.abs(pos)));
+
+      const netEl = document.getElementById('rep-kpi-net');
+      if (netEl) {
+        netEl.classList.remove('text-white', 'text-emerald-400', 'text-rose-400');
+        netEl.classList.add(net > 0 ? 'text-emerald-400' : (net < 0 ? 'text-rose-400' : 'text-white'));
+      }
+
+      const posEl = document.getElementById('rep-kpi-net-position');
+      if (posEl) {
+        posEl.classList.remove('text-sky-400', 'text-rose-400');
+        posEl.classList.add(pos < 0 ? 'text-rose-400' : 'text-sky-400');
+      }
+
+      if (UI.adjustKpiFontSizes) {
+        UI.adjustKpiFontSizes(['rep-kpi-revenue', 'rep-kpi-expense', 'rep-kpi-net', 'rep-kpi-net-position'], 20, 13);
+      }
+    },
+
+    loadActiveReport: async function (forceRefresh = false) {
       const box = document.getElementById('rep-content-container');
       if (!box) return;
       box.innerHTML = '<div class="text-center py-12 text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Report ပြုစုနေပါသည်...</div>';
       loading(true);
       try {
-        const loaders = {
-          pl: () => this.loadFinancial(),
-          bs: () => this.loadPosition(),
-          indetail: () => this.loadInDetail(),
-          inrep: () => this.loadInRep(),
-          demo: () => this.loadDemographics(),
-          staff_fund: () => this.loadStaffFund()
-        };
-        const fn = loaders[this.state.activeTab];
-        if (!fn) throw new Error('မသိသော report tab');
-        this.state.model = await fn();
-        this.render(box, this.state.model);
+        const tab = this.state.activeTab;
+        if (tab === 'pl' || tab === 'bs') {
+          const finData = await this.ensureKpisLoaded(forceRefresh);
+          this.state.model = { tab, data: finData };
+        } else if (tab === 'income_rep') {
+          const [res] = await Promise.all([
+            this.call('getIncomeReportData', { forceRefresh }),
+            this.ensureKpisLoaded(forceRefresh).catch(() => null)
+          ]);
+          this.state.model = { tab, data: res.data || {} };
+        } else if (tab === 'expense_rep') {
+          const [res] = await Promise.all([
+            this.call('getExpenseReportData', { forceRefresh }),
+            this.ensureKpisLoaded(forceRefresh).catch(() => null)
+          ]);
+          this.state.model = { tab, data: res.data || {} };
+        } else if (tab === 'cash_flow') {
+          const [res] = await Promise.all([
+            this.call('getCashFlowReportData', { forceRefresh }),
+            this.ensureKpisLoaded(forceRefresh).catch(() => null)
+          ]);
+          this.state.model = { tab, data: res.data || {} };
+        } else if (tab === 'staff_fund') {
+          const [res] = await Promise.all([
+            this.call('getFundReportData', { forceRefresh, searchVal: this.state.searchVal }),
+            this.ensureKpisLoaded(forceRefresh).catch(() => null)
+          ]);
+          this.state.model = { tab, data: res.data || [] };
+        } else {
+          throw new Error('မသိသော report tab');
+        }
+
+        this.renderCurrentTab(box, this.state.model);
       } catch (err) {
         console.error('[Reports:Center] error:', err);
         this.state.model = null;
@@ -439,218 +553,917 @@
       }
     },
 
-    call: async function (action, extra) {
-      const res = await window.callApi(action, Object.assign({ fy: this.state.currentFy || currentFy() }, extra || {}), 'POST');
-      if (!res || !res.success) throw new Error(res && res.message ? res.message : action + ' failed');
-      return res;
+    matchesSearch: function (...terms) {
+      const q = String(this.state.searchVal || '').trim().toLowerCase();
+      if (!q) return true;
+      return terms.some((t) => String(t || '').toLowerCase().includes(q));
     },
 
-    loadFinancial: async function () {
-      const res = await this.call('getFinancialReportData');
-      const d = res.data || {};
-      const rows2 = (pairs) => pairs.map(([k, v]) => [k, num(v)]);
-      const H = ['Item', 'Amount (MMK)'];
-      const cat = d.categories || {}, acc = d.accounts || {}, oth = d.otherRevenue || {};
-      const off = d.office || {}, kit = d.kitchen || {}, pay = d.payroll || {}, hr = d.hrPayroll || {};
+    getFyBadgeLabel: function (fyRaw) {
+      const val = String(fyRaw || this.state.currentFy || currentFy()).trim();
+      if (val.toLowerCase() === 'all') return 'All Fiscal Years';
+      return `FY ${val.replace(/^FY\s*/i, '')}`;
+    },
 
-      const totalRevenue = num(acc.total) + num(oth.total);
-      const totalExpense = num(off.total) + num(kit.total) + num(pay.total);
+    getDateRangeBadge: function () {
+      if (!this.state.dateFrom && !this.state.dateTo) return '';
+      return `<span class="ml-2 px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-mono">${esc(this.state.dateFrom || '...')} → ${esc(this.state.dateTo || '...')}</span>`;
+    },
 
-      const sections = [
-        { title: 'ကျောင်းသားအမျိုးအစားအလိုက် ဝင်ငွေ (Income by Student Category)', headers: H,
-          rows: rows2([['Boarder', cat.boarder], ['Semi Boarder', cat.semiBoarder], ['Day Student', cat.dayStudent]]),
-          totalRow: ['Total', num(cat.total)] },
-        { title: 'အကောင့်အလိုက် ဝင်ငွေ (Income by Account)', headers: H,
-          rows: rows2([['Registration', acc.registration], ['Services', acc.services], ['Ferry', acc.ferry], ['Night Study Fees', acc.nightStudy], ['Others', acc.others]]),
-          totalRow: ['Total', num(acc.total)] },
-        { title: 'အခြား ဝင်ငွေ (Other Revenue)', headers: H,
-          rows: rows2([['Uniform Profit', oth.uniformProfit], ['Other Income', oth.otherIncome]]),
-          totalRow: ['Total', num(oth.total)] },
-        { title: 'Office ကုန်ကျစရိတ် (Office Expenses)', headers: H,
-          rows: rows2([['Admin Expenses', off.adminExp], ['Vehicle Expenses', off.vehicleExp], ['Donation / Social', off.donationSocial],
-            ['Assets & Materials', off.assetsMaterials], ['Construction', off.construction], ['HR Staff Benefit', off.hrStaffBenefit],
-            ['Student Refund', off.studentRefund], ['Ferry Payment', off.ferryPayment], ['Drawing Account 1', off.drawingAcc1], ['Drawing Account 2', off.drawingAcc2]]),
-          totalRow: ['Total', num(off.total)] },
-        { title: 'Kitchen ကုန်ကျစရိတ် (Kitchen Expenses)', headers: H,
-          rows: rows2([['Rice & Oil', kit.riceOil], ['Fish, Meat & Eggs', kit.fishMeatEggs], ['Beans & Vegetables', kit.beansVegetables],
-            ['Home 1', kit.home1Exp], ['Home 2', kit.home2Exp], ['Others', kit.others]]),
-          totalRow: ['Total', num(kit.total)] },
-        { title: 'လစာ ကုန်ကျစရိတ် (Payroll Expenses)', headers: H,
-          rows: rows2([['Full-Time Salary', pay.fullTimeSalary], ['Part-Time Salary', pay.partTimeSalary], ['Full-Time Bonus', pay.fullTimeBonus], ['Full-Time Fund', pay.fullTimeFund]]),
-          totalRow: ['Total', num(pay.total)] },
-        { title: 'HR တာဝန်ရှိမှု (HR Liabilities)', headers: H,
-          rows: rows2([['Unpaid Bonus (Full-Time)', hr.fullTimeBonus], ['Unpaid Fund (Full-Time)', hr.fullTimeFund], ['Bank Interest', hr.bankInterest], ['Other', hr.other]]),
-          totalRow: ['Total', num(hr.total)] }
-      ];
-
-      if (Array.isArray(d.customAccounts) && d.customAccounts.length) {
-        sections.push({
-          title: 'Custom Accounts',
-          headers: ['Book', 'Account Code', 'Type', 'Category', 'Sub Category', 'Debit', 'Credit'],
-          rows: d.customAccounts.map((c) => [c.bookCode, c.accountCode, c.accountType, c.category, c.subCategory, num(c.debit), num(c.credit)])
-        });
+    renderCurrentTab: function (box, model) {
+      switch (model.tab) {
+        case 'pl': this.renderProfitLoss(box, model.data); break;
+        case 'bs': this.renderBalanceSheet(box, model.data); break;
+        case 'income_rep': this.renderIncomeReport(box, model.data); break;
+        case 'expense_rep': this.renderExpenseReport(box, model.data); break;
+        case 'cash_flow': this.renderCashFlow(box, model.data); break;
+        case 'staff_fund': this.renderStaffFund(box, model.data); break;
+        default: break;
       }
-
-      return {
-        title: `Financial Statement — FY ${esc(String(res.data && d.fy ? d.fy : this.state.currentFy).replace(/^FY\s*/i, ''))}`,
-        summary: [
-          ['Total Revenue', totalRevenue],
-          ['Total Expense (Office + Kitchen + Payroll)', totalExpense],
-          ['Net Surplus / (Deficit)', totalRevenue - totalExpense]
-        ],
-        note: 'COA report_group အလိုက် စုစည်းထားသော စာရင်းဖြစ်ပါသည်။',
-        sections
-      };
     },
 
-    loadPosition: async function () {
-      const res = await this.call('getDashboardData');
-      const d = res.data || {};
-      const b = d.balances || {}, r = d.receivables || {}, l = d.liabilities || {};
-      const assets = num(b.bank) + num(b.cash) + num(b.office) + num(b.kitchen) + num(b.payroll) + num(b.vault) + num(r.total);
-      const liabs = num(l.total);
-      const H = ['Item', 'Amount (MMK)'];
-      return {
-        title: `Financial Position Summary — FY ${esc(String(this.state.currentFy))}`,
-        summary: [['Total Assets', assets], ['Total Liabilities', liabs], ['Net Position (Assets − Liabilities)', assets - liabs]],
-        note: 'Dashboard ၏ လက်ကျန်ငွေ၊ ရရန်ရှိငွေ၊ ပေးရန်ရှိငွေ များကို အခြေခံထားသော အကျဉ်းချုပ်ဖြစ်ပါသည်။',
-        sections: [
-          { title: 'Assets — Liquid Balances', headers: H,
-            rows: [['Bank', num(b.bank)], ['Cash', num(b.cash)], ['Office', num(b.office)], ['Kitchen', num(b.kitchen)], ['Payroll', num(b.payroll)], ['Vault', num(b.vault)]] },
-          { title: 'Assets — Receivables', headers: H,
-            rows: [['Advance Snack', num(r.advanceSnack)], ['Advance Uniform', num(r.advanceUniform)], ['Other Advance', num(r.otherAdvance)]],
-            totalRow: ['Total Receivables', num(r.total)] },
-          { title: 'Liabilities', headers: H,
-            rows: [['Bank Loan', num(l.bankLoan)], ['Cash Loan', num(l.cashLoan)], ['Office Liabilities', num(l.officeLiabilities)],
-              ['HR Unpaid (Bonus + Fund)', num(l.hrUnpaidTotal)], ['HR Bank Interest & Other', num(l.hrBankInterestAndOther)]],
-            totalRow: ['Total Liabilities', liabs] }
-        ]
-      };
-    },
+    /* ------------------------------------------------------------------------
+     * TAB 1: PROFIT & LOSS (P&L)
+     *   I. Revenue (Grouped by Book -> Category)
+     *   II. Expense (Grouped by Book -> Category)
+     *   III. Net Surplus / (Deficit) (Nothing below)
+     * ------------------------------------------------------------------------ */
+    renderProfitLoss: function (box, d) {
+      const pl = d.pl || {};
+      const fyLabel = this.getFyBadgeLabel(d.fy);
 
-    loadInDetail: async function () {
-      const grade = this.state.gradeFilter === 'ALL' ? '' : this.state.gradeFilter;
-      const res = await this.call('getIncomeDetailReportData', { grade, page: this.state.page, limit: this.state.limit });
-      this.state.totalRows = num(res.totalRows);
-      return {
-        title: `Income Detail (InDetail) — ${esc(res.fy || this.state.currentFy)}`,
-        paging: { page: num(res.page) || 1, limit: num(res.limit) || this.state.limit, total: num(res.totalRows) },
-        sections: [{ title: '', headers: res.headers || [], rows: res.data || [], totalRow: res.grandTotalRow || null }]
-      };
-    },
+      const renderBookGroupTable = (books, accentColor, emptyMsg) => {
+        if (!books || books.length === 0) {
+          return `<div class="p-4 rounded-xl border border-slate-800 bg-slate-900/30 text-center text-slate-500 text-xs">${esc(emptyMsg)}</div>`;
+        }
 
-    loadInRep: async function () {
-      const res = await this.call('getMonthlyIncomeReportData');
-      const t1 = res.table1 || {}, t2 = res.table2 || {};
-      return {
-        title: `Income Summary (InRep) — ${esc(res.fy || this.state.currentFy)}`,
-        sections: [
-          { title: 'Account အလိုက် လစဉ်ဝင်ငွေ (by Account)', headers: t1.headers || [], rows: t1.data || [], totalRow: t1.totalRow },
-          { title: 'Student Category အလိုက် လစဉ်ဝင်ငွေ (by Category)', headers: t2.headers || [], rows: t2.data || [], totalRow: t2.totalRow }
-        ]
-      };
-    },
+        const filteredBooks = books.map((b) => {
+          const bookMatch = this.matchesSearch(b.bookName, b.bookCode);
+          const items = bookMatch
+            ? (b.items || [])
+            : (b.items || []).filter((it) => this.matchesSearch(it.category));
+          return { ...b, items };
+        }).filter((b) => b.items.length > 0);
 
-    loadDemographics: async function () {
-      const res = await this.call('getStudentReportDetails');
-      const t = res.table1 || {};
-      return { title: t.title || 'Student Demographics', sections: [{ title: '', headers: t.headers || [], rows: t.data || [], totalRow: t.total }] };
-    },
+        if (filteredBooks.length === 0) {
+          return `<div class="p-4 rounded-xl border border-slate-800 bg-slate-900/30 text-center text-slate-500 text-xs">ရှာဖွေမှုနှင့် ကိုက်ညီသော စာရင်း မရှိပါ။</div>`;
+        }
 
-    loadStaffFund: async function () {
-      const res = await this.call('getFundReportData');
-      const list = res.data || [];
-      let bonus = 0, fund = 0, total = 0;
-      list.forEach((r) => { bonus += num(r.bonusBalance); fund += num(r.fundBalance); total += num(r.totalBalances); });
-      return {
-        title: 'Staff Bonus & Fund Balances (Full-Time)',
-        sections: [{
-          title: '',
-          headers: ['NO', 'FUND DATE', 'STAFF ID', 'NAME', 'POSITION', 'BONUS BALANCE', 'FUND BALANCE', 'TOTAL', 'STATUS'],
-          rows: list.map((r) => [r.no, r.fundDate, r.staffId, r.name, r.position, num(r.bonusBalance), num(r.fundBalance), num(r.totalBalances), r.status]),
-          totalRow: ['Total', '', '', '', '', bonus, fund, total, '']
-        }]
-      };
-    },
+        const rowsHtml = filteredBooks.map((b) => {
+          const itemRows = b.items.map((it, idx) => `
+            <tr class="border-t border-slate-800/50 hover:bg-slate-800/25 transition">
+              <td class="py-2 pl-6 pr-3 text-slate-200">
+                <span class="text-slate-500 font-mono text-[11px] mr-2">${idx + 1}.</span>
+                ${esc(it.category)}
+              </td>
+              <td class="py-2 px-4 text-right font-mono font-semibold text-slate-100 w-48">${money(it.amount)}</td>
+            </tr>
+          `).join('');
 
-    cell: function (v, header, isTotal) {
-      const raw = RAW_COLUMNS.test(String(header || '').trim());
-      if (typeof v === 'number' && !raw) {
-        return `<td class="px-3 py-1.5 text-right font-mono whitespace-nowrap ${isTotal ? 'font-extrabold text-white' : 'text-slate-200'}">${esc(money(v))}</td>`;
-      }
-      return `<td class="px-3 py-1.5 whitespace-nowrap ${isTotal ? 'font-extrabold text-white' : 'text-slate-300'}">${esc(v)}</td>`;
-    },
+          return `
+            <tr class="bg-[#0e172a] border-t border-slate-700/70">
+              <td class="py-2.5 px-4 font-extrabold text-xs uppercase tracking-wide ${accentColor}">
+                <i class="fa-solid fa-book-open mr-2 text-[11px] opacity-80"></i>${esc(b.bookName)}
+              </td>
+              <td class="py-2.5 px-4 text-right font-mono font-extrabold text-xs ${accentColor} w-48">${money(b.total)}</td>
+            </tr>
+            ${itemRows}
+          `;
+        }).join('');
 
-    renderSection: function (s) {
-      const headers = s.headers || [];
-      const head = headers.map((h) => `<th class="px-3 py-2 text-left text-[10px] font-extrabold uppercase tracking-wider text-slate-400 whitespace-nowrap">${esc(h)}</th>`).join('');
-      const body = (s.rows || []).map((r) => {
-        const arr = Array.isArray(r) ? r : Object.values(r);
-        return `<tr class="border-t border-slate-800/70 hover:bg-slate-800/30">${arr.map((v, i) => this.cell(v, headers[i], false)).join('')}</tr>`;
-      }).join('') || `<tr><td colspan="${Math.max(1, headers.length)}" class="px-3 py-6 text-center text-slate-500">ဒေတာ မရှိပါ။</td></tr>`;
-      let foot = '';
-      if (s.totalRow) {
-        const arr = Array.isArray(s.totalRow) ? s.totalRow : Object.values(s.totalRow);
-        foot = `<tfoot><tr class="border-t-2 border-slate-600 bg-slate-800/40">${arr.map((v, i) => this.cell(v, headers[i], true)).join('')}</tr></tfoot>`;
-      }
-      return `
-        <div class="mb-5">
-          ${s.title ? `<h4 class="text-[11px] font-black uppercase tracking-wider text-sky-300 mb-2">${esc(s.title)}</h4>` : ''}
-          <div class="overflow-x-auto rounded-lg border border-slate-800">
-            <table class="w-full text-xs"><thead class="bg-slate-900/70"><tr>${head}</tr></thead><tbody>${body}</tbody>${foot}</table>
+        return `
+          <div class="overflow-x-auto rounded-xl border border-slate-800">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-900/80">
+                <tr>
+                  <th class="py-2.5 px-4 text-left text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Book / Category</th>
+                  <th class="py-2.5 px-4 text-right text-[10px] font-extrabold uppercase tracking-wider text-slate-400 w-48">Amount (MMK)</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
           </div>
-        </div>`;
+        `;
+      };
+
+      const totalRev = num(pl.totalRevenue);
+      const totalExp = num(pl.totalExpense);
+      const netSurplus = num(pl.netSurplus);
+      const netColor = netSurplus >= 0 ? 'text-emerald-400' : 'text-rose-400';
+
+      box.innerHTML = `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+            <h3 class="text-sm font-black text-white flex items-center">
+              <i class="fa-solid fa-file-invoice-dollar text-emerald-400 mr-2"></i>
+              Profit &amp; Loss Statement — ${esc(fyLabel)}
+              ${this.getDateRangeBadge()}
+            </h3>
+            <span class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">COA Main Books Only</span>
+          </div>
+
+          <!-- I. REVENUE -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between px-1">
+              <h4 class="text-xs font-black uppercase tracking-wider text-emerald-400">I. Revenue (ဝင်ငွေများ)</h4>
+              <span class="text-xs font-mono font-extrabold text-emerald-400">Total: ${money(totalRev)} MMK</span>
+            </div>
+            ${renderBookGroupTable(pl.revenueBooks || [], 'text-emerald-300', 'ဝင်ငွေမှတ်တမ်း မရှိသေးပါ။')}
+          </div>
+
+          <!-- II. EXPENSE -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between px-1">
+              <h4 class="text-xs font-black uppercase tracking-wider text-rose-400">II. Expense (အသုံးစရိတ်များ)</h4>
+              <span class="text-xs font-mono font-extrabold text-rose-400">Total: ${money(totalExp)} MMK</span>
+            </div>
+            ${renderBookGroupTable(pl.expenseBooks || [], 'text-rose-300', 'အသုံးစရိတ်မှတ်တမ်း မရှိသေးပါ။')}
+          </div>
+
+          <!-- III. NET SURPLUS / (DEFICIT) -->
+          <div class="rounded-xl border-2 border-slate-700 bg-[#0e172a] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h4 class="text-xs font-black uppercase tracking-wider text-white">III. Net Surplus / (Deficit)</h4>
+              <p class="text-[11px] text-slate-400 mt-0.5">Total Revenue (${money(totalRev)}) − Total Expense (${money(totalExp)})</p>
+            </div>
+            <div class="text-lg sm:text-xl font-black font-mono ${netColor}">
+              ${netSurplus < 0 ? '-' : ''}${money(Math.abs(netSurplus))} <span class="text-xs font-bold opacity-80">MMK</span>
+            </div>
+          </div>
+        </div>
+      `;
     },
 
-    render: function (box, m) {
-      let html = `<h3 class="text-sm font-black text-white mb-3">${m.title}</h3>`;
-      if (m.summary) {
-        html += '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">' + m.summary.map(([k, v]) => `
-          <div class="p-3 rounded-xl border border-slate-800 bg-slate-900/50">
-            <p class="text-[10px] font-bold uppercase text-slate-500">${esc(k)}</p>
-            <p class="text-base font-black font-mono mt-1 ${v < 0 ? 'text-rose-400' : 'text-emerald-400'}">${esc(money(v))}</p>
-          </div>`).join('') + '</div>';
-      }
-      html += m.sections.map((s) => this.renderSection(s)).join('');
-      if (m.paging) {
-        const { page, limit, total } = m.paging;
-        const pages = Math.max(1, Math.ceil(total / limit));
-        html += `
-          <div class="flex items-center justify-between text-xs text-slate-400 mt-2">
-            <span>စုစုပေါင်း ${esc(total)} ကြောင်း · စာမျက်နှာ ${page}/${pages}</span>
-            <span class="flex gap-2">
-              <button type="button" id="rep-pg-prev" class="g-act-btn" ${page <= 1 ? 'disabled' : ''}>Prev</button>
-              <button type="button" id="rep-pg-next" class="g-act-btn" ${page >= pages ? 'disabled' : ''}>Next</button>
-            </span>
-          </div>`;
-      }
-      if (m.note) html += `<p class="mt-3 text-[11px] text-slate-500 leading-relaxed"><i class="fa-solid fa-circle-info mr-1"></i>${esc(m.note)}</p>`;
-      box.innerHTML = html;
+    /* ------------------------------------------------------------------------
+     * TAB 2: BALANCE SHEET
+     *   I. Assets (COA Category -> Sub-Category)
+     *   II. Liabilities (COA Category -> Sub-Category)
+     *   III. Net Position (Nothing below)
+     * ------------------------------------------------------------------------ */
+    renderBalanceSheet: function (box, d) {
+      const bs = d.bs || {};
+      const fyLabel = this.getFyBadgeLabel(d.fy);
 
-      const prev = document.getElementById('rep-pg-prev');
-      const next = document.getElementById('rep-pg-next');
-      if (prev) prev.addEventListener('click', () => { this.state.page = Math.max(1, this.state.page - 1); this.loadActiveReport(); });
-      if (next) next.addEventListener('click', () => { this.state.page += 1; this.loadActiveReport(); });
+      const renderCoaCategoryGroup = (categories, accentColor, emptyMsg) => {
+        if (!categories || categories.length === 0) {
+          return `<div class="p-4 rounded-xl border border-slate-800 bg-slate-900/30 text-center text-slate-500 text-xs">${esc(emptyMsg)}</div>`;
+        }
+
+        const filteredCats = categories.map((c) => {
+          const catMatch = this.matchesSearch(c.category);
+          const items = catMatch
+            ? (c.items || [])
+            : (c.items || []).filter((it) => this.matchesSearch(it.subCategory, it.accountCode));
+          return { ...c, items };
+        }).filter((c) => c.items.length > 0);
+
+        if (filteredCats.length === 0) {
+          return `<div class="p-4 rounded-xl border border-slate-800 bg-slate-900/30 text-center text-slate-500 text-xs">ရှာဖွေမှုနှင့် ကိုက်ညီသော စာရင်း မရှိပါ။</div>`;
+        }
+
+        const rowsHtml = filteredCats.map((c) => {
+          const subRows = c.items.map((it, idx) => `
+            <tr class="border-t border-slate-800/50 hover:bg-slate-800/25 transition">
+              <td class="py-2 pl-6 pr-3 text-slate-200">
+                <span class="text-slate-500 font-mono text-[11px] mr-2">${idx + 1}.</span>
+                ${esc(it.subCategory)}
+                ${it.accountCode ? `<span class="ml-2 text-[10px] font-mono text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded">${esc(it.accountCode)}</span>` : ''}
+              </td>
+              <td class="py-2 px-4 text-right font-mono font-semibold text-slate-100 w-48">${money(it.amount)}</td>
+            </tr>
+          `).join('');
+
+          return `
+            <tr class="bg-[#0e172a] border-t border-slate-700/70">
+              <td class="py-2.5 px-4 font-extrabold text-xs uppercase tracking-wide ${accentColor}">
+                <i class="fa-solid fa-folder-open mr-2 text-[11px] opacity-80"></i>${esc(c.category)}
+              </td>
+              <td class="py-2.5 px-4 text-right font-mono font-extrabold text-xs ${accentColor} w-48">${money(c.total)}</td>
+            </tr>
+            ${subRows}
+          `;
+        }).join('');
+
+        return `
+          <div class="overflow-x-auto rounded-xl border border-slate-800">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-900/80">
+                <tr>
+                  <th class="py-2.5 px-4 text-left text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Category / Sub-Category</th>
+                  <th class="py-2.5 px-4 text-right text-[10px] font-extrabold uppercase tracking-wider text-slate-400 w-48">Amount (MMK)</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `;
+      };
+
+      const totAssets = num(bs.totalAssets);
+      const totLiab = num(bs.totalLiabilities);
+      const netPos = num(bs.netPosition);
+      const posColor = netPos >= 0 ? 'text-sky-400' : 'text-rose-400';
+
+      box.innerHTML = `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+            <h3 class="text-sm font-black text-white flex items-center">
+              <i class="fa-solid fa-building-columns text-indigo-400 mr-2"></i>
+              Balance Sheet (Financial Position) — ${esc(fyLabel)}
+              ${this.getDateRangeBadge()}
+            </h3>
+            <span class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">COA Main Books Only</span>
+          </div>
+
+          <!-- I. ASSETS -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between px-1">
+              <h4 class="text-xs font-black uppercase tracking-wider text-sky-400">I. Assets (ပိုင်ဆိုင်မှုများ)</h4>
+              <span class="text-xs font-mono font-extrabold text-sky-400">Total: ${money(totAssets)} MMK</span>
+            </div>
+            ${renderCoaCategoryGroup(bs.assetCategories || [], 'text-sky-300', 'Asset စာရင်း မရှိသေးပါ။')}
+          </div>
+
+          <!-- II. LIABILITIES -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between px-1">
+              <h4 class="text-xs font-black uppercase tracking-wider text-amber-400">II. Liabilities (ပေးရန်တာဝန်များ)</h4>
+              <span class="text-xs font-mono font-extrabold text-amber-400">Total: ${money(totLiab)} MMK</span>
+            </div>
+            ${renderCoaCategoryGroup(bs.liabilityCategories || [], 'text-amber-300', 'Liability စာရင်း မရှိသေးပါ။')}
+          </div>
+
+          <!-- III. NET POSITION -->
+          <div class="rounded-xl border-2 border-slate-700 bg-[#0e172a] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h4 class="text-xs font-black uppercase tracking-wider text-white">III. Net Position (Assets − Liabilities)</h4>
+              <p class="text-[11px] text-slate-400 mt-0.5">Total Assets (${money(totAssets)}) − Total Liabilities (${money(totLiab)})</p>
+            </div>
+            <div class="text-lg sm:text-xl font-black font-mono ${posColor}">
+              ${netPos < 0 ? '-' : ''}${money(Math.abs(netPos))} <span class="text-xs font-bold opacity-80">MMK</span>
+            </div>
+          </div>
+        </div>
+      `;
     },
 
-    /* ------------------------------ export ---------------------------------- */
+    /* ------------------------------------------------------------------------
+     * TAB 3: INCOME REPORT (3 FORMATS ACROSS ALL MAIN BOOKS)
+     *   1. By Book -> Category -> Sub-Category
+     *   2. By Category & By Sub-Category Summary
+     *   3. By Class (Student Fees)
+     * ------------------------------------------------------------------------ */
+    renderIncomeReport: function (box, d) {
+      const fyLabel = this.getFyBadgeLabel(d.fy);
+      const byBook = d.byBook || [];
+      const byCat = (d.byCategory || []).filter((r) => this.matchesSearch(r.category));
+      const bySub = (d.bySubCategory || []).filter((r) => this.matchesSearch(r.subCategory));
+      const byClass = (d.byClass || []).filter((r) => this.matchesSearch(r.className));
+
+      // Format 1: Book -> Category -> Sub-Category
+      const filteredBooks = byBook.map((b) => {
+        const bMatch = this.matchesSearch(b.bookName, b.bookCode);
+        const categories = (b.categories || []).map((c) => {
+          const cMatch = bMatch || this.matchesSearch(c.category);
+          const items = cMatch
+            ? (c.items || [])
+            : (c.items || []).filter((it) => this.matchesSearch(it.subCategory, it.accountCode));
+          return { ...c, items };
+        }).filter((c) => c.items.length > 0);
+        return { ...b, categories };
+      }).filter((b) => b.categories.length > 0);
+
+      const bookHtml = filteredBooks.length === 0
+        ? '<div class="p-4 rounded-xl border border-slate-800 text-center text-slate-500 text-xs">ဒေတာ မရှိပါ။</div>'
+        : filteredBooks.map((b) => {
+            const rows = b.categories.map((c) => {
+              const subRows = c.items.map((it) => `
+                <tr class="border-t border-slate-800/40 hover:bg-slate-800/20">
+                  <td class="py-1.5 pl-10 pr-3 text-slate-300">
+                    ${esc(it.subCategory)}
+                    ${it.accountCode ? `<span class="ml-2 text-[10px] font-mono text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded">${esc(it.accountCode)}</span>` : ''}
+                  </td>
+                  <td class="py-1.5 px-4 text-right font-mono text-slate-200 w-44">${money(it.amount)}</td>
+                </tr>
+              `).join('');
+              return `
+                <tr class="bg-slate-900/50 border-t border-slate-800">
+                  <td class="py-2 pl-5 pr-3 font-bold text-slate-100">${esc(c.category)}</td>
+                  <td class="py-2 px-4 text-right font-mono font-bold text-emerald-300 w-44">${money(c.total)}</td>
+                </tr>
+                ${subRows}
+              `;
+            }).join('');
+
+            return `
+              <div class="overflow-x-auto rounded-xl border border-slate-800 mb-3">
+                <table class="w-full text-xs">
+                  <thead>
+                    <tr class="bg-[#0e172a] border-b border-slate-700">
+                      <th class="py-2.5 px-4 text-left font-black text-emerald-300 uppercase tracking-wide">
+                        <i class="fa-solid fa-book mr-2 text-[11px]"></i>${esc(b.bookName)}
+                      </th>
+                      <th class="py-2.5 px-4 text-right font-mono font-black text-emerald-300 w-44">${money(b.total)} MMK</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rows}</tbody>
+                </table>
+              </div>
+            `;
+          }).join('');
+
+      // Format 2: Category & Sub-Category Summaries
+      const catSumTotal = byCat.reduce((s, r) => s + num(r.amount), 0);
+      const subSumTotal = bySub.reduce((s, r) => s + num(r.amount), 0);
+
+      // Format 3: By Class
+      const classTot = byClass.reduce((a, r) => ({
+        reg: a.reg + num(r.registration),
+        srv: a.srv + num(r.services),
+        fer: a.fer + num(r.ferry),
+        ngt: a.ngt + num(r.nightStudy),
+        oth: a.oth + num(r.others),
+        tot: a.tot + num(r.total)
+      }), { reg: 0, srv: 0, fer: 0, ngt: 0, oth: 0, tot: 0 });
+
+      box.innerHTML = `
+        <div class="space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+            <h3 class="text-sm font-black text-white flex items-center">
+              <i class="fa-solid fa-chart-pie text-sky-400 mr-2"></i>
+              Income Report (3 Views) — ${esc(fyLabel)}
+              ${this.getDateRangeBadge()}
+            </h3>
+            <span class="text-xs font-mono font-extrabold text-emerald-400">Total Revenue: ${money(d.totalIncome)} MMK</span>
+          </div>
+
+          <!-- 1. By Book -> Category -> Sub-Category -->
+          <div class="space-y-2">
+            <h4 class="text-xs font-black uppercase tracking-wider text-sky-300">1. Income by Book, Category &amp; Sub-Category</h4>
+            ${bookHtml}
+          </div>
+
+          <!-- 2. By Category & By Sub-Category Summary -->
+          <div class="space-y-2">
+            <h4 class="text-xs font-black uppercase tracking-wider text-sky-300">2. Income Summary by Category &amp; Sub-Category</h4>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div class="overflow-x-auto rounded-xl border border-slate-800">
+                <table class="w-full text-xs">
+                  <thead class="bg-[#0e172a]">
+                    <tr>
+                      <th class="py-2.5 px-4 text-left text-[10px] font-extrabold uppercase text-slate-400">By Category</th>
+                      <th class="py-2.5 px-4 text-right text-[10px] font-extrabold uppercase text-slate-400 w-40">Amount (MMK)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${byCat.map((r, i) => `
+                      <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
+                        <td class="py-2 px-4 text-slate-200"><span class="text-slate-500 font-mono mr-2">${i + 1}.</span>${esc(r.category)}</td>
+                        <td class="py-2 px-4 text-right font-mono font-semibold text-emerald-300">${money(r.amount)}</td>
+                      </tr>
+                    `).join('') || '<tr><td colspan="2" class="py-4 text-center text-slate-500">ဒေတာ မရှိပါ။</td></tr>'}
+                  </tbody>
+                  <tfoot>
+                    <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
+                      <td class="py-2.5 px-4 text-white">Total</td>
+                      <td class="py-2.5 px-4 text-right font-mono text-emerald-400">${money(catSumTotal)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              <div class="overflow-x-auto rounded-xl border border-slate-800">
+                <table class="w-full text-xs">
+                  <thead class="bg-[#0e172a]">
+                    <tr>
+                      <th class="py-2.5 px-4 text-left text-[10px] font-extrabold uppercase text-slate-400">By Sub-Category</th>
+                      <th class="py-2.5 px-4 text-right text-[10px] font-extrabold uppercase text-slate-400 w-40">Amount (MMK)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${bySub.map((r, i) => `
+                      <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
+                        <td class="py-2 px-4 text-slate-200"><span class="text-slate-500 font-mono mr-2">${i + 1}.</span>${esc(r.subCategory)}</td>
+                        <td class="py-2 px-4 text-right font-mono font-semibold text-sky-300">${money(r.amount)}</td>
+                      </tr>
+                    `).join('') || '<tr><td colspan="2" class="py-4 text-center text-slate-500">ဒေတာ မရှိပါ။</td></tr>'}
+                  </tbody>
+                  <tfoot>
+                    <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
+                      <td class="py-2.5 px-4 text-white">Total</td>
+                      <td class="py-2.5 px-4 text-right font-mono text-sky-400">${money(subSumTotal)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. By Class -->
+          <div class="space-y-2">
+            <h4 class="text-xs font-black uppercase tracking-wider text-sky-300">3. Income by Class (Main Income Book)</h4>
+            <div class="overflow-x-auto rounded-xl border border-slate-800">
+              <table class="w-full text-xs">
+                <thead class="bg-[#0e172a]">
+                  <tr>
+                    <th class="py-2.5 px-3 text-center text-[10px] font-extrabold uppercase text-slate-400 w-12">NO</th>
+                    <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">CLASS</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Registration</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Services</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Ferry</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Night Study</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Others</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-emerald-300">TOTAL</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${byClass.map((r, i) => `
+                    <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
+                      <td class="py-2 px-3 text-center font-mono text-slate-500">${i + 1}</td>
+                      <td class="py-2 px-3 font-bold text-slate-100">${esc(r.className)}</td>
+                      <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.registration)}</td>
+                      <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.services)}</td>
+                      <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.ferry)}</td>
+                      <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.nightStudy)}</td>
+                      <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.others)}</td>
+                      <td class="py-2 px-3 text-right font-mono font-bold text-emerald-300">${money(r.total)}</td>
+                    </tr>
+                  `).join('') || '<tr><td colspan="8" class="py-4 text-center text-slate-500">Class အလိုက် ဝင်ငွေဒေတာ မရှိပါ။</td></tr>'}
+                </tbody>
+                <tfoot>
+                  <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
+                    <td class="py-2.5 px-3 text-center text-white" colspan="2">Total</td>
+                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(classTot.reg)}</td>
+                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(classTot.srv)}</td>
+                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(classTot.fer)}</td>
+                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(classTot.ngt)}</td>
+                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(classTot.oth)}</td>
+                    <td class="py-2.5 px-3 text-right font-mono text-emerald-400">${money(classTot.tot)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    },
+
+    /* ------------------------------------------------------------------------
+     * TAB 4: EXPENSE REPORT (PER BOOK -> CATEGORY -> SUB-CATEGORY DETAIL)
+     * ------------------------------------------------------------------------ */
+    renderExpenseReport: function (box, d) {
+      const fyLabel = this.getFyBadgeLabel(d.fy);
+      const byBook = d.byBook || [];
+
+      const filteredBooks = byBook.map((b) => {
+        const bMatch = this.matchesSearch(b.bookName, b.bookCode);
+        const categories = (b.categories || []).map((c) => {
+          const cMatch = bMatch || this.matchesSearch(c.category);
+          const items = cMatch
+            ? (c.items || [])
+            : (c.items || []).filter((it) => this.matchesSearch(it.subCategory, it.accountCode));
+          return { ...c, items };
+        }).filter((c) => c.items.length > 0);
+        return { ...b, categories };
+      }).filter((b) => b.categories.length > 0);
+
+      const booksHtml = filteredBooks.length === 0
+        ? '<div class="p-6 rounded-xl border border-slate-800 text-center text-slate-500 text-xs">အသုံးစရိတ် မှတ်တမ်း မရှိပါ။</div>'
+        : filteredBooks.map((b) => {
+            const catRows = b.categories.map((c) => {
+              const subRows = c.items.map((it, idx) => `
+                <tr class="border-t border-slate-800/40 hover:bg-slate-800/20">
+                  <td class="py-1.5 pl-10 pr-3 text-slate-300">
+                    <span class="text-slate-500 font-mono text-[11px] mr-2">${idx + 1}.</span>
+                    ${esc(it.subCategory)}
+                    ${it.accountCode ? `<span class="ml-2 text-[10px] font-mono text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded">${esc(it.accountCode)}</span>` : ''}
+                  </td>
+                  <td class="py-1.5 px-4 text-right font-mono text-slate-200 w-44">${money(it.amount)}</td>
+                </tr>
+              `).join('');
+              return `
+                <tr class="bg-slate-900/50 border-t border-slate-800">
+                  <td class="py-2 pl-5 pr-3 font-bold text-slate-100">${esc(c.category)}</td>
+                  <td class="py-2 px-4 text-right font-mono font-bold text-rose-300 w-44">${money(c.total)}</td>
+                </tr>
+                ${subRows}
+              `;
+            }).join('');
+
+            return `
+              <div class="overflow-x-auto rounded-xl border border-slate-800">
+                <table class="w-full text-xs">
+                  <thead>
+                    <tr class="bg-[#0e172a] border-b border-slate-700">
+                      <th class="py-2.5 px-4 text-left font-black text-rose-300 uppercase tracking-wide">
+                        <i class="fa-solid fa-book mr-2 text-[11px]"></i>${esc(b.bookName)}
+                      </th>
+                      <th class="py-2.5 px-4 text-right font-mono font-black text-rose-300 w-44">${money(b.total)} MMK</th>
+                    </tr>
+                  </thead>
+                  <tbody>${catRows}</tbody>
+                </table>
+              </div>
+            `;
+          }).join('');
+
+      box.innerHTML = `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+            <h3 class="text-sm font-black text-white flex items-center">
+              <i class="fa-solid fa-receipt text-rose-400 mr-2"></i>
+              Expense Report (By Book &amp; Sub-Category) — ${esc(fyLabel)}
+              ${this.getDateRangeBadge()}
+            </h3>
+            <span class="text-xs font-mono font-extrabold text-rose-400">Total Expense: ${money(d.totalExpense)} MMK</span>
+          </div>
+          ${booksHtml}
+        </div>
+      `;
+    },
+
+    /* ------------------------------------------------------------------------
+     * TAB 5: CASH FLOW STATEMENT
+     * ------------------------------------------------------------------------ */
+    renderCashFlow: function (box, d) {
+      const fyLabel = this.getFyBadgeLabel(d.fy);
+      const s = d.summary || {};
+      const books = (d.bookSummary || []).filter((r) => this.matchesSearch(r.bookName, r.bookKey));
+      const inflows = (d.inflows || []).filter((r) => this.matchesSearch(r.bookName, r.category, r.subCategory));
+      const outflows = (d.outflows || []).filter((r) => this.matchesSearch(r.bookName, r.category, r.subCategory));
+
+      const netCf = num(s.netCashFlow);
+      const netCfColor = netCf >= 0 ? 'text-emerald-400' : 'text-rose-400';
+
+      const totInflowAct = inflows.reduce((acc, r) => acc + num(r.amount), 0);
+      const totOutflowAct = outflows.reduce((acc, r) => acc + num(r.amount), 0);
+
+      box.innerHTML = `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+            <h3 class="text-sm font-black text-white flex items-center">
+              <i class="fa-solid fa-water text-cyan-400 mr-2"></i>
+              Cash Flow Statement — ${esc(fyLabel)}
+              ${this.getDateRangeBadge()}
+            </h3>
+            <span class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Main Books &amp; Vault Only</span>
+          </div>
+
+          <!-- Summary Strip -->
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div class="p-3 rounded-xl border border-slate-800 bg-slate-900/50">
+              <p class="text-[10px] font-bold uppercase text-slate-500">Opening Balance</p>
+              <p class="text-sm font-black font-mono text-slate-200 mt-1">${money(s.totalOpening)}</p>
+            </div>
+            <div class="p-3 rounded-xl border border-slate-800 bg-slate-900/50">
+              <p class="text-[10px] font-bold uppercase text-slate-500">Cash Inflows (+)</p>
+              <p class="text-sm font-black font-mono text-emerald-400 mt-1">${money(s.totalInflow)}</p>
+            </div>
+            <div class="p-3 rounded-xl border border-slate-800 bg-slate-900/50">
+              <p class="text-[10px] font-bold uppercase text-slate-500">Cash Outflows (−)</p>
+              <p class="text-sm font-black font-mono text-rose-400 mt-1">${money(s.totalOutflow)}</p>
+            </div>
+            <div class="p-3 rounded-xl border border-slate-800 bg-slate-900/50">
+              <p class="text-[10px] font-bold uppercase text-slate-500">Net Cash Flow</p>
+              <p class="text-sm font-black font-mono ${netCfColor} mt-1">${netCf < 0 ? '-' : ''}${money(Math.abs(netCf))}</p>
+            </div>
+            <div class="p-3 rounded-xl border border-cyan-500/30 bg-cyan-500/5">
+              <p class="text-[10px] font-bold uppercase text-cyan-300">Closing Balance</p>
+              <p class="text-sm font-black font-mono text-cyan-300 mt-1">${money(s.totalClosing)}</p>
+            </div>
+          </div>
+
+          <!-- 1. Liquid Books Cash Flow Summary -->
+          <div class="space-y-2">
+            <h4 class="text-xs font-black uppercase tracking-wider text-cyan-300">1. Cash &amp; Bank Movement by Book</h4>
+            <div class="overflow-x-auto rounded-xl border border-slate-800">
+              <table class="w-full text-xs">
+                <thead class="bg-[#0e172a]">
+                  <tr>
+                    <th class="py-2.5 px-4 text-left text-[10px] font-extrabold uppercase text-slate-400">Book Name</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Opening</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-emerald-400">Inflow (+)</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-rose-400">Outflow (−)</th>
+                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-indigo-300">Net Change</th>
+                    <th class="py-2.5 px-4 text-right text-[10px] font-extrabold uppercase text-cyan-300">Closing Balance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${books.map((r) => {
+                    const nc = num(r.netChange);
+                    return `
+                      <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
+                        <td class="py-2 px-4 font-bold text-slate-100">${esc(r.bookName)}</td>
+                        <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.opening)}</td>
+                        <td class="py-2 px-3 text-right font-mono text-emerald-400 font-semibold">${money(r.inflow)}</td>
+                        <td class="py-2 px-3 text-right font-mono text-rose-400 font-semibold">${money(r.outflow)}</td>
+                        <td class="py-2 px-3 text-right font-mono font-bold ${nc >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${nc < 0 ? '-' : ''}${money(Math.abs(nc))}</td>
+                        <td class="py-2 px-4 text-right font-mono font-extrabold text-cyan-300">${money(r.closing)}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+                <tfoot>
+                  <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
+                    <td class="py-2.5 px-4 text-white">Total</td>
+                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(s.totalOpening)}</td>
+                    <td class="py-2.5 px-3 text-right font-mono text-emerald-400">${money(s.totalInflow)}</td>
+                    <td class="py-2.5 px-3 text-right font-mono text-rose-400">${money(s.totalOutflow)}</td>
+                    <td class="py-2.5 px-3 text-right font-mono ${netCfColor}">${netCf < 0 ? '-' : ''}${money(Math.abs(netCf))}</td>
+                    <td class="py-2.5 px-4 text-right font-mono text-cyan-300">${money(s.totalClosing)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+
+          <!-- 2. Cash Inflows vs Cash Outflows Detail -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="space-y-2">
+              <h4 class="text-xs font-black uppercase tracking-wider text-emerald-400">2. Cash Inflows Breakdown</h4>
+              <div class="overflow-x-auto rounded-xl border border-slate-800 max-h-[380px]">
+                <table class="w-full text-xs">
+                  <thead class="bg-[#0e172a]">
+                    <tr>
+                      <th class="py-2 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">Book</th>
+                      <th class="py-2 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">Category / Sub-Category</th>
+                      <th class="py-2 px-3 text-right text-[10px] font-extrabold uppercase text-emerald-400">Inflow (MMK)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${inflows.map((r) => `
+                      <tr class="border-t border-slate-800/40 hover:bg-slate-800/20">
+                        <td class="py-1.5 px-3 text-slate-400 whitespace-nowrap">${esc(r.bookName)}</td>
+                        <td class="py-1.5 px-3 text-slate-200">${esc(r.category)} <span class="text-slate-500">· ${esc(r.subCategory)}</span></td>
+                        <td class="py-1.5 px-3 text-right font-mono font-semibold text-emerald-300">${money(r.amount)}</td>
+                      </tr>
+                    `).join('') || '<tr><td colspan="3" class="py-4 text-center text-slate-500">Inflow မရှိပါ။</td></tr>'}
+                  </tbody>
+                  <tfoot>
+                    <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
+                      <td colspan="2" class="py-2 px-3 text-white">Total Activity Inflow</td>
+                      <td class="py-2 px-3 text-right font-mono text-emerald-400">${money(totInflowAct)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <h4 class="text-xs font-black uppercase tracking-wider text-rose-400">3. Cash Outflows Breakdown</h4>
+              <div class="overflow-x-auto rounded-xl border border-slate-800 max-h-[380px]">
+                <table class="w-full text-xs">
+                  <thead class="bg-[#0e172a]">
+                    <tr>
+                      <th class="py-2 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">Book</th>
+                      <th class="py-2 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">Category / Sub-Category</th>
+                      <th class="py-2 px-3 text-right text-[10px] font-extrabold uppercase text-rose-400">Outflow (MMK)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${outflows.map((r) => `
+                      <tr class="border-t border-slate-800/40 hover:bg-slate-800/20">
+                        <td class="py-1.5 px-3 text-slate-400 whitespace-nowrap">${esc(r.bookName)}</td>
+                        <td class="py-1.5 px-3 text-slate-200">${esc(r.category)} <span class="text-slate-500">· ${esc(r.subCategory)}</span></td>
+                        <td class="py-1.5 px-3 text-right font-mono font-semibold text-rose-300">${money(r.amount)}</td>
+                      </tr>
+                    `).join('') || '<tr><td colspan="3" class="py-4 text-center text-slate-500">Outflow မရှိပါ။</td></tr>'}
+                  </tbody>
+                  <tfoot>
+                    <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
+                      <td colspan="2" class="py-2 px-3 text-white">Total Activity Outflow</td>
+                      <td class="py-2 px-3 text-right font-mono text-rose-400">${money(totOutflowAct)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    },
+
+    /* ------------------------------------------------------------------------
+     * TAB 6: STAFF BONUS & FUND
+     * ------------------------------------------------------------------------ */
+    renderStaffFund: function (box, list) {
+      const rows = Array.isArray(list) ? list : [];
+      let bonus = 0, fund = 0, total = 0;
+      rows.forEach((r) => {
+        bonus += num(r.bonusBalance);
+        fund += num(r.fundBalance);
+        total += num(r.totalBalances);
+      });
+
+      box.innerHTML = `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+            <h3 class="text-sm font-black text-white flex items-center">
+              <i class="fa-solid fa-hand-holding-dollar text-teal-400 mr-2"></i>
+              Staff Bonus &amp; Fund Balances (Full-Time)
+            </h3>
+            <span class="text-xs font-mono font-extrabold text-teal-400">Total Liability: ${money(total)} MMK</span>
+          </div>
+
+          <div class="overflow-x-auto rounded-xl border border-slate-800">
+            <table class="w-full text-xs">
+              <thead class="bg-[#0e172a]">
+                <tr>
+                  <th class="py-2.5 px-3 text-center text-[10px] font-extrabold uppercase text-slate-400 w-12">NO</th>
+                  <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">FUND DATE</th>
+                  <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">STAFF ID</th>
+                  <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">NAME</th>
+                  <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">POSITION</th>
+                  <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-emerald-400">BONUS BALANCE</th>
+                  <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-teal-400">FUND BALANCE</th>
+                  <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-white">TOTAL</th>
+                  <th class="py-2.5 px-3 text-center text-[10px] font-extrabold uppercase text-slate-400">STATUS</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map((r) => `
+                  <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
+                    <td class="py-2 px-3 text-center font-mono text-slate-500">${esc(r.no)}</td>
+                    <td class="py-2 px-3 font-mono text-slate-300">${esc(r.fundDate)}</td>
+                    <td class="py-2 px-3 font-mono font-bold text-indigo-300">${esc(r.staffId)}</td>
+                    <td class="py-2 px-3 font-bold text-slate-100">${esc(r.name)}</td>
+                    <td class="py-2 px-3 text-slate-300">${esc(r.position)}</td>
+                    <td class="py-2 px-3 text-right font-mono text-emerald-300">${money(r.bonusBalance)}</td>
+                    <td class="py-2 px-3 text-right font-mono text-teal-300">${money(r.fundBalance)}</td>
+                    <td class="py-2 px-3 text-right font-mono font-bold text-white">${money(r.totalBalances)}</td>
+                    <td class="py-2 px-3 text-center">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.status === 'Active' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}">${esc(r.status)}</span>
+                    </td>
+                  </tr>
+                `).join('') || '<tr><td colspan="9" class="py-6 text-center text-slate-500">ဒေတာ မရှိပါ။</td></tr>'}
+              </tbody>
+              <tfoot>
+                <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
+                  <td colspan="5" class="py-2.5 px-3 text-white">Total</td>
+                  <td class="py-2.5 px-3 text-right font-mono text-emerald-400">${money(bonus)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono text-teal-400">${money(fund)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono text-white">${money(total)}</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      `;
+    },
+
+    /* ------------------------------------------------------------------------
+     * CSV EXPORT
+     * ------------------------------------------------------------------------ */
     exportCsv: function () {
       const m = this.state.model;
-      if (!m) { toast('ERROR', 'Export လုပ်ရန် report မရှိသေးပါ။'); return; }
+      if (!m || !m.data) { toast('ERROR', 'Export လုပ်ရန် report မရှိသေးပါ။'); return; }
       const safe = Utils.safeCsvCell || ((v) => `"${String(v === null || v === undefined ? '' : v).replace(/"/g, '""')}"`);
       const lines = [];
-      (m.summary || []).forEach(([k, v]) => lines.push([safe(k), safe(v)].join(',')));
-      if (m.summary) lines.push('');
-      m.sections.forEach((s) => {
-        if (s.title) lines.push(safe(s.title));
-        if (s.headers && s.headers.length) lines.push(s.headers.map(safe).join(','));
-        (s.rows || []).forEach((r) => lines.push((Array.isArray(r) ? r : Object.values(r)).map(safe).join(',')));
-        if (s.totalRow) lines.push((Array.isArray(s.totalRow) ? s.totalRow : Object.values(s.totalRow)).map(safe).join(','));
+      const pushRow = (arr) => lines.push(arr.map(safe).join(','));
+
+      if (m.tab === 'pl') {
+        const pl = m.data.pl || {};
+        pushRow(['PROFIT & LOSS STATEMENT', this.getFyBadgeLabel(m.data.fy)]);
         lines.push('');
-      });
-      const name = `report_${this.state.activeTab}_${(Utils.getMMTDateString ? Utils.getMMTDateString() : new Date().toISOString().slice(0, 10))}.csv`;
+        pushRow(['I. REVENUE', 'Book / Category', 'Amount (MMK)']);
+        (pl.revenueBooks || []).forEach((b) => {
+          pushRow([b.bookName, 'Book Total', b.total]);
+          (b.items || []).forEach((it, i) => pushRow([b.bookName, `${i + 1}. ${it.category}`, it.amount]));
+        });
+        pushRow(['TOTAL REVENUE', '', pl.totalRevenue || 0]);
+        lines.push('');
+        pushRow(['II. EXPENSE', 'Book / Category', 'Amount (MMK)']);
+        (pl.expenseBooks || []).forEach((b) => {
+          pushRow([b.bookName, 'Book Total', b.total]);
+          (b.items || []).forEach((it, i) => pushRow([b.bookName, `${i + 1}. ${it.category}`, it.amount]));
+        });
+        pushRow(['TOTAL EXPENSE', '', pl.totalExpense || 0]);
+        lines.push('');
+        pushRow(['III. NET SURPLUS / (DEFICIT)', '', pl.netSurplus || 0]);
+      } else if (m.tab === 'bs') {
+        const bs = m.data.bs || {};
+        pushRow(['BALANCE SHEET', this.getFyBadgeLabel(m.data.fy)]);
+        lines.push('');
+        pushRow(['I. ASSETS', 'Account Code', 'Sub-Category', 'Amount (MMK)']);
+        (bs.assetCategories || []).forEach((c) => {
+          pushRow([c.category, '', 'Category Total', c.total]);
+          (c.items || []).forEach((it) => pushRow([c.category, it.accountCode || '', it.subCategory, it.amount]));
+        });
+        pushRow(['TOTAL ASSETS', '', '', bs.totalAssets || 0]);
+        lines.push('');
+        pushRow(['II. LIABILITIES', 'Account Code', 'Sub-Category', 'Amount (MMK)']);
+        (bs.liabilityCategories || []).forEach((c) => {
+          pushRow([c.category, '', 'Category Total', c.total]);
+          (c.items || []).forEach((it) => pushRow([c.category, it.accountCode || '', it.subCategory, it.amount]));
+        });
+        pushRow(['TOTAL LIABILITIES', '', '', bs.totalLiabilities || 0]);
+        lines.push('');
+        pushRow(['III. NET POSITION', '', '', bs.netPosition || 0]);
+      } else if (m.tab === 'income_rep') {
+        const d = m.data;
+        pushRow(['INCOME REPORT (BY BOOK, CATEGORY & SUB-CATEGORY)', this.getFyBadgeLabel(d.fy)]);
+        pushRow(['Book', 'Category', 'Sub-Category', 'Account Code', 'Amount (MMK)']);
+        (d.byBook || []).forEach((b) => {
+          (b.categories || []).forEach((c) => {
+            (c.items || []).forEach((it) => pushRow([b.bookName, c.category, it.subCategory, it.accountCode, it.amount]));
+          });
+        });
+        lines.push('');
+        pushRow(['INCOME BY CLASS', 'Registration', 'Services', 'Ferry', 'Night Study', 'Others', 'Total']);
+        (d.byClass || []).forEach((r) => pushRow([r.className, r.registration, r.services, r.ferry, r.nightStudy, r.others, r.total]));
+      } else if (m.tab === 'expense_rep') {
+        const d = m.data;
+        pushRow(['EXPENSE REPORT (BY BOOK, CATEGORY & SUB-CATEGORY)', this.getFyBadgeLabel(d.fy)]);
+        pushRow(['Book', 'Category', 'Sub-Category', 'Account Code', 'Amount (MMK)']);
+        (d.byBook || []).forEach((b) => {
+          (b.categories || []).forEach((c) => {
+            (c.items || []).forEach((it) => pushRow([b.bookName, c.category, it.subCategory, it.accountCode, it.amount]));
+          });
+        });
+      } else if (m.tab === 'cash_flow') {
+        const d = m.data;
+        pushRow(['CASH FLOW STATEMENT', this.getFyBadgeLabel(d.fy)]);
+        pushRow(['Book Name', 'Opening', 'Inflow', 'Outflow', 'Net Change', 'Closing Balance']);
+        (d.bookSummary || []).forEach((r) => pushRow([r.bookName, r.opening, r.inflow, r.outflow, r.netChange, r.closing]));
+      } else if (m.tab === 'staff_fund') {
+        pushRow(['NO', 'FUND DATE', 'STAFF ID', 'NAME', 'POSITION', 'BONUS BALANCE', 'FUND BALANCE', 'TOTAL', 'STATUS']);
+        (m.data || []).forEach((r) => pushRow([r.no, r.fundDate, r.staffId, r.name, r.position, r.bonusBalance, r.fundBalance, r.totalBalances, r.status]));
+      }
+
+      const name = `report_${m.tab}_${(Utils.getMMTDateString ? Utils.getMMTDateString() : new Date().toISOString().slice(0, 10))}.csv`;
       if (Utils.downloadCsvFile) Utils.downloadCsvFile(name, lines.join('\n'));
     }
+  };
+
+  /* ==========================================================================
+   * REPORTS FILTER HOOKS
+   * ========================================================================== */
+  function syncReportsQuickDateButtons() {
+    ['all', 'today', 'month'].forEach((m) => {
+      const btn = document.getElementById(`rep-qdate-${m}`);
+      if (btn) btn.className = m === Center.state.dateMode ? 'g-qdate-btn is-active' : 'g-qdate-btn';
+    });
+    const customBtn = document.getElementById('rep-qdate-custom-btn');
+    if (customBtn) customBtn.className = Center.state.dateMode === 'custom' ? 'g-qdate-btn is-active' : 'g-qdate-btn';
+  }
+
+  window.setQuickDateReports = function (mode) {
+    Center.state.dateMode = mode;
+    const fromEl = document.getElementById('rep-start-date');
+    const toEl = document.getElementById('rep-end-date');
+    const pop = document.getElementById('rep-custom-date-popover');
+    if (pop) pop.style.display = 'none';
+
+    const todayStr = Utils.getMMTDateString ? Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
+
+    if (mode === 'today') {
+      Center.state.dateFrom = todayStr;
+      Center.state.dateTo = todayStr;
+      if (fromEl) fromEl.value = todayStr;
+      if (toEl) toEl.value = todayStr;
+    } else if (mode === 'month') {
+      const [y, m] = todayStr.split('-').map(Number);
+      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const mm = String(m).padStart(2, '0');
+      Center.state.dateFrom = `${y}-${mm}-01`;
+      Center.state.dateTo = `${y}-${mm}-${String(lastDay).padStart(2, '0')}`;
+      if (fromEl) fromEl.value = Center.state.dateFrom;
+      if (toEl) toEl.value = Center.state.dateTo;
+    } else {
+      Center.state.dateFrom = '';
+      Center.state.dateTo = '';
+      Center.state.dateMode = 'all';
+      if (fromEl) fromEl.value = '';
+      if (toEl) toEl.value = '';
+    }
+
+    syncReportsQuickDateButtons();
+    Center.state.financialCache = null;
+    Center.loadActiveReport(false);
+  };
+
+  window.toggleCustomDatePopoverReports = function (e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    const pop = document.getElementById('rep-custom-date-popover');
+    if (!pop) return;
+    pop.style.display = pop.style.display === 'flex' ? 'none' : 'flex';
+  };
+
+  window.onCustomDateChangeReports = function () {
+    const fromEl = document.getElementById('rep-start-date');
+    const toEl = document.getElementById('rep-end-date');
+    Center.state.dateFrom = fromEl?.value || '';
+    Center.state.dateTo = toEl?.value || '';
+    Center.state.dateMode = (Center.state.dateFrom || Center.state.dateTo) ? 'custom' : 'all';
+
+    syncReportsQuickDateButtons();
+    Center.state.financialCache = null;
+    Center.loadActiveReport(false);
+  };
+
+  window.clearDateFilterReports = function () {
+    window.setQuickDateReports('all');
   };
 
   /* ==========================================================================
@@ -658,9 +1471,9 @@
    * ========================================================================== */
   const PANEL_TO_TAB = {
     'panel-report-financial': 'pl',
-    'panel-report-income-detail': 'indetail',
-    'panel-report-monthly-income': 'inrep',
-    'panel-report-student': 'demo',
+    'panel-report-income-detail': 'income_rep',
+    'panel-report-monthly-income': 'income_rep',
+    'panel-report-student': 'pl',
     'panel-report-staff-fund': 'staff_fund'
   };
 
