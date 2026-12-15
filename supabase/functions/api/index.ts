@@ -1,7 +1,7 @@
 // @ts-nocheck
 /**
  * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.1)
- * File: supabase/functions/api/index.ts
+ * File: supabase/functions/api/index.ts 
  */
 
 import { createPgDb } from "./core/pg-db.ts";
