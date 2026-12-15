@@ -1,16 +1,16 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM — REPORTS & DASHBOARD MODULE (V2.1 MODERN CONTROL MATRIX)
+ * GOLDEN ERP SYSTEM — REPORTS & DASHBOARD MODULE (V2.2 MODERN CONTROL MATRIX)
  * File: frontend/js/modules/reports.js
  *
  * Backend actions used (supabase/functions/api):
  *   getDashboardData, getFinancialReportData, getIncomeReportData,
- *   getExpenseReportData, getCashFlowReportData, getFundReportData
+ *   getExpenseReportData, getCashFlowReportData
  *
  * Sub-modules:
  *   1. Dashboard  -> views/dashboard.html
  *   2. Center     -> views/reports.html
- *      (tabs: pl, bs, income_rep, expense_rep, cash_flow, staff_fund)
+ *      (tabs: pl, bs, income_rep, expense_rep, cash_flow)
  * ==============================================================================
  */
 (function (window) {
@@ -211,7 +211,7 @@
         tbody.innerHTML = items.map((it, idx) => `
           <tr class="hover:bg-slate-800/30 transition text-xs">
             <td class="py-2 px-3 text-slate-200">
-              <span class="text-slate-500 font-mono text-[10px] mr-1.5">${idx + 1}.</span>
+              <span class="text-slate-500 font-mono text-[10px]" style="margin-right: 6px;">${idx + 1}.</span>
               ${esc(it.label)}
             </td>
             <td class="py-2 px-3 text-right font-mono font-bold text-teal-300">${money(it.amount)}</td>
@@ -240,9 +240,9 @@
         return `
           <tr class="hover:bg-slate-800/30 transition text-xs">
             <td class="py-2 px-3 text-slate-200">
-              <span class="text-slate-500 font-mono text-[10px] mr-1.5">${idx + 1}.</span>
+              <span class="text-slate-500 font-mono text-[10px]" style="margin-right: 6px;">${idx + 1}.</span>
               ${esc(it.label)}
-              ${isOffice ? '<span class="text-[9px] text-slate-500 ml-1">(Office Exp Book)</span>' : ''}
+              ${isOffice ? '<span class="text-[9px] text-slate-500" style="margin-left: 6px;">(Office Exp Book)</span>' : ''}
             </td>
             <td class="py-2 px-3 text-right font-mono font-bold text-rose-400">${money(it.amount)}</td>
           </tr>
@@ -256,7 +256,7 @@
             <td class="py-2.5 px-3 text-right font-mono text-rose-300">${money(liab.total)}</td>
           </tr>
           <tr class="bg-amber-500/10 font-extrabold border-t border-amber-500/20 text-xs">
-            <td class="py-2.5 px-3 text-amber-300 flex items-center gap-2">
+            <td class="py-2.5 px-3 text-amber-300 flex items-center" style="gap: 8px;">
               <i class="fa-solid fa-wallet text-amber-400 text-xs"></i>
               <span>Student Money Balances</span>
             </td>
@@ -377,7 +377,7 @@
         this.bindEvents();
       }
 
-      const validTabs = ['pl', 'bs', 'income_rep', 'expense_rep', 'cash_flow', 'staff_fund'];
+      const validTabs = ['pl', 'bs', 'income_rep', 'expense_rep', 'cash_flow'];
       const targetTab = validTabs.includes(tabKey) ? tabKey : 'pl';
       return this.switchTab(targetTab);
     },
@@ -407,13 +407,11 @@
           this.state.searchVal = String(e.target.value || '').trim();
           if (this.state.searchTimer) clearTimeout(this.state.searchTimer);
           this.state.searchTimer = setTimeout(() => {
-            if (this.state.activeTab === 'staff_fund') {
-              this.loadActiveReport(false);
-            } else if (this.state.model) {
+            if (this.state.model) {
               const box = document.getElementById('rep-content-container');
               if (box) this.renderCurrentTab(box, this.state.model);
             }
-          }, 220);
+          }, 180);
         });
       }
 
@@ -436,12 +434,13 @@
       this.state.activeTab = tabKey;
       document.querySelectorAll('.rep-nav-tab').forEach((btn) => {
         const isActive = btn.getAttribute('data-tab') === tabKey;
-        btn.className = `rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+        btn.className = `rep-nav-tab w-full px-2.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center whitespace-nowrap ${
           isActive
             ? 'active bg-sky-500/10 text-white shadow-sm'
             : 'text-slate-400 hover:text-white hover:bg-slate-800/30'
         }`;
         btn.style.border = isActive ? '1.5px solid #38bdf8' : 'none';
+        btn.style.gap = '6px';
       });
       return this.loadActiveReport(false);
     },
@@ -507,7 +506,7 @@
     loadActiveReport: async function (forceRefresh = false) {
       const box = document.getElementById('rep-content-container');
       if (!box) return;
-      box.innerHTML = '<div class="text-center py-12 text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Report ပြုစုနေပါသည်...</div>';
+      box.innerHTML = '<div class="text-center py-12 text-slate-500 text-xs"><i class="fa-solid fa-spinner fa-spin" style="margin-right:8px;"></i>Report ပြုစုနေပါသည်...</div>';
       loading(true);
       try {
         const tab = this.state.activeTab;
@@ -532,12 +531,6 @@
             this.ensureKpisLoaded(forceRefresh).catch(() => null)
           ]);
           this.state.model = { tab, data: res.data || {} };
-        } else if (tab === 'staff_fund') {
-          const [res] = await Promise.all([
-            this.call('getFundReportData', { forceRefresh, searchVal: this.state.searchVal }),
-            this.ensureKpisLoaded(forceRefresh).catch(() => null)
-          ]);
-          this.state.model = { tab, data: res.data || [] };
         } else {
           throw new Error('မသိသော report tab');
         }
@@ -546,7 +539,7 @@
       } catch (err) {
         console.error('[Reports:Center] error:', err);
         this.state.model = null;
-        box.innerHTML = `<div class="p-4 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs"><i class="fa-solid fa-triangle-exclamation mr-2"></i>Report ထုတ်ယူရာတွင် အမှား: ${esc(err.message)}</div>`;
+        box.innerHTML = `<div class="p-4 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs"><i class="fa-solid fa-triangle-exclamation" style="margin-right:8px;"></i>Report ထုတ်ယူရာတွင် အမှား: ${esc(err.message)}</div>`;
         toast('ERROR', 'Report Error: ' + err.message);
       } finally {
         loading(false);
@@ -567,7 +560,7 @@
 
     getDateRangeBadge: function () {
       if (!this.state.dateFrom && !this.state.dateTo) return '';
-      return `<span class="ml-2 px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-mono">${esc(this.state.dateFrom || '...')} → ${esc(this.state.dateTo || '...')}</span>`;
+      return `<span style="margin-left:8px;padding:2px 8px;" class="rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-mono">${esc(this.state.dateFrom || '...')} → ${esc(this.state.dateTo || '...')}</span>`;
     },
 
     renderCurrentTab: function (box, model) {
@@ -577,22 +570,21 @@
         case 'income_rep': this.renderIncomeReport(box, model.data); break;
         case 'expense_rep': this.renderExpenseReport(box, model.data); break;
         case 'cash_flow': this.renderCashFlow(box, model.data); break;
-        case 'staff_fund': this.renderStaffFund(box, model.data); break;
         default: break;
       }
     },
 
     /* ------------------------------------------------------------------------
-     * TAB 1: PROFIT & LOSS (P&L)
-     *   I. Revenue (Grouped by Book -> Category)
-     *   II. Expense (Grouped by Book -> Category)
-     *   III. Net Surplus / (Deficit) (Nothing below)
+     * TAB 1: PROFIT & LOSS (P&L) — 3-Column International Accounting Layout
+     *   Col 1: Book / Category (Indented)
+     *   Col 2: Detail (MMK) -> Indented Category amounts
+     *   Col 3: Total (MMK) -> Book Total & Section Total (No duplicate numbers!)
      * ------------------------------------------------------------------------ */
     renderProfitLoss: function (box, d) {
       const pl = d.pl || {};
       const fyLabel = this.getFyBadgeLabel(d.fy);
 
-      const renderBookGroupTable = (books, accentColor, emptyMsg) => {
+      const renderBookGroupTable = (books, accentColor, sectionTotalLabel, sectionTotalVal, emptyMsg) => {
         if (!books || books.length === 0) {
           return `<div class="p-4 rounded-xl border border-slate-800 bg-slate-900/30 text-center text-slate-500 text-xs">${esc(emptyMsg)}</div>`;
         }
@@ -612,20 +604,21 @@
         const rowsHtml = filteredBooks.map((b) => {
           const itemRows = b.items.map((it, idx) => `
             <tr class="border-t border-slate-800/50 hover:bg-slate-800/25 transition">
-              <td class="py-2 pl-6 pr-3 text-slate-200">
-                <span class="text-slate-500 font-mono text-[11px] mr-2">${idx + 1}.</span>
-                ${esc(it.category)}
+              <td style="padding: 8px 16px 8px 34px;" class="text-slate-200">
+                <span class="text-slate-500 font-mono text-[11px]" style="margin-right: 8px;">${idx + 1}.</span>${esc(it.category)}
               </td>
-              <td class="py-2 px-4 text-right font-mono font-semibold text-slate-100 w-48">${money(it.amount)}</td>
+              <td style="width: 170px; padding: 8px 16px; text-align: right;" class="font-mono font-semibold text-slate-200">${money(it.amount)}</td>
+              <td style="width: 170px; padding: 8px 16px; text-align: right;" class="font-mono text-slate-600"></td>
             </tr>
           `).join('');
 
           return `
             <tr class="bg-[#0e172a] border-t border-slate-700/70">
-              <td class="py-2.5 px-4 font-extrabold text-xs uppercase tracking-wide ${accentColor}">
-                <i class="fa-solid fa-book-open mr-2 text-[11px] opacity-80"></i>${esc(b.bookName)}
+              <td style="padding: 10px 16px;" class="font-extrabold text-xs uppercase tracking-wide ${accentColor}">
+                <i class="fa-solid fa-book-open text-[11px]" style="margin-right: 8px; opacity: 0.85;"></i>${esc(b.bookName)}
               </td>
-              <td class="py-2.5 px-4 text-right font-mono font-extrabold text-xs ${accentColor} w-48">${money(b.total)}</td>
+              <td style="width: 170px; padding: 10px 16px; text-align: right;" class="font-mono"></td>
+              <td style="width: 170px; padding: 10px 16px; text-align: right;" class="font-mono font-extrabold text-xs ${accentColor}">${money(b.total)}</td>
             </tr>
             ${itemRows}
           `;
@@ -636,11 +629,18 @@
             <table class="w-full text-xs">
               <thead class="bg-slate-900/80">
                 <tr>
-                  <th class="py-2.5 px-4 text-left text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Book / Category</th>
-                  <th class="py-2.5 px-4 text-right text-[10px] font-extrabold uppercase tracking-wider text-slate-400 w-48">Amount (MMK)</th>
+                  <th style="padding: 10px 16px; text-align: left;" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Book / Category</th>
+                  <th style="width: 170px; padding: 10px 16px; text-align: right;" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Detail (MMK)</th>
+                  <th style="width: 170px; padding: 10px 16px; text-align: right;" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Total (MMK)</th>
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
+              <tfoot>
+                <tr class="bg-[#0e172a] border-t-2 border-slate-700 font-extrabold">
+                  <td colspan="2" style="padding: 10px 16px;" class="text-white">${esc(sectionTotalLabel)}</td>
+                  <td style="width: 170px; padding: 10px 16px; text-align: right;" class="font-mono ${accentColor}">${money(sectionTotalVal)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         `;
@@ -655,7 +655,7 @@
         <div class="space-y-5">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
             <h3 class="text-sm font-black text-white flex items-center">
-              <i class="fa-solid fa-file-invoice-dollar text-emerald-400 mr-2"></i>
+              <i class="fa-solid fa-file-invoice-dollar text-emerald-400" style="margin-right: 8px;"></i>
               Profit &amp; Loss Statement — ${esc(fyLabel)}
               ${this.getDateRangeBadge()}
             </h3>
@@ -664,20 +664,14 @@
 
           <!-- I. REVENUE -->
           <div class="space-y-2">
-            <div class="flex items-center justify-between px-1">
-              <h4 class="text-xs font-black uppercase tracking-wider text-emerald-400">I. Revenue (ဝင်ငွေများ)</h4>
-              <span class="text-xs font-mono font-extrabold text-emerald-400">Total: ${money(totalRev)} MMK</span>
-            </div>
-            ${renderBookGroupTable(pl.revenueBooks || [], 'text-emerald-300', 'ဝင်ငွေမှတ်တမ်း မရှိသေးပါ။')}
+            <h4 class="text-xs font-black uppercase tracking-wider text-emerald-400" style="padding-left: 4px;">I. Revenue (ဝင်ငွေများ)</h4>
+            ${renderBookGroupTable(pl.revenueBooks || [], 'text-emerald-300', 'Total Revenue (ဝင်ငွေ စုစုပေါင်း)', totalRev, 'ဝင်ငွေမှတ်တမ်း မရှိသေးပါ။')}
           </div>
 
           <!-- II. EXPENSE -->
           <div class="space-y-2">
-            <div class="flex items-center justify-between px-1">
-              <h4 class="text-xs font-black uppercase tracking-wider text-rose-400">II. Expense (အသုံးစရိတ်များ)</h4>
-              <span class="text-xs font-mono font-extrabold text-rose-400">Total: ${money(totalExp)} MMK</span>
-            </div>
-            ${renderBookGroupTable(pl.expenseBooks || [], 'text-rose-300', 'အသုံးစရိတ်မှတ်တမ်း မရှိသေးပါ။')}
+            <h4 class="text-xs font-black uppercase tracking-wider text-rose-400" style="padding-left: 4px;">II. Expense (အသုံးစရိတ်များ)</h4>
+            ${renderBookGroupTable(pl.expenseBooks || [], 'text-rose-300', 'Total Expense (အသုံးစရိတ် စုစုပေါင်း)', totalExp, 'အသုံးစရိတ်မှတ်တမ်း မရှိသေးပါ။')}
           </div>
 
           <!-- III. NET SURPLUS / (DEFICIT) -->
@@ -695,16 +689,16 @@
     },
 
     /* ------------------------------------------------------------------------
-     * TAB 2: BALANCE SHEET
-     *   I. Assets (COA Category -> Sub-Category)
-     *   II. Liabilities (COA Category -> Sub-Category)
-     *   III. Net Position (Nothing below)
+     * TAB 2: BALANCE SHEET — 3-Column International Accounting Layout
+     *   Col 1: Category / Sub-Category (Indented 1., 2., 3.)
+     *   Col 2: Detail (MMK) -> Sub-Item Amounts ONLY
+     *   Col 3: Total (MMK) -> Category Total ONLY (No duplicate numbers!)
      * ------------------------------------------------------------------------ */
     renderBalanceSheet: function (box, d) {
       const bs = d.bs || {};
       const fyLabel = this.getFyBadgeLabel(d.fy);
 
-      const renderCoaCategoryGroup = (categories, accentColor, emptyMsg) => {
+      const renderCoaCategoryGroup = (categories, accentColor, sectionTotalLabel, sectionTotalVal, emptyMsg) => {
         if (!categories || categories.length === 0) {
           return `<div class="p-4 rounded-xl border border-slate-800 bg-slate-900/30 text-center text-slate-500 text-xs">${esc(emptyMsg)}</div>`;
         }
@@ -724,21 +718,22 @@
         const rowsHtml = filteredCats.map((c) => {
           const subRows = c.items.map((it, idx) => `
             <tr class="border-t border-slate-800/50 hover:bg-slate-800/25 transition">
-              <td class="py-2 pl-6 pr-3 text-slate-200">
-                <span class="text-slate-500 font-mono text-[11px] mr-2">${idx + 1}.</span>
-                ${esc(it.subCategory)}
-                ${it.accountCode ? `<span class="ml-2 text-[10px] font-mono text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded">${esc(it.accountCode)}</span>` : ''}
+              <td style="padding: 8px 16px 8px 34px;" class="text-slate-200">
+                <span class="text-slate-500 font-mono text-[11px]" style="margin-right: 8px;">${idx + 1}.</span>${esc(it.subCategory)}
+                ${it.accountCode ? `<span style="margin-left: 8px; padding: 1px 6px;" class="text-[10px] font-mono text-indigo-300 bg-indigo-500/10 rounded">${esc(it.accountCode)}</span>` : ''}
               </td>
-              <td class="py-2 px-4 text-right font-mono font-semibold text-slate-100 w-48">${money(it.amount)}</td>
+              <td style="width: 170px; padding: 8px 16px; text-align: right;" class="font-mono font-semibold text-slate-200">${money(it.amount)}</td>
+              <td style="width: 170px; padding: 8px 16px; text-align: right;" class="font-mono"></td>
             </tr>
           `).join('');
 
           return `
             <tr class="bg-[#0e172a] border-t border-slate-700/70">
-              <td class="py-2.5 px-4 font-extrabold text-xs uppercase tracking-wide ${accentColor}">
-                <i class="fa-solid fa-folder-open mr-2 text-[11px] opacity-80"></i>${esc(c.category)}
+              <td style="padding: 10px 16px;" class="font-extrabold text-xs uppercase tracking-wide ${accentColor}">
+                <i class="fa-solid fa-folder-open text-[11px]" style="margin-right: 8px; opacity: 0.85;"></i>${esc(c.category)}
               </td>
-              <td class="py-2.5 px-4 text-right font-mono font-extrabold text-xs ${accentColor} w-48">${money(c.total)}</td>
+              <td style="width: 170px; padding: 10px 16px; text-align: right;" class="font-mono"></td>
+              <td style="width: 170px; padding: 10px 16px; text-align: right;" class="font-mono font-extrabold text-xs ${accentColor}">${money(c.total)}</td>
             </tr>
             ${subRows}
           `;
@@ -749,11 +744,18 @@
             <table class="w-full text-xs">
               <thead class="bg-slate-900/80">
                 <tr>
-                  <th class="py-2.5 px-4 text-left text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Category / Sub-Category</th>
-                  <th class="py-2.5 px-4 text-right text-[10px] font-extrabold uppercase tracking-wider text-slate-400 w-48">Amount (MMK)</th>
+                  <th style="padding: 10px 16px; text-align: left;" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Category / Sub-Category</th>
+                  <th style="width: 170px; padding: 10px 16px; text-align: right;" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Detail (MMK)</th>
+                  <th style="width: 170px; padding: 10px 16px; text-align: right;" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Total (MMK)</th>
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
+              <tfoot>
+                <tr class="bg-[#0e172a] border-t-2 border-slate-700 font-extrabold">
+                  <td colspan="2" style="padding: 10px 16px;" class="text-white">${esc(sectionTotalLabel)}</td>
+                  <td style="width: 170px; padding: 10px 16px; text-align: right;" class="font-mono ${accentColor}">${money(sectionTotalVal)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         `;
@@ -768,7 +770,7 @@
         <div class="space-y-5">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
             <h3 class="text-sm font-black text-white flex items-center">
-              <i class="fa-solid fa-building-columns text-indigo-400 mr-2"></i>
+              <i class="fa-solid fa-building-columns text-indigo-400" style="margin-right: 8px;"></i>
               Balance Sheet (Financial Position) — ${esc(fyLabel)}
               ${this.getDateRangeBadge()}
             </h3>
@@ -777,20 +779,14 @@
 
           <!-- I. ASSETS -->
           <div class="space-y-2">
-            <div class="flex items-center justify-between px-1">
-              <h4 class="text-xs font-black uppercase tracking-wider text-sky-400">I. Assets (ပိုင်ဆိုင်မှုများ)</h4>
-              <span class="text-xs font-mono font-extrabold text-sky-400">Total: ${money(totAssets)} MMK</span>
-            </div>
-            ${renderCoaCategoryGroup(bs.assetCategories || [], 'text-sky-300', 'Asset စာရင်း မရှိသေးပါ။')}
+            <h4 class="text-xs font-black uppercase tracking-wider text-sky-400" style="padding-left: 4px;">I. Assets (ပိုင်ဆိုင်မှုများ)</h4>
+            ${renderCoaCategoryGroup(bs.assetCategories || [], 'text-sky-300', 'Total Assets (ပိုင်ဆိုင်မှု စုစုပေါင်း)', totAssets, 'Asset စာရင်း မရှိသေးပါ။')}
           </div>
 
           <!-- II. LIABILITIES -->
           <div class="space-y-2">
-            <div class="flex items-center justify-between px-1">
-              <h4 class="text-xs font-black uppercase tracking-wider text-amber-400">II. Liabilities (ပေးရန်တာဝန်များ)</h4>
-              <span class="text-xs font-mono font-extrabold text-amber-400">Total: ${money(totLiab)} MMK</span>
-            </div>
-            ${renderCoaCategoryGroup(bs.liabilityCategories || [], 'text-amber-300', 'Liability စာရင်း မရှိသေးပါ။')}
+            <h4 class="text-xs font-black uppercase tracking-wider text-amber-400" style="padding-left: 4px;">II. Liabilities (ပေးရန်တာဝန်များ)</h4>
+            ${renderCoaCategoryGroup(bs.liabilityCategories || [], 'text-amber-300', 'Total Liabilities (ပေးရန်တာဝန် စုစုပေါင်း)', totLiab, 'Liability စာရင်း မရှိသေးပါ။')}
           </div>
 
           <!-- III. NET POSITION -->
@@ -809,9 +805,6 @@
 
     /* ------------------------------------------------------------------------
      * TAB 3: INCOME REPORT (3 FORMATS ACROSS ALL MAIN BOOKS)
-     *   1. By Book -> Category -> Sub-Category
-     *   2. By Category & By Sub-Category Summary
-     *   3. By Class (Student Fees)
      * ------------------------------------------------------------------------ */
     renderIncomeReport: function (box, d) {
       const fyLabel = this.getFyBadgeLabel(d.fy);
@@ -820,7 +813,6 @@
       const bySub = (d.bySubCategory || []).filter((r) => this.matchesSearch(r.subCategory));
       const byClass = (d.byClass || []).filter((r) => this.matchesSearch(r.className));
 
-      // Format 1: Book -> Category -> Sub-Category
       const filteredBooks = byBook.map((b) => {
         const bMatch = this.matchesSearch(b.bookName, b.bookCode);
         const categories = (b.categories || []).map((c) => {
@@ -836,34 +828,40 @@
       const bookHtml = filteredBooks.length === 0
         ? '<div class="p-4 rounded-xl border border-slate-800 text-center text-slate-500 text-xs">ဒေတာ မရှိပါ။</div>'
         : filteredBooks.map((b) => {
-            const rows = b.categories.map((c) => {
-              const subRows = c.items.map((it) => `
-                <tr class="border-t border-slate-800/40 hover:bg-slate-800/20">
-                  <td class="py-1.5 pl-10 pr-3 text-slate-300">
-                    ${esc(it.subCategory)}
-                    ${it.accountCode ? `<span class="ml-2 text-[10px] font-mono text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded">${esc(it.accountCode)}</span>` : ''}
-                  </td>
-                  <td class="py-1.5 px-4 text-right font-mono text-slate-200 w-44">${money(it.amount)}</td>
-                </tr>
-              `).join('');
-              return `
-                <tr class="bg-slate-900/50 border-t border-slate-800">
-                  <td class="py-2 pl-5 pr-3 font-bold text-slate-100">${esc(c.category)}</td>
-                  <td class="py-2 px-4 text-right font-mono font-bold text-emerald-300 w-44">${money(c.total)}</td>
-                </tr>
-                ${subRows}
-              `;
-            }).join('');
+            const flatItems = [];
+            b.categories.forEach((c) => {
+              (c.items || []).forEach((it) => {
+                const sub = String(it.subCategory || '').trim();
+                const isGeneric = !sub || sub.toLowerCase() === 'general' || sub.toLowerCase() === c.category.toLowerCase();
+                flatItems.push({
+                  label: isGeneric ? c.category : `${c.category} — ${sub}`,
+                  accountCode: it.accountCode,
+                  amount: it.amount
+                });
+              });
+            });
+
+            const rows = flatItems.map((it, idx) => `
+              <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
+                <td style="padding: 8px 16px 8px 34px;" class="text-slate-200">
+                  <span class="text-slate-500 font-mono text-[11px]" style="margin-right: 8px;">${idx + 1}.</span>${esc(it.label)}
+                  ${it.accountCode ? `<span style="margin-left: 8px; padding: 1px 6px;" class="text-[10px] font-mono text-indigo-300 bg-indigo-500/10 rounded">${esc(it.accountCode)}</span>` : ''}
+                </td>
+                <td style="width: 170px; padding: 8px 16px; text-align: right;" class="font-mono font-semibold text-slate-200">${money(it.amount)}</td>
+                <td style="width: 170px; padding: 8px 16px; text-align: right;" class="font-mono"></td>
+              </tr>
+            `).join('');
 
             return `
               <div class="overflow-x-auto rounded-xl border border-slate-800 mb-3">
                 <table class="w-full text-xs">
-                  <thead>
-                    <tr class="bg-[#0e172a] border-b border-slate-700">
-                      <th class="py-2.5 px-4 text-left font-black text-emerald-300 uppercase tracking-wide">
-                        <i class="fa-solid fa-book mr-2 text-[11px]"></i>${esc(b.bookName)}
+                  <thead class="bg-[#0e172a]">
+                    <tr>
+                      <th style="padding: 10px 16px; text-align: left;" class="font-black text-emerald-300 uppercase tracking-wide">
+                        <i class="fa-solid fa-book text-[11px]" style="margin-right: 8px;"></i>${esc(b.bookName)}
                       </th>
-                      <th class="py-2.5 px-4 text-right font-mono font-black text-emerald-300 w-44">${money(b.total)} MMK</th>
+                      <th style="width: 170px; padding: 10px 16px; text-align: right;" class="text-[10px] font-extrabold uppercase text-slate-400">Detail (MMK)</th>
+                      <th style="width: 170px; padding: 10px 16px; text-align: right;" class="font-mono font-black text-emerald-300">${money(b.total)} MMK</th>
                     </tr>
                   </thead>
                   <tbody>${rows}</tbody>
@@ -872,11 +870,9 @@
             `;
           }).join('');
 
-      // Format 2: Category & Sub-Category Summaries
       const catSumTotal = byCat.reduce((s, r) => s + num(r.amount), 0);
       const subSumTotal = bySub.reduce((s, r) => s + num(r.amount), 0);
 
-      // Format 3: By Class
       const classTot = byClass.reduce((a, r) => ({
         reg: a.reg + num(r.registration),
         srv: a.srv + num(r.services),
@@ -890,14 +886,14 @@
         <div class="space-y-6">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
             <h3 class="text-sm font-black text-white flex items-center">
-              <i class="fa-solid fa-chart-pie text-sky-400 mr-2"></i>
+              <i class="fa-solid fa-chart-pie text-sky-400" style="margin-right: 8px;"></i>
               Income Report (3 Views) — ${esc(fyLabel)}
               ${this.getDateRangeBadge()}
             </h3>
             <span class="text-xs font-mono font-extrabold text-emerald-400">Total Revenue: ${money(d.totalIncome)} MMK</span>
           </div>
 
-          <!-- 1. By Book -> Category -> Sub-Category -->
+          <!-- 1. By Book -> Category & Sub-Category -->
           <div class="space-y-2">
             <h4 class="text-xs font-black uppercase tracking-wider text-sky-300">1. Income by Book, Category &amp; Sub-Category</h4>
             ${bookHtml}
@@ -911,22 +907,22 @@
                 <table class="w-full text-xs">
                   <thead class="bg-[#0e172a]">
                     <tr>
-                      <th class="py-2.5 px-4 text-left text-[10px] font-extrabold uppercase text-slate-400">By Category</th>
-                      <th class="py-2.5 px-4 text-right text-[10px] font-extrabold uppercase text-slate-400 w-40">Amount (MMK)</th>
+                      <th style="padding: 10px 16px; text-align: left;" class="text-[10px] font-extrabold uppercase text-slate-400">By Category</th>
+                      <th style="width: 160px; padding: 10px 16px; text-align: right;" class="text-[10px] font-extrabold uppercase text-slate-400">Amount (MMK)</th>
                     </tr>
                   </thead>
                   <tbody>
                     ${byCat.map((r, i) => `
                       <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
-                        <td class="py-2 px-4 text-slate-200"><span class="text-slate-500 font-mono mr-2">${i + 1}.</span>${esc(r.category)}</td>
-                        <td class="py-2 px-4 text-right font-mono font-semibold text-emerald-300">${money(r.amount)}</td>
+                        <td style="padding: 8px 16px;" class="text-slate-200"><span class="text-slate-500 font-mono" style="margin-right: 8px;">${i + 1}.</span>${esc(r.category)}</td>
+                        <td style="padding: 8px 16px; text-align: right;" class="font-mono font-semibold text-emerald-300">${money(r.amount)}</td>
                       </tr>
                     `).join('') || '<tr><td colspan="2" class="py-4 text-center text-slate-500">ဒေတာ မရှိပါ။</td></tr>'}
                   </tbody>
                   <tfoot>
                     <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
-                      <td class="py-2.5 px-4 text-white">Total</td>
-                      <td class="py-2.5 px-4 text-right font-mono text-emerald-400">${money(catSumTotal)}</td>
+                      <td style="padding: 10px 16px;" class="text-white">Total</td>
+                      <td style="padding: 10px 16px; text-align: right;" class="font-mono text-emerald-400">${money(catSumTotal)}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -936,22 +932,22 @@
                 <table class="w-full text-xs">
                   <thead class="bg-[#0e172a]">
                     <tr>
-                      <th class="py-2.5 px-4 text-left text-[10px] font-extrabold uppercase text-slate-400">By Sub-Category</th>
-                      <th class="py-2.5 px-4 text-right text-[10px] font-extrabold uppercase text-slate-400 w-40">Amount (MMK)</th>
+                      <th style="padding: 10px 16px; text-align: left;" class="text-[10px] font-extrabold uppercase text-slate-400">By Sub-Category</th>
+                      <th style="width: 160px; padding: 10px 16px; text-align: right;" class="text-[10px] font-extrabold uppercase text-slate-400">Amount (MMK)</th>
                     </tr>
                   </thead>
                   <tbody>
                     ${bySub.map((r, i) => `
                       <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
-                        <td class="py-2 px-4 text-slate-200"><span class="text-slate-500 font-mono mr-2">${i + 1}.</span>${esc(r.subCategory)}</td>
-                        <td class="py-2 px-4 text-right font-mono font-semibold text-sky-300">${money(r.amount)}</td>
+                        <td style="padding: 8px 16px;" class="text-slate-200"><span class="text-slate-500 font-mono" style="margin-right: 8px;">${i + 1}.</span>${esc(r.subCategory)}</td>
+                        <td style="padding: 8px 16px; text-align: right;" class="font-mono font-semibold text-sky-300">${money(r.amount)}</td>
                       </tr>
                     `).join('') || '<tr><td colspan="2" class="py-4 text-center text-slate-500">ဒေတာ မရှိပါ။</td></tr>'}
                   </tbody>
                   <tfoot>
                     <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
-                      <td class="py-2.5 px-4 text-white">Total</td>
-                      <td class="py-2.5 px-4 text-right font-mono text-sky-400">${money(subSumTotal)}</td>
+                      <td style="padding: 10px 16px;" class="text-white">Total</td>
+                      <td style="padding: 10px 16px; text-align: right;" class="font-mono text-sky-400">${money(subSumTotal)}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -966,39 +962,39 @@
               <table class="w-full text-xs">
                 <thead class="bg-[#0e172a]">
                   <tr>
-                    <th class="py-2.5 px-3 text-center text-[10px] font-extrabold uppercase text-slate-400 w-12">NO</th>
-                    <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">CLASS</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Registration</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Services</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Ferry</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Night Study</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Others</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-emerald-300">TOTAL</th>
+                    <th style="width: 48px; padding: 10px 12px; text-align: center;" class="text-[10px] font-extrabold uppercase text-slate-400">NO</th>
+                    <th style="padding: 10px 12px; text-align: left;" class="text-[10px] font-extrabold uppercase text-slate-400">CLASS</th>
+                    <th style="padding: 10px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-slate-400">Registration</th>
+                    <th style="padding: 10px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-slate-400">Services</th>
+                    <th style="padding: 10px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-slate-400">Ferry</th>
+                    <th style="padding: 10px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-slate-400">Night Study</th>
+                    <th style="padding: 10px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-slate-400">Others</th>
+                    <th style="padding: 10px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-emerald-300">TOTAL</th>
                   </tr>
                 </thead>
                 <tbody>
                   ${byClass.map((r, i) => `
                     <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
-                      <td class="py-2 px-3 text-center font-mono text-slate-500">${i + 1}</td>
-                      <td class="py-2 px-3 font-bold text-slate-100">${esc(r.className)}</td>
-                      <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.registration)}</td>
-                      <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.services)}</td>
-                      <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.ferry)}</td>
-                      <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.nightStudy)}</td>
-                      <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.others)}</td>
-                      <td class="py-2 px-3 text-right font-mono font-bold text-emerald-300">${money(r.total)}</td>
+                      <td style="padding: 8px 12px; text-align: center;" class="font-mono text-slate-500">${i + 1}</td>
+                      <td style="padding: 8px 12px;" class="font-bold text-slate-100">${esc(r.className)}</td>
+                      <td style="padding: 8px 12px; text-align: right;" class="font-mono text-slate-300">${money(r.registration)}</td>
+                      <td style="padding: 8px 12px; text-align: right;" class="font-mono text-slate-300">${money(r.services)}</td>
+                      <td style="padding: 8px 12px; text-align: right;" class="font-mono text-slate-300">${money(r.ferry)}</td>
+                      <td style="padding: 8px 12px; text-align: right;" class="font-mono text-slate-300">${money(r.nightStudy)}</td>
+                      <td style="padding: 8px 12px; text-align: right;" class="font-mono text-slate-300">${money(r.others)}</td>
+                      <td style="padding: 8px 12px; text-align: right;" class="font-mono font-bold text-emerald-300">${money(r.total)}</td>
                     </tr>
                   `).join('') || '<tr><td colspan="8" class="py-4 text-center text-slate-500">Class အလိုက် ဝင်ငွေဒေတာ မရှိပါ။</td></tr>'}
                 </tbody>
                 <tfoot>
                   <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
-                    <td class="py-2.5 px-3 text-center text-white" colspan="2">Total</td>
-                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(classTot.reg)}</td>
-                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(classTot.srv)}</td>
-                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(classTot.fer)}</td>
-                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(classTot.ngt)}</td>
-                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(classTot.oth)}</td>
-                    <td class="py-2.5 px-3 text-right font-mono text-emerald-400">${money(classTot.tot)}</td>
+                    <td style="padding: 10px 12px; text-align: center;" class="text-white" colspan="2">Total</td>
+                    <td style="padding: 10px 12px; text-align: right;" class="font-mono text-white">${money(classTot.reg)}</td>
+                    <td style="padding: 10px 12px; text-align: right;" class="font-mono text-white">${money(classTot.srv)}</td>
+                    <td style="padding: 10px 12px; text-align: right;" class="font-mono text-white">${money(classTot.fer)}</td>
+                    <td style="padding: 10px 12px; text-align: right;" class="font-mono text-white">${money(classTot.ngt)}</td>
+                    <td style="padding: 10px 12px; text-align: right;" class="font-mono text-white">${money(classTot.oth)}</td>
+                    <td style="padding: 10px 12px; text-align: right;" class="font-mono text-emerald-400">${money(classTot.tot)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -1009,7 +1005,7 @@
     },
 
     /* ------------------------------------------------------------------------
-     * TAB 4: EXPENSE REPORT (PER BOOK -> CATEGORY -> SUB-CATEGORY DETAIL)
+     * TAB 4: EXPENSE REPORT — Book Header + Indented 1, 2, 3 Flat List (3-Column)
      * ------------------------------------------------------------------------ */
     renderExpenseReport: function (box, d) {
       const fyLabel = this.getFyBadgeLabel(d.fy);
@@ -1017,62 +1013,63 @@
 
       const filteredBooks = byBook.map((b) => {
         const bMatch = this.matchesSearch(b.bookName, b.bookCode);
-        const categories = (b.categories || []).map((c) => {
-          const cMatch = bMatch || this.matchesSearch(c.category);
-          const items = cMatch
-            ? (c.items || [])
-            : (c.items || []).filter((it) => this.matchesSearch(it.subCategory, it.accountCode));
-          return { ...c, items };
-        }).filter((c) => c.items.length > 0);
-        return { ...b, categories };
-      }).filter((b) => b.categories.length > 0);
+        const items = bMatch
+          ? (b.items || [])
+          : (b.items || []).filter((it) => this.matchesSearch(it.label, it.category, it.subCategory, it.accountCode));
+        return { ...b, items };
+      }).filter((b) => b.items.length > 0);
 
       const booksHtml = filteredBooks.length === 0
         ? '<div class="p-6 rounded-xl border border-slate-800 text-center text-slate-500 text-xs">အသုံးစရိတ် မှတ်တမ်း မရှိပါ။</div>'
-        : filteredBooks.map((b) => {
-            const catRows = b.categories.map((c) => {
-              const subRows = c.items.map((it, idx) => `
-                <tr class="border-t border-slate-800/40 hover:bg-slate-800/20">
-                  <td class="py-1.5 pl-10 pr-3 text-slate-300">
-                    <span class="text-slate-500 font-mono text-[11px] mr-2">${idx + 1}.</span>
-                    ${esc(it.subCategory)}
-                    ${it.accountCode ? `<span class="ml-2 text-[10px] font-mono text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded">${esc(it.accountCode)}</span>` : ''}
-                  </td>
-                  <td class="py-1.5 px-4 text-right font-mono text-slate-200 w-44">${money(it.amount)}</td>
+        : `<div class="overflow-x-auto rounded-xl border border-slate-800">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-900/80">
+                <tr>
+                  <th style="padding: 10px 16px; text-align: left;" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Book / Expense Account</th>
+                  <th style="width: 170px; padding: 10px 16px; text-align: right;" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Detail (MMK)</th>
+                  <th style="width: 170px; padding: 10px 16px; text-align: right;" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Total (MMK)</th>
                 </tr>
-              `).join('');
-              return `
-                <tr class="bg-slate-900/50 border-t border-slate-800">
-                  <td class="py-2 pl-5 pr-3 font-bold text-slate-100">${esc(c.category)}</td>
-                  <td class="py-2 px-4 text-right font-mono font-bold text-rose-300 w-44">${money(c.total)}</td>
-                </tr>
-                ${subRows}
-              `;
-            }).join('');
-
-            return `
-              <div class="overflow-x-auto rounded-xl border border-slate-800">
-                <table class="w-full text-xs">
-                  <thead>
-                    <tr class="bg-[#0e172a] border-b border-slate-700">
-                      <th class="py-2.5 px-4 text-left font-black text-rose-300 uppercase tracking-wide">
-                        <i class="fa-solid fa-book mr-2 text-[11px]"></i>${esc(b.bookName)}
-                      </th>
-                      <th class="py-2.5 px-4 text-right font-mono font-black text-rose-300 w-44">${money(b.total)} MMK</th>
+              </thead>
+              <tbody>
+                ${filteredBooks.map((b) => {
+                  const itemRows = b.items.map((it, idx) => `
+                    <tr class="border-t border-slate-800/50 hover:bg-slate-800/25 transition">
+                      <td style="padding: 8px 16px 8px 34px;" class="text-slate-200">
+                        <span class="text-slate-500 font-mono text-[11px]" style="margin-right: 8px;">${idx + 1}.</span>${esc(it.label)}
+                        ${it.accountCode ? `<span style="margin-left: 8px; padding: 1px 6px;" class="text-[10px] font-mono text-indigo-300 bg-indigo-500/10 rounded">${esc(it.accountCode)}</span>` : ''}
+                      </td>
+                      <td style="width: 170px; padding: 8px 16px; text-align: right;" class="font-mono font-semibold text-slate-200">${money(it.amount)}</td>
+                      <td style="width: 170px; padding: 8px 16px; text-align: right;" class="font-mono"></td>
                     </tr>
-                  </thead>
-                  <tbody>${catRows}</tbody>
-                </table>
-              </div>
-            `;
-          }).join('');
+                  `).join('');
+
+                  return `
+                    <tr class="bg-[#0e172a] border-t border-slate-700/70">
+                      <td style="padding: 10px 16px;" class="font-extrabold text-xs uppercase tracking-wide text-rose-300">
+                        <i class="fa-solid fa-book text-[11px]" style="margin-right: 8px; opacity: 0.85;"></i>${esc(b.bookName)}
+                      </td>
+                      <td style="width: 170px; padding: 10px 16px; text-align: right;" class="font-mono"></td>
+                      <td style="width: 170px; padding: 10px 16px; text-align: right;" class="font-mono font-extrabold text-xs text-rose-300">${money(b.total)}</td>
+                    </tr>
+                    ${itemRows}
+                  `;
+                }).join('')}
+              </tbody>
+              <tfoot>
+                <tr class="bg-[#0e172a] border-t-2 border-slate-700 font-extrabold">
+                  <td colspan="2" style="padding: 10px 16px;" class="text-white">Total Expense (စုစုပေါင်း အသုံးစရိတ်)</td>
+                  <td style="width: 170px; padding: 10px 16px; text-align: right;" class="font-mono text-rose-400">${money(d.totalExpense)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>`;
 
       box.innerHTML = `
         <div class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
             <h3 class="text-sm font-black text-white flex items-center">
-              <i class="fa-solid fa-receipt text-rose-400 mr-2"></i>
-              Expense Report (By Book &amp; Sub-Category) — ${esc(fyLabel)}
+              <i class="fa-solid fa-receipt text-rose-400" style="margin-right: 8px;"></i>
+              Expense Report (By Book) — ${esc(fyLabel)}
               ${this.getDateRangeBadge()}
             </h3>
             <span class="text-xs font-mono font-extrabold text-rose-400">Total Expense: ${money(d.totalExpense)} MMK</span>
@@ -1083,7 +1080,7 @@
     },
 
     /* ------------------------------------------------------------------------
-     * TAB 5: CASH FLOW STATEMENT
+     * TAB 5: CASH FLOW STATEMENT (Main 5 Books Only — NO Cashier, NO Vault)
      * ------------------------------------------------------------------------ */
     renderCashFlow: function (box, d) {
       const fyLabel = this.getFyBadgeLabel(d.fy);
@@ -1102,11 +1099,11 @@
         <div class="space-y-5">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
             <h3 class="text-sm font-black text-white flex items-center">
-              <i class="fa-solid fa-water text-cyan-400 mr-2"></i>
+              <i class="fa-solid fa-water text-cyan-400" style="margin-right: 8px;"></i>
               Cash Flow Statement — ${esc(fyLabel)}
               ${this.getDateRangeBadge()}
             </h3>
-            <span class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Main Books &amp; Vault Only</span>
+            <span class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Main 5 Books Only</span>
           </div>
 
           <!-- Summary Strip -->
@@ -1140,37 +1137,37 @@
               <table class="w-full text-xs">
                 <thead class="bg-[#0e172a]">
                   <tr>
-                    <th class="py-2.5 px-4 text-left text-[10px] font-extrabold uppercase text-slate-400">Book Name</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-slate-400">Opening</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-emerald-400">Inflow (+)</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-rose-400">Outflow (−)</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-indigo-300">Net Change</th>
-                    <th class="py-2.5 px-4 text-right text-[10px] font-extrabold uppercase text-cyan-300">Closing Balance</th>
+                    <th style="padding: 10px 16px; text-align: left;" class="text-[10px] font-extrabold uppercase text-slate-400">Book Name</th>
+                    <th style="padding: 10px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-slate-400">Opening</th>
+                    <th style="padding: 10px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-emerald-400">Inflow (+)</th>
+                    <th style="padding: 10px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-rose-400">Outflow (−)</th>
+                    <th style="padding: 10px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-indigo-300">Net Change</th>
+                    <th style="padding: 10px 16px; text-align: right;" class="text-[10px] font-extrabold uppercase text-cyan-300">Closing Balance</th>
                   </tr>
                 </thead>
                 <tbody>
-                  ${books.map((r) => {
+                  ${books.map((r, i) => {
                     const nc = num(r.netChange);
                     return `
                       <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
-                        <td class="py-2 px-4 font-bold text-slate-100">${esc(r.bookName)}</td>
-                        <td class="py-2 px-3 text-right font-mono text-slate-300">${money(r.opening)}</td>
-                        <td class="py-2 px-3 text-right font-mono text-emerald-400 font-semibold">${money(r.inflow)}</td>
-                        <td class="py-2 px-3 text-right font-mono text-rose-400 font-semibold">${money(r.outflow)}</td>
-                        <td class="py-2 px-3 text-right font-mono font-bold ${nc >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${nc < 0 ? '-' : ''}${money(Math.abs(nc))}</td>
-                        <td class="py-2 px-4 text-right font-mono font-extrabold text-cyan-300">${money(r.closing)}</td>
+                        <td style="padding: 8px 16px;" class="font-bold text-slate-100"><span class="text-slate-500 font-mono" style="margin-right: 8px;">${i + 1}.</span>${esc(r.bookName)}</td>
+                        <td style="padding: 8px 12px; text-align: right;" class="font-mono text-slate-300">${money(r.opening)}</td>
+                        <td style="padding: 8px 12px; text-align: right;" class="font-mono text-emerald-400 font-semibold">${money(r.inflow)}</td>
+                        <td style="padding: 8px 12px; text-align: right;" class="font-mono text-rose-400 font-semibold">${money(r.outflow)}</td>
+                        <td style="padding: 8px 12px; text-align: right;" class="font-mono font-bold ${nc >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${nc < 0 ? '-' : ''}${money(Math.abs(nc))}</td>
+                        <td style="padding: 8px 16px; text-align: right;" class="font-mono font-extrabold text-cyan-300">${money(r.closing)}</td>
                       </tr>
                     `;
                   }).join('')}
                 </tbody>
                 <tfoot>
                   <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
-                    <td class="py-2.5 px-4 text-white">Total</td>
-                    <td class="py-2.5 px-3 text-right font-mono text-white">${money(s.totalOpening)}</td>
-                    <td class="py-2.5 px-3 text-right font-mono text-emerald-400">${money(s.totalInflow)}</td>
-                    <td class="py-2.5 px-3 text-right font-mono text-rose-400">${money(s.totalOutflow)}</td>
-                    <td class="py-2.5 px-3 text-right font-mono ${netCfColor}">${netCf < 0 ? '-' : ''}${money(Math.abs(netCf))}</td>
-                    <td class="py-2.5 px-4 text-right font-mono text-cyan-300">${money(s.totalClosing)}</td>
+                    <td style="padding: 10px 16px;" class="text-white">Total</td>
+                    <td style="padding: 10px 12px; text-align: right;" class="font-mono text-white">${money(s.totalOpening)}</td>
+                    <td style="padding: 10px 12px; text-align: right;" class="font-mono text-emerald-400">${money(s.totalInflow)}</td>
+                    <td style="padding: 10px 12px; text-align: right;" class="font-mono text-rose-400">${money(s.totalOutflow)}</td>
+                    <td style="padding: 10px 12px; text-align: right;" class="font-mono ${netCfColor}">${netCf < 0 ? '-' : ''}${money(Math.abs(netCf))}</td>
+                    <td style="padding: 10px 16px; text-align: right;" class="font-mono text-cyan-300">${money(s.totalClosing)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -1185,24 +1182,24 @@
                 <table class="w-full text-xs">
                   <thead class="bg-[#0e172a]">
                     <tr>
-                      <th class="py-2 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">Book</th>
-                      <th class="py-2 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">Category / Sub-Category</th>
-                      <th class="py-2 px-3 text-right text-[10px] font-extrabold uppercase text-emerald-400">Inflow (MMK)</th>
+                      <th style="padding: 8px 12px; text-align: left;" class="text-[10px] font-extrabold uppercase text-slate-400">Book</th>
+                      <th style="padding: 8px 12px; text-align: left;" class="text-[10px] font-extrabold uppercase text-slate-400">Category / Sub-Category</th>
+                      <th style="padding: 8px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-emerald-400">Inflow (MMK)</th>
                     </tr>
                   </thead>
                   <tbody>
                     ${inflows.map((r) => `
                       <tr class="border-t border-slate-800/40 hover:bg-slate-800/20">
-                        <td class="py-1.5 px-3 text-slate-400 whitespace-nowrap">${esc(r.bookName)}</td>
-                        <td class="py-1.5 px-3 text-slate-200">${esc(r.category)} <span class="text-slate-500">· ${esc(r.subCategory)}</span></td>
-                        <td class="py-1.5 px-3 text-right font-mono font-semibold text-emerald-300">${money(r.amount)}</td>
+                        <td style="padding: 6px 12px;" class="text-slate-400 whitespace-nowrap">${esc(r.bookName)}</td>
+                        <td style="padding: 6px 12px;" class="text-slate-200">${esc(r.category)} <span class="text-slate-500">· ${esc(r.subCategory)}</span></td>
+                        <td style="padding: 6px 12px; text-align: right;" class="font-mono font-semibold text-emerald-300">${money(r.amount)}</td>
                       </tr>
                     `).join('') || '<tr><td colspan="3" class="py-4 text-center text-slate-500">Inflow မရှိပါ။</td></tr>'}
                   </tbody>
                   <tfoot>
                     <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
-                      <td colspan="2" class="py-2 px-3 text-white">Total Activity Inflow</td>
-                      <td class="py-2 px-3 text-right font-mono text-emerald-400">${money(totInflowAct)}</td>
+                      <td colspan="2" style="padding: 8px 12px;" class="text-white">Total Activity Inflow</td>
+                      <td style="padding: 8px 12px; text-align: right;" class="font-mono text-emerald-400">${money(totInflowAct)}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -1215,98 +1212,29 @@
                 <table class="w-full text-xs">
                   <thead class="bg-[#0e172a]">
                     <tr>
-                      <th class="py-2 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">Book</th>
-                      <th class="py-2 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">Category / Sub-Category</th>
-                      <th class="py-2 px-3 text-right text-[10px] font-extrabold uppercase text-rose-400">Outflow (MMK)</th>
+                      <th style="padding: 8px 12px; text-align: left;" class="text-[10px] font-extrabold uppercase text-slate-400">Book</th>
+                      <th style="padding: 8px 12px; text-align: left;" class="text-[10px] font-extrabold uppercase text-slate-400">Category / Sub-Category</th>
+                      <th style="padding: 8px 12px; text-align: right;" class="text-[10px] font-extrabold uppercase text-rose-400">Outflow (MMK)</th>
                     </tr>
                   </thead>
                   <tbody>
                     ${outflows.map((r) => `
                       <tr class="border-t border-slate-800/40 hover:bg-slate-800/20">
-                        <td class="py-1.5 px-3 text-slate-400 whitespace-nowrap">${esc(r.bookName)}</td>
-                        <td class="py-1.5 px-3 text-slate-200">${esc(r.category)} <span class="text-slate-500">· ${esc(r.subCategory)}</span></td>
-                        <td class="py-1.5 px-3 text-right font-mono font-semibold text-rose-300">${money(r.amount)}</td>
+                        <td style="padding: 6px 12px;" class="text-slate-400 whitespace-nowrap">${esc(r.bookName)}</td>
+                        <td style="padding: 6px 12px;" class="text-slate-200">${esc(r.category)} <span class="text-slate-500">· ${esc(r.subCategory)}</span></td>
+                        <td style="padding: 6px 12px; text-align: right;" class="font-mono font-semibold text-rose-300">${money(r.amount)}</td>
                       </tr>
                     `).join('') || '<tr><td colspan="3" class="py-4 text-center text-slate-500">Outflow မရှိပါ။</td></tr>'}
                   </tbody>
                   <tfoot>
                     <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
-                      <td colspan="2" class="py-2 px-3 text-white">Total Activity Outflow</td>
-                      <td class="py-2 px-3 text-right font-mono text-rose-400">${money(totOutflowAct)}</td>
+                      <td colspan="2" style="padding: 8px 12px;" class="text-white">Total Activity Outflow</td>
+                      <td style="padding: 8px 12px; text-align: right;" class="font-mono text-rose-400">${money(totOutflowAct)}</td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
             </div>
-          </div>
-        </div>
-      `;
-    },
-
-    /* ------------------------------------------------------------------------
-     * TAB 6: STAFF BONUS & FUND
-     * ------------------------------------------------------------------------ */
-    renderStaffFund: function (box, list) {
-      const rows = Array.isArray(list) ? list : [];
-      let bonus = 0, fund = 0, total = 0;
-      rows.forEach((r) => {
-        bonus += num(r.bonusBalance);
-        fund += num(r.fundBalance);
-        total += num(r.totalBalances);
-      });
-
-      box.innerHTML = `
-        <div class="space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
-            <h3 class="text-sm font-black text-white flex items-center">
-              <i class="fa-solid fa-hand-holding-dollar text-teal-400 mr-2"></i>
-              Staff Bonus &amp; Fund Balances (Full-Time)
-            </h3>
-            <span class="text-xs font-mono font-extrabold text-teal-400">Total Liability: ${money(total)} MMK</span>
-          </div>
-
-          <div class="overflow-x-auto rounded-xl border border-slate-800">
-            <table class="w-full text-xs">
-              <thead class="bg-[#0e172a]">
-                <tr>
-                  <th class="py-2.5 px-3 text-center text-[10px] font-extrabold uppercase text-slate-400 w-12">NO</th>
-                  <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">FUND DATE</th>
-                  <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">STAFF ID</th>
-                  <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">NAME</th>
-                  <th class="py-2.5 px-3 text-left text-[10px] font-extrabold uppercase text-slate-400">POSITION</th>
-                  <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-emerald-400">BONUS BALANCE</th>
-                  <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-teal-400">FUND BALANCE</th>
-                  <th class="py-2.5 px-3 text-right text-[10px] font-extrabold uppercase text-white">TOTAL</th>
-                  <th class="py-2.5 px-3 text-center text-[10px] font-extrabold uppercase text-slate-400">STATUS</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${rows.map((r) => `
-                  <tr class="border-t border-slate-800/50 hover:bg-slate-800/25">
-                    <td class="py-2 px-3 text-center font-mono text-slate-500">${esc(r.no)}</td>
-                    <td class="py-2 px-3 font-mono text-slate-300">${esc(r.fundDate)}</td>
-                    <td class="py-2 px-3 font-mono font-bold text-indigo-300">${esc(r.staffId)}</td>
-                    <td class="py-2 px-3 font-bold text-slate-100">${esc(r.name)}</td>
-                    <td class="py-2 px-3 text-slate-300">${esc(r.position)}</td>
-                    <td class="py-2 px-3 text-right font-mono text-emerald-300">${money(r.bonusBalance)}</td>
-                    <td class="py-2 px-3 text-right font-mono text-teal-300">${money(r.fundBalance)}</td>
-                    <td class="py-2 px-3 text-right font-mono font-bold text-white">${money(r.totalBalances)}</td>
-                    <td class="py-2 px-3 text-center">
-                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.status === 'Active' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}">${esc(r.status)}</span>
-                    </td>
-                  </tr>
-                `).join('') || '<tr><td colspan="9" class="py-6 text-center text-slate-500">ဒေတာ မရှိပါ။</td></tr>'}
-              </tbody>
-              <tfoot>
-                <tr class="border-t-2 border-slate-700 bg-[#0e172a] font-extrabold">
-                  <td colspan="5" class="py-2.5 px-3 text-white">Total</td>
-                  <td class="py-2.5 px-3 text-right font-mono text-emerald-400">${money(bonus)}</td>
-                  <td class="py-2.5 px-3 text-right font-mono text-teal-400">${money(fund)}</td>
-                  <td class="py-2.5 px-3 text-right font-mono text-white">${money(total)}</td>
-                  <td></td>
-                </tr>
-              </tfoot>
-            </table>
           </div>
         </div>
       `;
@@ -1326,17 +1254,17 @@
         const pl = m.data.pl || {};
         pushRow(['PROFIT & LOSS STATEMENT', this.getFyBadgeLabel(m.data.fy)]);
         lines.push('');
-        pushRow(['I. REVENUE', 'Book / Category', 'Amount (MMK)']);
+        pushRow(['I. REVENUE', 'Detail (MMK)', 'Total (MMK)']);
         (pl.revenueBooks || []).forEach((b) => {
-          pushRow([b.bookName, 'Book Total', b.total]);
-          (b.items || []).forEach((it, i) => pushRow([b.bookName, `${i + 1}. ${it.category}`, it.amount]));
+          pushRow([b.bookName, '', b.total]);
+          (b.items || []).forEach((it, i) => pushRow([`  ${i + 1}. ${it.category}`, it.amount, '']));
         });
         pushRow(['TOTAL REVENUE', '', pl.totalRevenue || 0]);
         lines.push('');
-        pushRow(['II. EXPENSE', 'Book / Category', 'Amount (MMK)']);
+        pushRow(['II. EXPENSE', 'Detail (MMK)', 'Total (MMK)']);
         (pl.expenseBooks || []).forEach((b) => {
-          pushRow([b.bookName, 'Book Total', b.total]);
-          (b.items || []).forEach((it, i) => pushRow([b.bookName, `${i + 1}. ${it.category}`, it.amount]));
+          pushRow([b.bookName, '', b.total]);
+          (b.items || []).forEach((it, i) => pushRow([`  ${i + 1}. ${it.category}`, it.amount, '']));
         });
         pushRow(['TOTAL EXPENSE', '', pl.totalExpense || 0]);
         lines.push('');
@@ -1345,17 +1273,17 @@
         const bs = m.data.bs || {};
         pushRow(['BALANCE SHEET', this.getFyBadgeLabel(m.data.fy)]);
         lines.push('');
-        pushRow(['I. ASSETS', 'Account Code', 'Sub-Category', 'Amount (MMK)']);
+        pushRow(['I. ASSETS', 'Account Code', 'Detail (MMK)', 'Total (MMK)']);
         (bs.assetCategories || []).forEach((c) => {
-          pushRow([c.category, '', 'Category Total', c.total]);
-          (c.items || []).forEach((it) => pushRow([c.category, it.accountCode || '', it.subCategory, it.amount]));
+          pushRow([c.category, '', '', c.total]);
+          (c.items || []).forEach((it, i) => pushRow([`  ${i + 1}. ${it.subCategory}`, it.accountCode || '', it.amount, '']));
         });
         pushRow(['TOTAL ASSETS', '', '', bs.totalAssets || 0]);
         lines.push('');
-        pushRow(['II. LIABILITIES', 'Account Code', 'Sub-Category', 'Amount (MMK)']);
+        pushRow(['II. LIABILITIES', 'Account Code', 'Detail (MMK)', 'Total (MMK)']);
         (bs.liabilityCategories || []).forEach((c) => {
-          pushRow([c.category, '', 'Category Total', c.total]);
-          (c.items || []).forEach((it) => pushRow([c.category, it.accountCode || '', it.subCategory, it.amount]));
+          pushRow([c.category, '', '', c.total]);
+          (c.items || []).forEach((it, i) => pushRow([`  ${i + 1}. ${it.subCategory}`, it.accountCode || '', it.amount, '']));
         });
         pushRow(['TOTAL LIABILITIES', '', '', bs.totalLiabilities || 0]);
         lines.push('');
@@ -1374,21 +1302,18 @@
         (d.byClass || []).forEach((r) => pushRow([r.className, r.registration, r.services, r.ferry, r.nightStudy, r.others, r.total]));
       } else if (m.tab === 'expense_rep') {
         const d = m.data;
-        pushRow(['EXPENSE REPORT (BY BOOK, CATEGORY & SUB-CATEGORY)', this.getFyBadgeLabel(d.fy)]);
-        pushRow(['Book', 'Category', 'Sub-Category', 'Account Code', 'Amount (MMK)']);
+        pushRow(['EXPENSE REPORT (BY BOOK)', this.getFyBadgeLabel(d.fy)]);
+        pushRow(['Book / Account', 'Account Code', 'Detail (MMK)', 'Total (MMK)']);
         (d.byBook || []).forEach((b) => {
-          (b.categories || []).forEach((c) => {
-            (c.items || []).forEach((it) => pushRow([b.bookName, c.category, it.subCategory, it.accountCode, it.amount]));
-          });
+          pushRow([b.bookName, '', '', b.total]);
+          (b.items || []).forEach((it, i) => pushRow([`  ${i + 1}. ${it.label}`, it.accountCode || '', it.amount, '']));
         });
+        pushRow(['TOTAL EXPENSE', '', '', d.totalExpense || 0]);
       } else if (m.tab === 'cash_flow') {
         const d = m.data;
         pushRow(['CASH FLOW STATEMENT', this.getFyBadgeLabel(d.fy)]);
         pushRow(['Book Name', 'Opening', 'Inflow', 'Outflow', 'Net Change', 'Closing Balance']);
         (d.bookSummary || []).forEach((r) => pushRow([r.bookName, r.opening, r.inflow, r.outflow, r.netChange, r.closing]));
-      } else if (m.tab === 'staff_fund') {
-        pushRow(['NO', 'FUND DATE', 'STAFF ID', 'NAME', 'POSITION', 'BONUS BALANCE', 'FUND BALANCE', 'TOTAL', 'STATUS']);
-        (m.data || []).forEach((r) => pushRow([r.no, r.fundDate, r.staffId, r.name, r.position, r.bonusBalance, r.fundBalance, r.totalBalances, r.status]));
       }
 
       const name = `report_${m.tab}_${(Utils.getMMTDateString ? Utils.getMMTDateString() : new Date().toISOString().slice(0, 10))}.csv`;
@@ -1474,7 +1399,7 @@
     'panel-report-income-detail': 'income_rep',
     'panel-report-monthly-income': 'income_rep',
     'panel-report-student': 'pl',
-    'panel-report-staff-fund': 'staff_fund'
+    'panel-report-staff-fund': 'pl'
   };
 
   window.ReportsModule = {
@@ -1484,7 +1409,6 @@
     initReportsView: function (tab) { return Center.open(tab || 'pl'); }
   };
 
-  // Compatibility hooks used by js/core/app.js
   window.loadDashboardData = function (useCache) { return Dashboard.loadDashboardData(useCache === true); };
   window.showReportPanel = function (panelId) { return Center.open(PANEL_TO_TAB[panelId] || 'pl'); };
 
