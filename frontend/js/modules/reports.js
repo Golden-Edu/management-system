@@ -82,11 +82,9 @@
         const d = res.data || {};
 
         this.renderKpis(d);
-        this.renderSevenDay(d.last7Days || []);
-        this.renderDemographics(d.demographics || {});
         this.renderDailyBalances(d.dailyBalances || [], d.dailyBalancesTotal || null);
         this.renderHrBreakdown(d.hrPayrollBreakdown || {});
-        this.renderReceivables(d.receivables || {});
+        this.renderReceivables(d.receivables || {}, d.balances || {});
         this.renderPayables(d.liabilities || {}, (d.balances || {}).vault || 0);
       } catch (err) {
         console.error('[Reports:Dashboard] load error:', err);
@@ -119,68 +117,8 @@
       }
 
       if (typeof window.adjustKpiFontSizes === 'function') {
-        window.adjustKpiFontSizes(['dash-kpi-total-balance', 'dash-kpi-revenue', 'dash-kpi-expense', 'dash-kpi-net'], 22, 13);
+        window.adjustKpiFontSizes(['dash-kpi-total-balance', 'dash-kpi-revenue', 'dash-kpi-expense', 'dash-kpi-net'], 20, 13);
       }
-    },
-
-    renderSevenDay: function (rows) {
-      const box = document.getElementById('dash-seven-day-container');
-      const titleEl = document.getElementById('dash-chart-title');
-      if (!box) return;
-
-      if (titleEl) {
-        const mode = this.state.dateMode;
-        if (mode === 'today') titleEl.innerHTML = '<i class="fa-solid fa-chart-column text-sm"></i> Today Cashflow Movement (ယနေ့ ဝင်ငွေ / ထွက်ငွေ)';
-        else if (mode === 'month') titleEl.innerHTML = '<i class="fa-solid fa-chart-column text-sm"></i> This Month Cashflow Movement (ယခုလ ဝင်ငွေ / ထွက်ငွေ)';
-        else if (mode === 'custom') titleEl.innerHTML = '<i class="fa-solid fa-chart-column text-sm"></i> Selected Period Cashflow Movement (ကာလတွင်း ဝင်ငွေ / ထွက်ငွေ)';
-        else titleEl.innerHTML = '<i class="fa-solid fa-chart-column text-sm"></i> 7-Day Rolling Cashflow Trend (ဝင်ငွေ / ထွက်ငွေ)';
-      }
-
-      if (!rows || rows.length === 0) {
-        box.innerHTML = '<div class="text-center text-slate-500 text-xs py-8">ရွေးချယ်ထားသော ကာလအတွင်း ဝင်ငွေ/ထွက်ငွေ မှတ်တမ်း မရှိပါ။</div>';
-        return;
-      }
-
-      const max = Math.max(1, ...rows.map((r) => Math.max(num(r.revenue), num(r.expense))));
-      const bars = rows.map((r) => {
-        const rev = num(r.revenue);
-        const exp = num(r.expense);
-        const hr = Math.max(4, Math.round((rev / max) * 100));
-        const he = Math.max(4, Math.round((exp / max) * 100));
-        const dateLabel = String(r.date || '').slice(5);
-
-        return `
-          <div class="flex flex-col items-center flex-1 min-w-[32px] group" title="${esc(r.date)}\nRevenue: ${money(rev)} MMK\nExpense: ${money(exp)} MMK">
-            <div class="flex items-end justify-center gap-1 w-full" style="height: 110px;">
-              <div class="rounded-t transition-all duration-200" style="height: ${hr}%; width: 44%; background: linear-gradient(180deg, #34d399 0%, #059669 100%);"></div>
-              <div class="rounded-t transition-all duration-200" style="height: ${he}%; width: 44%; background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);"></div>
-            </div>
-            <div class="text-[10px] text-slate-400 mt-2 font-mono group-hover:text-white transition">${esc(dateLabel)}</div>
-          </div>
-        `;
-      }).join('');
-
-      box.innerHTML = `
-        <div class="flex items-end justify-between gap-1.5 px-2 pt-2">${bars}</div>
-        <div class="flex justify-center gap-6 mt-3 pt-2.5 border-t border-slate-800 text-[11px] text-slate-400 font-semibold">
-          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>Revenue (ဝင်ငွေ)</span>
-          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span>Expense (ထွက်ငွေ)</span>
-        </div>
-      `;
-    },
-
-    renderDemographics: function (demo) {
-      const s = demo.students || {};
-      const staffTotal = num(demo.totalActive) - num(s.total);
-      const safeStaff = staffTotal > 0 ? staffTotal : (num((demo.fullTimeStaff || {}).total) + num((demo.partTimeStaff || {}).total));
-
-      setText('dash-demo-total', money(num(s.total)));
-      setText('dash-demo-staff', money(safeStaff));
-      setText('dash-demo-boarder', money(num(s.boarder)));
-      setText('dash-demo-semiboard', money(num(s.semiBoarder)));
-      setText('dash-demo-day', money(num(s.dayStudent)));
-      setText('dash-demo-male', money(num(s.male)));
-      setText('dash-demo-female', money(num(s.female)));
     },
 
     /* ----------------------- 2x2 Tables Renderers --------------------------- */
@@ -190,7 +128,7 @@
       if (!tbody) return;
 
       if (!rows || rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" class="py-6 text-center text-slate-500">စာရင်းမှတ်တမ်း မရှိပါ။</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="4" class="py-4 text-center text-slate-500 font-mono text-xs">စာရင်းမှတ်တမ်း မရှိပါ။</td></tr>';
         if (tfoot) tfoot.innerHTML = '';
         return;
       }
@@ -203,11 +141,11 @@
           : (diff < 0 ? 'text-rose-400 font-bold' : 'text-amber-400 font-bold');
 
         return `
-          <tr class="hover:bg-slate-800/30 transition">
-            <td class="py-2.5 px-4 font-semibold text-slate-100">${esc(r.label)}</td>
-            <td class="py-2.5 px-3 text-right font-mono text-emerald-400 font-semibold">${money(r.account)}</td>
-            <td class="py-2.5 px-3 text-right font-mono text-sky-400 font-semibold">${money(r.cashier)}</td>
-            <td class="py-2.5 px-4 text-right font-mono ${diffClass}">
+          <tr class="hover:bg-slate-800/30 transition text-xs">
+            <td class="py-2 px-3 font-semibold text-slate-100">${esc(r.label)}</td>
+            <td class="py-2 px-2.5 text-right font-mono text-emerald-400 font-semibold">${money(r.account)}</td>
+            <td class="py-2 px-2.5 text-right font-mono text-sky-400 font-semibold">${money(r.cashier)}</td>
+            <td class="py-2 px-3 text-right font-mono ${diffClass}">
               ${isMatched ? '0' : money(diff)}
             </td>
           </tr>
@@ -220,11 +158,11 @@
         const diffClass = isMatched ? 'text-emerald-400' : 'text-amber-400';
 
         tfoot.innerHTML = `
-          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700">
-            <td class="py-3 px-4 text-slate-100">Total</td>
-            <td class="py-3 px-3 text-right font-mono text-emerald-300">${money(total.account)}</td>
-            <td class="py-3 px-3 text-right font-mono text-sky-300">${money(total.cashier)}</td>
-            <td class="py-3 px-4 text-right font-mono ${diffClass}">${isMatched ? '0' : money(totDiff)}</td>
+          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700 text-xs">
+            <td class="py-2.5 px-3 text-slate-100">Total</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-emerald-300">${money(total.account)}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-sky-300">${money(total.cashier)}</td>
+            <td class="py-2.5 px-3 text-right font-mono ${diffClass}">${isMatched ? '0' : money(totDiff)}</td>
           </tr>
         `;
       }
@@ -244,52 +182,55 @@
       ];
 
       tbody.innerHTML = items.map((it) => `
-        <tr class="hover:bg-slate-800/30 transition">
-          <td class="py-2.5 px-4 text-slate-200">${esc(it.label)}</td>
-          <td class="py-2.5 px-4 text-right font-mono font-bold ${it.color || 'text-slate-100'}">${money(it.amount)}</td>
+        <tr class="hover:bg-slate-800/30 transition text-xs">
+          <td class="py-2 px-3.5 text-slate-200">${esc(it.label)}</td>
+          <td class="py-2 px-3.5 text-right font-mono font-bold ${it.color || 'text-slate-100'}">${money(it.amount)}</td>
         </tr>
       `).join('');
 
       if (tfoot) {
         tfoot.innerHTML = `
-          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700">
-            <td class="py-3 px-4 text-purple-300">Total</td>
-            <td class="py-3 px-4 text-right font-mono text-purple-300">${money(hr.total)}</td>
+          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700 text-xs">
+            <td class="py-2.5 px-3.5 text-purple-300">Total</td>
+            <td class="py-2.5 px-3.5 text-right font-mono text-purple-300">${money(hr.total)}</td>
           </tr>
         `;
       }
     },
 
-    renderReceivables: function (rec) {
+    renderReceivables: function (rec, balances = {}) {
       const tbody = document.getElementById('dash-receivables-body');
       const tfoot = document.getElementById('dash-receivables-foot');
       if (!tbody) return;
 
       const items = rec.items || [];
       if (items.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="2" class="py-6 text-center text-slate-500">ရရန်ကြွေး Account သတ်မှတ်ထားခြင်း မရှိသေးပါ။</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="2" class="py-4 text-center text-slate-500 font-mono text-xs">ရရန်ကြွေး Account သတ်မှတ်ထားခြင်း မရှိသေးပါ။</td></tr>';
         if (tfoot) tfoot.innerHTML = '';
-        return;
-      }
-
-      tbody.innerHTML = items.map((it, idx) => `
-        <tr class="hover:bg-slate-800/30 transition">
-          <td class="py-2.5 px-4 text-slate-200">
-            <span class="text-slate-500 font-mono text-[10px] mr-1.5">${idx + 1}.</span>
-            ${esc(it.label)}
-          </td>
-          <td class="py-2.5 px-4 text-right font-mono font-bold text-teal-300">${money(it.amount)}</td>
-        </tr>
-      `).join('');
-
-      if (tfoot) {
-        tfoot.innerHTML = `
-          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700">
-            <td class="py-3 px-4 text-teal-300">Total</td>
-            <td class="py-3 px-4 text-right font-mono text-teal-300">${money(rec.total)}</td>
+      } else {
+        tbody.innerHTML = items.map((it, idx) => `
+          <tr class="hover:bg-slate-800/30 transition text-xs">
+            <td class="py-2 px-3 text-slate-200">
+              <span class="text-slate-500 font-mono text-[10px] mr-1.5">${idx + 1}.</span>
+              ${esc(it.label)}
+            </td>
+            <td class="py-2 px-3 text-right font-mono font-bold text-teal-300">${money(it.amount)}</td>
           </tr>
-        `;
+        `).join('');
+
+        if (tfoot) {
+          tfoot.innerHTML = `
+            <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700 text-xs">
+              <td class="py-2.5 px-3 text-teal-300">Total</td>
+              <td class="py-2.5 px-3 text-right font-mono text-teal-300">${money(rec.total)}</td>
+            </tr>
+          `;
+        }
       }
+
+      // 🌟 Balance Left Footer with Right Footer: Total Liquid Assets (Cash + Bank + Receivables)
+      const liquidTotal = num(balances.total) + num(rec.total);
+      setText('dash-liquid-assets-balance', money(liquidTotal));
     },
 
     renderPayables: function (liab, vaultBalance) {
@@ -301,22 +242,22 @@
       tbody.innerHTML = items.map((it, idx) => {
         const isOffice = Boolean(it.isOfficePayable);
         return `
-          <tr class="hover:bg-slate-800/30 transition">
-            <td class="py-2.5 px-4 text-slate-200">
+          <tr class="hover:bg-slate-800/30 transition text-xs">
+            <td class="py-2 px-3 text-slate-200">
               <span class="text-slate-500 font-mono text-[10px] mr-1.5">${idx + 1}.</span>
               ${esc(it.label)}
               ${isOffice ? '<span class="text-[9px] text-slate-500 ml-1">(Office Exp Book)</span>' : ''}
             </td>
-            <td class="py-2.5 px-4 text-right font-mono font-bold text-rose-400">${money(it.amount)}</td>
+            <td class="py-2 px-3 text-right font-mono font-bold text-rose-400">${money(it.amount)}</td>
           </tr>
         `;
       }).join('');
 
       if (tfoot) {
         tfoot.innerHTML = `
-          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700">
-            <td class="py-3 px-4 text-rose-300">Total</td>
-            <td class="py-3 px-4 text-right font-mono text-rose-300">${money(liab.total)}</td>
+          <tr class="bg-[#0e172a] font-extrabold border-t-2 border-slate-700 text-xs">
+            <td class="py-2.5 px-3 text-rose-300">Total</td>
+            <td class="py-2.5 px-3 text-right font-mono text-rose-300">${money(liab.total)}</td>
           </tr>
         `;
       }
@@ -689,6 +630,7 @@
       if (next) next.addEventListener('click', () => { this.state.page += 1; this.loadActiveReport(); });
     },
 
+    /* ------------------------------ export ---------------------------------- */
     exportCsv: function () {
       const m = this.state.model;
       if (!m) { toast('ERROR', 'Export လုပ်ရန် report မရှိသေးပါ။'); return; }
