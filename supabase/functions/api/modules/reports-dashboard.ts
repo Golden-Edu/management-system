@@ -579,7 +579,7 @@ export async function getDashboardData(db: any, body: any = {}) {
 }
 
 // ==============================================================================
-// 2. FINANCIAL STATEMENT REPORT (COA PROFIT & LOSS + COA BALANCE SHEET)
+// 2. FINANCIAL STATEMENT REPORT (COA PROFIT & LOSS + FULL EQUITY BALANCE SHEET)
 //    Strictly Main Books Only (NO Cashier Books, NO Student Money Vault)
 // ==============================================================================
 export async function getFinancialReportData(db: any, body: any = {}) {
@@ -604,6 +604,7 @@ export async function getFinancialReportData(db: any, body: any = {}) {
       plRes,
       bsAssetRes,
       bsLiabRes,
+      bsEquityRes,
       bankSum,
       cashSum,
       officeSum,
@@ -658,17 +659,31 @@ export async function getFinancialReportData(db: any, body: any = {}) {
         ORDER BY c.account_code ASC, c.id ASC
       `).bind(...bsJoinParams),
 
-      // [3..7] Liquid Book Balances (Strictly 5 Main Books, NO ca_*, NO student_money)
+      // [3] Balance Sheet COA EQUITY (Main Books Only)
+      db.prepare(`
+        SELECT c.account_code,
+               COALESCE(NULLIF(TRIM(c.category), ''), 'Other Equity') as category,
+               COALESCE(NULLIF(TRIM(c.sub_category), ''), 'General') as sub_category,
+               COALESCE(SUM(d.total_debit), 0) as deb,
+               COALESCE(SUM(d.total_credit), 0) as cred
+        FROM coa_accounts c
+        LEFT JOIN daily_coa_summary d ON d.coa_id = c.id ${bsJoinSql}
+        WHERE c.account_type = 'EQUITY' AND c.is_active = 1
+        GROUP BY c.id, c.account_code, c.category, c.sub_category
+        ORDER BY c.account_code ASC, c.id ASC
+      `).bind(...bsJoinParams),
+
+      // [4..8] Liquid Book Balances (Strictly 5 Main Books, NO ca_*, NO student_money)
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM bank ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM cash ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM office ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM kitchen ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM payroll ${bsDirectWhere}`).bind(...bsDirectParams),
 
-      // [8] Office Payables
+      // [9] Office Payables
       db.prepare(`SELECT COALESCE(SUM(COALESCE(liabilities, 0)), 0) as "officeLiab" FROM office ${bsDirectWhere}`).bind(...bsDirectParams),
 
-      // [9] HR Unpaid Bonus & Fund Accruals
+      // [10] HR Unpaid Bonus & Fund Accruals
       db.prepare(`
         SELECT
           COALESCE(SUM(COALESCE(unpaid_bonus, 0)), 0) as "hrBonus",
@@ -727,7 +742,7 @@ export async function getFinancialReportData(db: any, body: any = {}) {
     const totalExpense = round2(expenseBooks.reduce((s, b) => s + b.total, 0));
     const netSurplus = round2(totalRevenue - totalExpense);
 
-    // B. Build Balance Sheet: Assets (5 Liquid Books + COA ASSET) & Liabilities (COA LIABILITY + Office + HR)
+    // B. Build Balance Sheet: Assets, Liabilities & Full Equity
     const bankBal = round2(bankSum?.results?.[0]?.bal);
     const cashBal = round2(cashSum?.results?.[0]?.bal);
     const officeBal = round2(officeSum?.results?.[0]?.bal);
@@ -808,6 +823,38 @@ export async function getFinancialReportData(db: any, body: any = {}) {
     const totalLiabilities = round2(liabilityCategories.reduce((s, c) => s + c.total, 0));
     const netPosition = round2(totalAssets - totalLiabilities);
 
+    // C. Build Full Equity Section (Credit is normal for Equity)
+    const equityCatMap = new Map<string, Array<{ accountCode: string; subCategory: string; amount: number }>>();
+    for (const r of (bsEquityRes?.results || [])) {
+      const amt = round2(parseFloat(r.cred || 0) - parseFloat(r.deb || 0));
+      const cat = String(r.category || "Equity").trim();
+      const sub = String(r.sub_category || "General").trim();
+      if (!equityCatMap.has(cat)) equityCatMap.set(cat, []);
+      equityCatMap.get(cat)!.push({
+        accountCode: r.account_code || "",
+        subCategory: sub,
+        amount: amt
+      });
+    }
+
+    if (!equityCatMap.has("Retained Earnings")) {
+      equityCatMap.set("Retained Earnings", []);
+    }
+    equityCatMap.get("Retained Earnings")!.push({
+      accountCode: "RE-SURPLUS",
+      subCategory: "Current Period Net Surplus / (Deficit)",
+      amount: netSurplus
+    });
+
+    const equityCategories = Array.from(equityCatMap.entries()).map(([category, items]) => ({
+      category,
+      items,
+      total: round2(items.reduce((s, it) => s + it.amount, 0))
+    }));
+    const totalEquity = round2(equityCategories.reduce((s, c) => s + c.total, 0));
+    const totalLiabilitiesAndEquity = round2(totalLiabilities + totalEquity);
+    const balanceDifference = round2(totalAssets - totalLiabilitiesAndEquity);
+
     return {
       success: true,
       data: {
@@ -819,8 +866,12 @@ export async function getFinancialReportData(db: any, body: any = {}) {
           netSurplus,
           totalAssets,
           totalLiabilities,
+          totalEquity,
+          totalLiabilitiesAndEquity,
           netPosition,
-          totalLiquid
+          totalLiquid,
+          isBalanced: Math.abs(balanceDifference) < 0.01,
+          balanceDifference
         },
         pl: {
           revenueBooks,
@@ -834,7 +885,12 @@ export async function getFinancialReportData(db: any, body: any = {}) {
           totalAssets,
           liabilityCategories,
           totalLiabilities,
-          netPosition
+          equityCategories,
+          totalEquity,
+          totalLiabilitiesAndEquity,
+          netPosition,
+          isBalanced: Math.abs(balanceDifference) < 0.01,
+          balanceDifference
         }
       }
     };
