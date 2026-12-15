@@ -1,28 +1,6 @@
 <!-- views/settings.html (Admin Control Center, 3-Package Excel/Mail Backup, Supabase 500MB Monitor & Permissions V2.1) -->
+<!-- views/settings.html (Admin Control Center, 3-Package Excel/Mail Backup, Supabase 500MB Monitor & Permissions V2.1) -->
 <div class="space-y-3 max-w-7xl mx-auto">
-
-  <!-- 💡 0. Auto-Initializer (Supports 5 Clean Tabs: mindfulness, export, supabase, users, permissions) -->
-  <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" onerror="
-         window.switchSettingsSubTab = function(tabName) {
-           tabName = tabName || 'mindfulness';
-           var activeBtn = 'px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 bg-sky-500/10 text-white shadow-sm';
-           var inactiveBtn = 'px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30';
-           var tabs = ['mindfulness', 'export', 'supabase', 'users', 'permissions'];
-           tabs.forEach(function(k) {
-             var panel = document.getElementById('panel-settings-' + k);
-             var btn = document.getElementById('btn-settings-tab-' + k);
-             if (panel) panel.classList.toggle('hidden', k !== tabName);
-             if (btn) {
-               btn.className = (k === tabName) ? activeBtn : inactiveBtn;
-               btn.style.border = (k === tabName) ? '1.5px solid #38bdf8' : '1.5px solid transparent';
-             }
-           });
-           if (tabName === 'users' && window.SettingsModule?.users?.loadUsers) window.SettingsModule.users.loadUsers();
-           if (tabName === 'permissions' && window.SettingsModule?.permissions?.loadPolicies) window.SettingsModule.permissions.loadPolicies();
-           if (tabName === 'supabase' && window.SettingsModule?.monitor?.loadHealthStats) window.SettingsModule.monitor.loadHealthStats();
-         };
-         this.remove();
-       " class="hidden" style="display:none;" />
 
   <!-- 💡 1. Setting Panel Header Banner -->
   <div
