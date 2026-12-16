@@ -1,9 +1,10 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - STUDENT POCKET MONEY & WALLET ENGINE (POSTGRESQL V2.0)
+ * GOLDEN ERP SYSTEM - STUDENT POCKET MONEY & WALLET ENGINE (POSTGRESQL V2.3 HARDENED)
  * File: supabase/functions/api/modules/spmms-money.ts
  */
 
+import { getSqlClient } from "../core/pg-db.ts";
 import {
   getMyanmarDateString,
   calculateAcademicFyFromDate,
@@ -22,9 +23,23 @@ import { verifyRecordMutationPolicy } from "../core/rbac.ts";
 
 const gCarriedForwardVerifiedFys = new Set<string>();
 
+class SpmmsMoneyBusinessError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SpmmsMoneyBusinessError";
+  }
+}
+
 function safeAmount(val: any): number {
   const num = parseAccountingNum(val);
   return num > 0 ? num : 0;
+}
+
+function invalidateNextFyCarryCache(cleanFy: string) {
+  const startYr = parseInt(String(cleanFy || "").split("-")[0], 10);
+  if (!isNaN(startYr)) {
+    gCarriedForwardVerifiedFys.delete(`${startYr + 1}-${startYr + 2}`);
+  }
 }
 
 export async function readLedgerMetaRow(db: any, tableName: string, fy: string) {
@@ -745,298 +760,364 @@ export async function saveStudentMoneyEntry(db: any, session: any, body: any) {
     const stmUniqueId = `STM_${rawCore}`;
     const pmcUniqueId = `PMC_${rawCore}`;
 
-    const existingStm = rawInputUid
-      ? await db.prepare(`
-          SELECT id, no, fy, date, student_id, fyid, class, debit, credit, remark, created_by, uniqueid
-          FROM student_money WHERE uniqueid = ? OR uniqueid = ? LIMIT 1
-        `).bind(rawInputUid, stmUniqueId).first()
-      : await db.prepare(`
-          SELECT id, no, fy, date, student_id, fyid, class, debit, credit, remark, created_by, uniqueid
-          FROM student_money WHERE uniqueid = ? LIMIT 1
-        `).bind(stmUniqueId).first();
-
-    let preservedStmNo: number | null = null;
-    let preservedPmcNo: number | null = null;
-    let preservedPmcVrNo: string | null = null;
-
-    let oldStmDate: string | null = null;
-    let oldStmCleanFy: string | null = null;
-    let oldStmNo: number | null = null;
-    let oldStudentId: number | null = null;
-    let oldStmDebit = 0;
-    let oldStmCredit = 0;
-
-    let hadOldPmc = false;
-    let oldPmcDate: string | null = null;
-    let oldPmcFy: string | null = null;
-    let oldPmcNo: number | null = null;
-    let oldPmcDebit = 0;
-
-    if (existingStm) {
-      if (!body.isUpdate) {
-        return {
-          success: true,
-          message: "ဤစာရင်းသည် Database ထဲတွင် ရှိနှင့်ပြီးသား ဖြစ်ပါသည်။ (Duplicate Prevented)",
-          uniqueId: existingStm.uniqueid || stmUniqueId
-        };
-      }
-
-      const policy = verifyRecordMutationPolicy(session, existingStm.date);
-      if (!policy.allowed) return { success: false, message: policy.message };
-
-      const exRemark = String(existingStm.remark || "");
-      const exCreatedBy = String(existingStm.created_by || "");
-      const exClass = String(existingStm.class || "");
-      const exFyid = String(existingStm.fyid || "").toUpperCase();
-      const exUid = String(existingStm.uniqueid || "");
-
-      const isFinanceTransfer = exRemark.startsWith("[Finance Transfer]");
-      const isPmCashierTransaction = !isFinanceTransfer && (
-        exRemark.includes("[PM Cashier") ||
-        exCreatedBy.includes("PM Cashier") ||
-        exClass.includes("Vault Return") ||
-        exFyid === "RETURN"
-      );
-
-      if (isPmCashierTransaction) {
-        return {
-          success: false,
-          message: "ပြင်ဆင်ခွင့် မရှိပါ! PM Cashier (Cashier 1 / Cashier 2) စာရင်းများကို သက်ဆိုင်ရာ ငွေကိုင်ကိုယ်တိုင်မှသာ ပြင်ဆင်ခွင့်ရှိပြီး၊ Student Money စာအုပ်မှ ပြင်ဆင်ပိုင်ခွင့် မရှိပါ။"
-        };
-      }
-
-      const isCanteenPosTransaction =
-        exRemark.includes("[Canteen") ||
-        exRemark.includes("POS Sales") ||
-        exRemark.includes("Canteen POS") ||
-        exUid.startsWith("STM_CAN_") ||
-        exUid.startsWith("STM_POS_") ||
-        exUid.startsWith("POS_") ||
-        exUid.startsWith("CAN_");
-
-      if (isCanteenPosTransaction) {
-        return {
-          success: false,
-          message: "ပြင်ဆင်ခွင့် မရှိပါ! Canteen POS အရောင်းစာရင်းများကို Student Money စာအုပ်မှ တိုက်ရိုက်ပြင်ဆင်ခွင့် မရှိပါ။"
-        };
-      }
-
-      const isAutoOpeningRow =
-        exUid.startsWith("STM_OPEN_") ||
-        exUid.startsWith("PMC_OPEN_") ||
-        exRemark.startsWith("[Opening Balance]");
-
-      if (isAutoOpeningRow) {
-        return {
-          success: false,
-          message: "ပြင်ဆင်ခွင့် မရှိပါ! နှစ်ကူး အလိုအလျောက် သယ်ယူထားသော Opening Balance စာရင်းဖြစ်သဖြင့် တိုက်ရိုက်ပြင်ဆင်ခွင့် မရှိပါ။"
-        };
-      }
-
-      oldStmDate = existingStm.date || entryDate;
-      oldStmCleanFy = existingStm.fy ? String(existingStm.fy).replace(/^FY\s*/i, "") : cleanFy;
-      oldStmNo = existingStm.no ? parseInt(existingStm.no, 10) : null;
-      oldStudentId = existingStm.student_id ? parseInt(existingStm.student_id, 10) : null;
-      oldStmDebit = parseFloat(existingStm.debit || 0);
-      oldStmCredit = parseFloat(existingStm.credit || 0);
-
-      if (oldStmCleanFy === cleanFy && oldStmNo) {
-        preservedStmNo = oldStmNo;
-      }
-
-      const existingPmc = await db.prepare(
-        "SELECT id, no, vr_no, fy, date, debit FROM pm_cashier_book WHERE uniqueid IN (?, ?)"
-      ).bind(pmcUniqueId, stmUniqueId).first();
-
-      if (existingPmc) {
-        hadOldPmc = true;
-        oldPmcDate = existingPmc.date || oldStmDate;
-        oldPmcFy = existingPmc.fy ? normalizeFyStr(existingPmc.fy) : fy;
-        oldPmcNo = existingPmc.no ? parseInt(existingPmc.no, 10) : null;
-        oldPmcDebit = parseFloat(existingPmc.debit || 0);
-
-        const exPmcCleanFy = oldPmcFy.replace(/^FY\s*/i, "");
-        if (exPmcCleanFy === cleanFy && oldPmcNo) preservedPmcNo = oldPmcNo;
-        preservedPmcVrNo = existingPmc.vr_no || null;
-      }
-    }
-
     const rawType = String(body.entryType || "Deposit").trim();
     let debit = safeAmount(body.debit);
     let credit = safeAmount(body.credit);
     const studentId = parseInt(body.studentId, 10) || null;
     const method = body.method || "Cash";
+    const respPerson = body.responsibilityPerson || "Cashier 1";
 
     const isTransfer = rawType.toLowerCase().includes("transfer") ||
       rawType.toLowerCase().includes("pm cashier") ||
       rawType.toLowerCase().includes("အရင်းလွှဲ");
 
-    if (
-      existingStm &&
-      oldStudentId &&
-      oldStudentId > 0 &&
-      oldStmDebit > oldStmCredit &&
-      (isTransfer || oldStudentId !== studentId || oldStmCleanFy !== cleanFy)
-    ) {
-      const oldWalletRes = await getStudentWalletBalance(db, { fy: oldStmCleanFy, studentId: oldStudentId });
-      const oldStuCurBal = parseFloat(oldWalletRes?.data?.netBalance || 0);
-      const projectedOldStuBal = Math.round((oldStuCurBal - oldStmDebit + oldStmCredit) * 100) / 100;
-      if (projectedOldStuBal < 0) {
-        return {
-          success: false,
-          message: `ပြင်ဆင်ခွင့် မပြုပါ! မူလကျောင်းသား (ID ${oldStudentId}) သည် ဤအပ်ငွေထဲမှ အသုံးပြုပြီးဖြစ်သဖြင့် ပြောင်းလဲပါက လက်ကျန်ငွေ အနုတ် (${projectedOldStuBal.toLocaleString("en-US")} MMK) ဖြစ်သွားပါမည်။`
-        };
-      }
-    }
-
-    const batchStatements: any[] = [];
-    if (existingStm) {
-      const delKeys = Array.from(new Set([existingStm.uniqueid, stmUniqueId, pmcUniqueId].filter(Boolean)));
-      const delPlaceholders = delKeys.map(() => "?").join(", ");
-      batchStatements.push(
-        db.prepare(`DELETE FROM student_money WHERE uniqueid IN (${delPlaceholders})`).bind(...delKeys),
-        db.prepare(`DELETE FROM pm_cashier_book WHERE uniqueid IN (${delPlaceholders})`).bind(...delKeys)
-      );
-    }
-
-    let generatedVrNo: string | null = null;
-    let insertedPmNo: number | null = null;
-
     if (isTransfer) {
       if (credit <= 0) return { success: false, message: "PM Cashier သို့ လွှဲမည့် Credit ငွေပမာဏကို အတိအကျ ထည့်သွင်းပါ။" };
-
-      const metaBundle = await getSchoolAndPmBalancesFast(db, cleanFy);
-      let availableFinanceCash = metaBundle.schoolTrustBal - metaBundle.pmCashierCash;
-
-      if (existingStm && oldStmCleanFy === cleanFy) {
-        if (hadOldPmc && oldPmcFy === fy) availableFinanceCash += oldPmcDebit;
-        if (oldStudentId) availableFinanceCash -= (oldStmDebit - oldStmCredit);
-      }
-
-      if (credit > Math.round(availableFinanceCash * 100) / 100) {
-        return {
-          success: false,
-          message: `ငွေလွှဲခွင့် မပြုပါ! Finance Vault တွင် လက်ရှိငွေသားလက်ကျန် (${availableFinanceCash.toLocaleString("en-US")} MMK) သာ ရှိသဖြင့် (${credit.toLocaleString("en-US")} MMK) ပိုမိုလွှဲပြောင်း၍ မရပါ။`
-        };
-      }
-
-      const noPm = preservedPmcNo || await generateFyNo(db, "pm_cashier_book", fy);
-      insertedPmNo = noPm;
-      const vrPm = preservedPmcVrNo || await generateVoucherNo(db, "pm_cashier_book", "PMC", entryDate);
-      generatedVrNo = vrPm;
-      const respPerson = body.responsibilityPerson || "Cashier 1";
-      const pmRemark = body.remark || `Finance မှ ${respPerson} သို့ အရင်းငွေလွှဲပေးခြင်း`;
-
-      batchStatements.push(
-        db.prepare(`
-          INSERT INTO pm_cashier_book (
-            no, date, responsibility_person, category, description, method, debit, credit, balances, vr_no, my, fy, created_by, uniqueid
-          ) VALUES (?, ?, ?, 'Float Receive', ?, ?, ?, 0, 0, ?, ?, ?, ?, ?)
-        `).bind(noPm, entryDate, respPerson, pmRemark, method, credit, vrPm, my, fy, session?.name || "Finance", pmcUniqueId)
-      );
-
-      const noStu = preservedStmNo || await generateFyNo(db, "student_money", cleanFy);
-      batchStatements.push(
-        db.prepare(`
-          INSERT INTO student_money (
-            no, date, fy, student_id, fyid, fyid_name, class, method, debit, credit, balances, remark, created_by, uniqueid
-          ) VALUES (?, ?, ?, NULL, 'TRANSFER', ?, 'Vault Transfer', ?, 0, ?, 0, ?, ?, ?)
-        `).bind(noStu, entryDate, cleanFy, `[Transfer] PM Cashier (${respPerson})`, method, credit, `[Finance Transfer] ${respPerson} သို့ အရင်းလွှဲ: ${pmRemark}`, session?.name || "Finance", stmUniqueId)
-      );
     } else {
       if (!studentId || studentId <= 0) return { success: false, message: "ကျောင်းသား ID အတိအကျ ထည့်သွင်းပေးပါ။" };
-
       if (rawType.toLowerCase().includes("withdraw")) {
         debit = 0;
         if (credit <= 0) return { success: false, message: "ထုတ်ယူမည့်ငွေ (Withdraw) ပမာဏ ထည့်သွင်းပေးပါ။" };
-
-        const fyStartYr = parseInt(String(cleanFy).split("-")[0], 10);
-        if (!isNaN(fyStartYr)) {
-          const nextCleanFy = `${fyStartYr + 1}-${fyStartYr + 2}`;
-          const nextFyShort = getFyShortCode(nextCleanFy);
-          const carriedRow = await db.prepare(
-            `SELECT 1 as ok FROM student_money WHERE fy = ? AND uniqueid = ? LIMIT 1`
-          ).bind(nextCleanFy, `STM_OPEN_${nextFyShort}_STU_${studentId}`).first();
-          if (carriedRow) {
-            return {
-              success: false,
-              message: `ငွေထုတ်ယူခွင့် မပြုပါ! ဤကျောင်းသား၏ (${cleanFy}) လက်ကျန်ငွေကို (${nextCleanFy}) ပညာသင်နှစ်သို့ Opening Balance အဖြစ် သယ်ယူပြီးဖြစ်ပါသည်။ (${nextCleanFy}) တွင်သာ ထုတ်ယူပါ။`
-            };
-          }
-        }
-
-        const walletRes = await getStudentWalletBalance(db, { fy: cleanFy, studentId });
-        let curStuBal = parseFloat(walletRes?.data?.netBalance || 0);
-
-        if (existingStm && oldStmCleanFy === cleanFy && oldStudentId === studentId) {
-          curStuBal = curStuBal - oldStmDebit + oldStmCredit;
-        }
-
-        if (credit > Math.round(curStuBal * 100) / 100) {
-          return {
-            success: false,
-            message: `ငွေထုတ်ယူခွင့် မပြုပါ! ကျောင်းသားတွင် လက်ရှိမုန့်ဖိုးလက်ကျန် (${curStuBal.toLocaleString("en-US")} MMK) သာ ရှိသဖြင့် (${credit.toLocaleString("en-US")} MMK) ပိုမိုထုတ်ယူခွင့် မရှိပါ။`
-          };
-        }
       } else {
         credit = 0;
         if (debit <= 0) return { success: false, message: "အပ်ငွေ (Deposit) ပမာဏ ထည့်သွင်းပေးပါ။" };
+      }
+    }
 
-        if (existingStm && oldStmCleanFy === cleanFy && oldStudentId === studentId && oldStmDebit > debit) {
-          const walletRes = await getStudentWalletBalance(db, { fy: cleanFy, studentId });
-          const curStuBal = parseFloat(walletRes?.data?.netBalance || 0);
+    const sql = getSqlClient();
+    const txOut = await sql.begin(async (tx: any) => {
+      if (isTransfer) {
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${`stm_vault:${cleanFy}`}))`;
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${`pm_cashier:${fy}:${respPerson}`}))`;
+      } else if (studentId && studentId > 0) {
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${`student_money:${cleanFy}:${studentId}`}))`;
+      }
+
+      const existingRows = rawInputUid
+        ? await tx`
+            SELECT id, no, fy, date, student_id, fyid, class, debit, credit, remark, created_by, uniqueid
+            FROM student_money WHERE uniqueid = ${rawInputUid} OR uniqueid = ${stmUniqueId}
+            FOR UPDATE
+            LIMIT 1
+          `
+        : await tx`
+            SELECT id, no, fy, date, student_id, fyid, class, debit, credit, remark, created_by, uniqueid
+            FROM student_money WHERE uniqueid = ${stmUniqueId}
+            FOR UPDATE
+            LIMIT 1
+          `;
+      const existingStm = existingRows[0] || null;
+
+      let preservedStmNo: number | null = null;
+      let preservedPmcNo: number | null = null;
+      let preservedPmcVrNo: string | null = null;
+
+      let oldStmDate: string | null = null;
+      let oldStmCleanFy: string | null = null;
+      let oldStmNo: number | null = null;
+      let oldStudentId: number | null = null;
+      let oldStmDebit = 0;
+      let oldStmCredit = 0;
+
+      let hadOldPmc = false;
+      let oldPmcDate: string | null = null;
+      let oldPmcFy: string | null = null;
+      let oldPmcNo: number | null = null;
+      let oldPmcDebit = 0;
+
+      const getTxWalletBalance = async (targetFy: string, targetSid: number) => {
+        const wRows = await tx`
+          SELECT net_balance as bal
+          FROM student_wallet_balances
+          WHERE fy = ${targetFy} AND student_id = ${targetSid}
+          FOR UPDATE
+        `;
+        if (wRows[0]) return parseFloat(wRows[0].bal || 0);
+        const fb = await tx`
+          SELECT COALESCE(SUM(debit - credit), 0) as bal
+          FROM student_money
+          WHERE fy = ${targetFy} AND student_id = ${targetSid}
+        `;
+        return parseFloat(fb[0]?.bal || 0);
+      };
+
+      if (existingStm) {
+        if (!body.isUpdate) {
+          return {
+            duplicate: true,
+            uniqueId: existingStm.uniqueid || stmUniqueId
+          };
+        }
+
+        const policy = verifyRecordMutationPolicy(session, existingStm.date);
+        if (!policy.allowed) throw new SpmmsMoneyBusinessError(policy.message);
+
+        const exRemark = String(existingStm.remark || "");
+        const exCreatedBy = String(existingStm.created_by || "");
+        const exClass = String(existingStm.class || "");
+        const exFyid = String(existingStm.fyid || "").toUpperCase();
+        const exUid = String(existingStm.uniqueid || "");
+
+        const isFinanceTransfer = exRemark.startsWith("[Finance Transfer]");
+        const isPmCashierTransaction = !isFinanceTransfer && (
+          exRemark.includes("[PM Cashier") ||
+          exCreatedBy.includes("PM Cashier") ||
+          exClass.includes("Vault Return") ||
+          exFyid === "RETURN"
+        );
+
+        if (isPmCashierTransaction) {
+          throw new SpmmsMoneyBusinessError(
+            "ပြင်ဆင်ခွင့် မရှိပါ! PM Cashier (Cashier 1 / Cashier 2) စာရင်းများကို သက်ဆိုင်ရာ ငွေကိုင်ကိုယ်တိုင်မှသာ ပြင်ဆင်ခွင့်ရှိပြီး၊ Student Money စာအုပ်မှ ပြင်ဆင်ပိုင်ခွင့် မရှိပါ။"
+          );
+        }
+
+        const isCanteenPosTransaction =
+          exRemark.includes("[Canteen") ||
+          exRemark.includes("POS Sales") ||
+          exRemark.includes("Canteen POS") ||
+          exUid.startsWith("STM_CAN_") ||
+          exUid.startsWith("STM_POS_") ||
+          exUid.startsWith("POS_") ||
+          exUid.startsWith("CAN_");
+
+        if (isCanteenPosTransaction) {
+          throw new SpmmsMoneyBusinessError(
+            "ပြင်ဆင်ခွင့် မရှိပါ! Canteen POS အရောင်းစာရင်းများကို Student Money စာအုပ်မှ တိုက်ရိုက်ပြင်ဆင်ခွင့် မရှိပါ။"
+          );
+        }
+
+        const isAutoOpeningRow =
+          exUid.startsWith("STM_OPEN_") ||
+          exUid.startsWith("PMC_OPEN_") ||
+          exRemark.startsWith("[Opening Balance]");
+
+        if (isAutoOpeningRow) {
+          throw new SpmmsMoneyBusinessError(
+            "ပြင်ဆင်ခွင့် မရှိပါ! နှစ်ကူး အလိုအလျောက် သယ်ယူထားသော Opening Balance စာရင်းဖြစ်သဖြင့် တိုက်ရိုက်ပြင်ဆင်ခွင့် မရှိပါ။"
+          );
+        }
+
+        oldStmDate = existingStm.date || entryDate;
+        oldStmCleanFy = existingStm.fy ? String(existingStm.fy).replace(/^FY\s*/i, "") : cleanFy;
+        oldStmNo = existingStm.no ? parseInt(existingStm.no, 10) : null;
+        oldStudentId = existingStm.student_id ? parseInt(existingStm.student_id, 10) : null;
+        oldStmDebit = parseFloat(existingStm.debit || 0);
+        oldStmCredit = parseFloat(existingStm.credit || 0);
+
+        if (oldStudentId && oldStudentId > 0 && (oldStudentId !== studentId || oldStmCleanFy !== cleanFy)) {
+          await tx`SELECT pg_advisory_xact_lock(hashtext(${`student_money:${oldStmCleanFy}:${oldStudentId}`}))`;
+        }
+
+        if (oldStmCleanFy === cleanFy && oldStmNo) {
+          preservedStmNo = oldStmNo;
+        }
+
+        const existingPmcRows = await tx`
+          SELECT id, no, vr_no, fy, date, debit
+          FROM pm_cashier_book
+          WHERE uniqueid IN (${pmcUniqueId}, ${stmUniqueId})
+          FOR UPDATE
+          LIMIT 1
+        `;
+        const existingPmc = existingPmcRows[0] || null;
+        if (existingPmc) {
+          hadOldPmc = true;
+          oldPmcDate = existingPmc.date || oldStmDate;
+          oldPmcFy = existingPmc.fy ? normalizeFyStr(existingPmc.fy) : fy;
+          oldPmcNo = existingPmc.no ? parseInt(existingPmc.no, 10) : null;
+          oldPmcDebit = parseFloat(existingPmc.debit || 0);
+
+          const exPmcCleanFy = oldPmcFy.replace(/^FY\s*/i, "");
+          if (exPmcCleanFy === cleanFy && oldPmcNo) preservedPmcNo = oldPmcNo;
+          preservedPmcVrNo = existingPmc.vr_no || null;
+        }
+      }
+
+      if (
+        existingStm &&
+        oldStudentId &&
+        oldStudentId > 0 &&
+        oldStmDebit > oldStmCredit &&
+        (isTransfer || oldStudentId !== studentId || oldStmCleanFy !== cleanFy)
+      ) {
+        const oldStuCurBal = await getTxWalletBalance(oldStmCleanFy!, oldStudentId);
+        const projectedOldStuBal = Math.round((oldStuCurBal - oldStmDebit + oldStmCredit) * 100) / 100;
+        if (projectedOldStuBal < 0) {
+          throw new SpmmsMoneyBusinessError(
+            `ပြင်ဆင်ခွင့် မပြုပါ! မူလကျောင်းသား (ID ${oldStudentId}) သည် ဤအပ်ငွေထဲမှ အသုံးပြုပြီးဖြစ်သဖြင့် ပြောင်းလဲပါက လက်ကျန်ငွေ အနုတ် (${projectedOldStuBal.toLocaleString("en-US")} MMK) ဖြစ်သွားပါမည်။`
+          );
+        }
+      }
+
+      if (isTransfer) {
+        const smRows = await tx`
+          SELECT COALESCE(SUM(CASE WHEN student_id > 0 THEN (debit - credit) ELSE 0 END), 0) as school_bal
+          FROM student_money WHERE fy = ${cleanFy}
+        `;
+        const pmRows = await tx`
+          SELECT COALESCE(SUM(debit - credit), 0) as pm_bal
+          FROM pm_cashier_book WHERE fy = ${fy}
+        `;
+        let availableFinanceCash = parseFloat(smRows[0]?.school_bal || 0) - parseFloat(pmRows[0]?.pm_bal || 0);
+
+        if (existingStm && oldStmCleanFy === cleanFy) {
+          if (hadOldPmc && oldPmcFy === fy) availableFinanceCash += oldPmcDebit;
+          if (oldStudentId) availableFinanceCash -= (oldStmDebit - oldStmCredit);
+        }
+
+        if (credit > Math.round(availableFinanceCash * 100) / 100) {
+          throw new SpmmsMoneyBusinessError(
+            `ငွေလွှဲခွင့် မပြုပါ! Finance Vault တွင် လက်ရှိငွေသားလက်ကျန် (${availableFinanceCash.toLocaleString("en-US")} MMK) သာ ရှိသဖြင့် (${credit.toLocaleString("en-US")} MMK) ပိုမိုလွှဲပြောင်း၍ မရပါ။`
+          );
+        }
+      } else {
+        if (rawType.toLowerCase().includes("withdraw")) {
+          const fyStartYr = parseInt(String(cleanFy).split("-")[0], 10);
+          if (!isNaN(fyStartYr)) {
+            const nextCleanFy = `${fyStartYr + 1}-${fyStartYr + 2}`;
+            const nextFyShort = getFyShortCode(nextCleanFy);
+            const carriedRows = await tx`
+              SELECT 1 as ok FROM student_money
+              WHERE fy = ${nextCleanFy} AND uniqueid = ${`STM_OPEN_${nextFyShort}_STU_${studentId}`}
+              LIMIT 1
+            `;
+            if (carriedRows[0]) {
+              throw new SpmmsMoneyBusinessError(
+                `ငွေထုတ်ယူခွင့် မပြုပါ! ဤကျောင်းသား၏ (${cleanFy}) လက်ကျန်ငွေကို (${nextCleanFy}) ပညာသင်နှစ်သို့ Opening Balance အဖြစ် သယ်ယူပြီးဖြစ်ပါသည်။ (${nextCleanFy}) တွင်သာ ထုတ်ယူပါ။`
+              );
+            }
+          }
+
+          let curStuBal = await getTxWalletBalance(cleanFy, studentId!);
+          if (existingStm && oldStmCleanFy === cleanFy && oldStudentId === studentId) {
+            curStuBal = curStuBal - oldStmDebit + oldStmCredit;
+          }
+
+          if (credit > Math.round(curStuBal * 100) / 100) {
+            throw new SpmmsMoneyBusinessError(
+              `ငွေထုတ်ယူခွင့် မပြုပါ! ကျောင်းသားတွင် လက်ရှိမုန့်ဖိုးလက်ကျန် (${curStuBal.toLocaleString("en-US")} MMK) သာ ရှိသဖြင့် (${credit.toLocaleString("en-US")} MMK) ပိုမိုထုတ်ယူခွင့် မရှိပါ။`
+            );
+          }
+        } else if (existingStm && oldStmCleanFy === cleanFy && oldStudentId === studentId && oldStmDebit > debit) {
+          const curStuBal = await getTxWalletBalance(cleanFy, studentId!);
           const projectedBal = Math.round((curStuBal - oldStmDebit + oldStmCredit + debit) * 100) / 100;
           if (projectedBal < 0) {
-            return {
-              success: false,
-              message: `အပ်ငွေလျှော့ချခွင့် မပြုပါ! ကျောင်းသားသည် အသုံးပြုပြီးဖြစ်သဖြင့် (${debit.toLocaleString("en-US")} MMK) သို့ လျှော့ချပါက လက်ကျန်ငွေ အနုတ် (${projectedBal.toLocaleString("en-US")} MMK) ဖြစ်သွားပါမည်။`
-            };
+            throw new SpmmsMoneyBusinessError(
+              `အပ်ငွေလျှော့ချခွင့် မပြုပါ! ကျောင်းသားသည် အသုံးပြုပြီးဖြစ်သဖြင့် (${debit.toLocaleString("en-US")} MMK) သို့ လျှော့ချပါက လက်ကျန်ငွေ အနုတ် (${projectedBal.toLocaleString("en-US")} MMK) ဖြစ်သွားပါမည်။`
+            );
           }
         }
       }
 
-      const noStu = preservedStmNo || await generateFyNo(db, "student_money", cleanFy);
-      const cleanStuName = String(body.name || "").replace(/^(\[[^\]]+\]\s*)+/, "").trim();
-      const stuName = cleanStuName ? `[${body.fyid || "ID " + studentId}] ${cleanStuName}` : `[ID ${studentId}]`;
-      const prefix = rawType.toLowerCase().includes("withdraw") ? "[Finance] Withdraw" : "[Finance] Deposit";
-      const rawRemarkClean = String(body.remark || "").replace(/^\[Finance\]\s*(Deposit|Withdraw)\s*:\s*/i, "").trim();
-      const remark = `${prefix}: ${rawRemarkClean}`.trim();
+      if (existingStm) {
+        const delKeys = Array.from(new Set([existingStm.uniqueid, stmUniqueId, pmcUniqueId].filter(Boolean)));
+        await tx`DELETE FROM student_money WHERE uniqueid = ANY(${delKeys})`;
+        await tx`DELETE FROM pm_cashier_book WHERE uniqueid = ANY(${delKeys})`;
+      }
 
-      batchStatements.push(
-        db.prepare(`
+      let generatedVrNo: string | null = null;
+      let insertedPmNo: number | null = null;
+      const createdByName = session?.name || "Finance";
+
+      if (isTransfer) {
+        const noPm = preservedPmcNo || await generateFyNo(db, "pm_cashier_book", fy);
+        insertedPmNo = noPm;
+        const vrPm = preservedPmcVrNo || await generateVoucherNo(db, "pm_cashier_book", "PMC", entryDate);
+        generatedVrNo = vrPm;
+        const pmRemark = body.remark || `Finance မှ ${respPerson} သို့ အရင်းငွေလွှဲပေးခြင်း`;
+
+        await tx`
+          INSERT INTO pm_cashier_book (
+            no, date, responsibility_person, category, description, method, debit, credit, balances, vr_no, my, fy, created_by, uniqueid
+          ) VALUES (
+            ${noPm}, ${entryDate}, ${respPerson}, 'Float Receive', ${pmRemark}, ${method},
+            ${credit}, 0, 0, ${vrPm}, ${my}, ${fy}, ${createdByName}, ${pmcUniqueId}
+          )
+        `;
+
+        const noStu = preservedStmNo || await generateFyNo(db, "student_money", cleanFy);
+        await tx`
           INSERT INTO student_money (
             no, date, fy, student_id, fyid, fyid_name, class, method, debit, credit, balances, remark, created_by, uniqueid
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
-        `).bind(noStu, entryDate, cleanFy, studentId, body.fyid || "", stuName, body.class || "", method, debit, credit, remark, session?.name || "Finance", stmUniqueId)
-      );
+          ) VALUES (
+            ${noStu}, ${entryDate}, ${cleanFy}, NULL, 'TRANSFER', ${`[Transfer] PM Cashier (${respPerson})`},
+            'Vault Transfer', ${method}, 0, ${credit}, 0,
+            ${`[Finance Transfer] ${respPerson} သို့ အရင်းလွှဲ: ${pmRemark}`}, ${createdByName}, ${stmUniqueId}
+          )
+        `;
+      } else {
+        const noStu = preservedStmNo || await generateFyNo(db, "student_money", cleanFy);
+        const cleanStuName = String(body.name || "").replace(/^(\[[^\]]+\]\s*)+/, "").trim();
+        const stuName = cleanStuName ? `[${body.fyid || "ID " + studentId}] ${cleanStuName}` : `[ID ${studentId}]`;
+        const prefix = rawType.toLowerCase().includes("withdraw") ? "[Finance] Withdraw" : "[Finance] Deposit";
+        const rawRemarkClean = String(body.remark || "").replace(/^\[Finance\]\s*(Deposit|Withdraw)\s*:\s*/i, "").trim();
+        const remark = `${prefix}: ${rawRemarkClean}`.trim();
+
+        await tx`
+          INSERT INTO student_money (
+            no, date, fy, student_id, fyid, fyid_name, class, method, debit, credit, balances, remark, created_by, uniqueid
+          ) VALUES (
+            ${noStu}, ${entryDate}, ${cleanFy}, ${studentId}, ${body.fyid || ""}, ${stuName},
+            ${body.class || ""}, ${method}, ${debit}, ${credit}, 0, ${remark}, ${createdByName}, ${stmUniqueId}
+          )
+        `;
+      }
+
+      return {
+        duplicate: false,
+        generatedVrNo,
+        insertedPmNo,
+        oldStmDate,
+        oldStmCleanFy,
+        oldStudentId,
+        hadOldPmc,
+        oldPmcDate,
+        oldPmcFy,
+        oldPmcNo
+      };
+    });
+
+    if (txOut.duplicate) {
+      return {
+        success: true,
+        message: "ဤစာရင်းသည် Database ထဲတွင် ရှိနှင့်ပြီးသား ဖြစ်ပါသည်။ (Duplicate Prevented)",
+        uniqueId: txOut.uniqueId
+      };
     }
 
-    await db.batch(batchStatements);
-
-    const minStmDate = (oldStmDate && oldStmDate < entryDate) ? oldStmDate : entryDate;
-
-    if (oldStmCleanFy && oldStmCleanFy !== cleanFy && oldStudentId) {
-      await recalculateLedgerBalances(db, "student_money", oldStmCleanFy, oldStmDate, { studentId: oldStudentId });
+    invalidateNextFyCarryCache(cleanFy);
+    if (txOut.oldStmCleanFy && txOut.oldStmCleanFy !== cleanFy) {
+      invalidateNextFyCarryCache(txOut.oldStmCleanFy);
     }
-    if (oldStudentId && oldStmCleanFy === cleanFy && oldStudentId !== studentId) {
-      await recalculateLedgerBalances(db, "student_money", cleanFy, minStmDate, { studentId: oldStudentId });
+
+    const minStmDate = (txOut.oldStmDate && txOut.oldStmDate < entryDate) ? txOut.oldStmDate : entryDate;
+
+    if (txOut.oldStmCleanFy && txOut.oldStmCleanFy !== cleanFy && txOut.oldStudentId) {
+      await recalculateLedgerBalances(db, "student_money", txOut.oldStmCleanFy, txOut.oldStmDate, { studentId: txOut.oldStudentId });
+    }
+    if (txOut.oldStudentId && txOut.oldStmCleanFy === cleanFy && txOut.oldStudentId !== studentId) {
+      await recalculateLedgerBalances(db, "student_money", cleanFy, minStmDate, { studentId: txOut.oldStudentId });
     }
     if (!isTransfer && studentId !== null) {
       await recalculateLedgerBalances(db, "student_money", cleanFy, minStmDate, { studentId });
     }
 
-    if (hadOldPmc && oldPmcFy && oldPmcFy !== fy) {
-      await recalculateLedgerBalances(db, "pm_cashier_book", oldPmcFy, oldPmcDate, oldPmcNo ? { fromNo: oldPmcNo } : {});
+    if (txOut.hadOldPmc && txOut.oldPmcFy && txOut.oldPmcFy !== fy) {
+      await recalculateLedgerBalances(db, "pm_cashier_book", txOut.oldPmcFy, txOut.oldPmcDate, txOut.oldPmcNo ? { fromNo: txOut.oldPmcNo } : {});
     }
     if (isTransfer) {
-      const minPmcDate = (hadOldPmc && oldPmcDate && oldPmcDate < entryDate) ? oldPmcDate : entryDate;
-      await recalculateLedgerBalances(db, "pm_cashier_book", fy, minPmcDate, insertedPmNo ? { fromNo: insertedPmNo } : {});
-    } else if (hadOldPmc && oldPmcFy === fy) {
-      await recalculateLedgerBalances(db, "pm_cashier_book", fy, oldPmcDate, oldPmcNo ? { fromNo: oldPmcNo } : {});
+      const minPmcDate = (txOut.hadOldPmc && txOut.oldPmcDate && txOut.oldPmcDate < entryDate) ? txOut.oldPmcDate : entryDate;
+      await recalculateLedgerBalances(db, "pm_cashier_book", fy, minPmcDate, txOut.insertedPmNo ? { fromNo: txOut.insertedPmNo } : {});
+    } else if (txOut.hadOldPmc && txOut.oldPmcFy === fy) {
+      await recalculateLedgerBalances(db, "pm_cashier_book", fy, txOut.oldPmcDate, txOut.oldPmcNo ? { fromNo: txOut.oldPmcNo } : {});
     }
 
-    return { success: true, uniqueId: stmUniqueId, vrNo: generatedVrNo };
+    return { success: true, uniqueId: stmUniqueId, vrNo: txOut.generatedVrNo };
   } catch (err: any) {
+    if (err?.name === "SpmmsMoneyBusinessError") {
+      return { success: false, message: err.message };
+    }
     return { success: false, message: err.message };
   }
 }
@@ -1063,7 +1144,7 @@ export async function deleteStudentMoneyEntry(db: any, session: any, body: any) 
     if (isPmCashierTransaction) {
       return {
         success: false,
-        message: "ဖျက်ခွင့် မရှိပါ! PM Cashier (Cashier 1 / Cashier 2) စာရင်းများကို သက်ဆိုင်ရာ ငွေကိုင်ကိုယ်တိုင်မှသာ သတ်မှတ်ချိန်အတွင်း ဖျက်ခွင့်ရှိပြီး၊ Student Money စာအုပ်မှ ဖျက်ပိုင်ခွင့် လုံးဝ မရှိပါ။"
+        message: "ဖျက်ခွင့် မရှိပါ! PM Cashier (Cashier 1 / Cashier 2) စာရင်းများကို သက်ဆိုင်ရာ ငွေကိုင်ကိုယ်တိုင်မှလွဲ၍ မည်သူမျှ ဖျက်ခွင့် မရှိပါ။"
       };
     }
 
@@ -1085,6 +1166,8 @@ export async function deleteStudentMoneyEntry(db: any, session: any, body: any) 
       db.prepare(`DELETE FROM canteen_book WHERE uniqueid IN (${placeholders})`).bind(...exactKeys),
       db.prepare(`DELETE FROM pos_sales_orders WHERE uniqueid IN (${placeholders})`).bind(...exactKeys)
     ]);
+
+    invalidateNextFyCarryCache(cleanFy);
 
     if (existing.student_id !== null) {
       await recalculateLedgerBalances(db, "student_money", cleanFy, existing.date, { studentId: existing.student_id });
