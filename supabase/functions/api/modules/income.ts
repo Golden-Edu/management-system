@@ -3,12 +3,9 @@
  * GOLDEN ERP SYSTEM - MAIN INCOME BOOK HANDLER (POSTGRESQL V2.5 PRO)
  * File: supabase/functions/api/modules/income.ts
  *
- * Integrations:
- *   - `income` (Main Income Book) with `coa_id` resolution & `student_id` mapping
- *   - `ca_cash` / `ca_bank` (Cashier individual mirror entries)
- *   - `cash` / `bank` (Daily Income Rollup for gross inflows)
- *   - `office` / `ca_office` (Student Refund payouts via Clearing 9003)
- *   - `journal_entries` / `journal_lines` (Double-entry Trial Balance sync)
+ * Sorting Policy:
+ *   Chronological order by Date (`date DESC, id DESC`) so that newest transactions
+ *   always appear at the top regardless of single FY or multi-year (`All FY`) view.
  */
 
 import {
@@ -235,8 +232,9 @@ export async function getIncomeData(db: any, body: any) {
     const limit = Math.min(maxLimit, Math.max(1, parseInt(body.limit || (isExport ? 5000 : 20), 10) || 20));
     const offset = (page - 1) * limit;
 
-    const isAllFy = String(body.fy || "").trim().toLowerCase() === "all";
-    const activeFy = normalizeFyStr(body.fy || `FY ${getCurrentAcademicYear()}`);
+    const rawFy = String(body.fy || "").trim();
+    const isAllFy = !rawFy || rawFy.toLowerCase() === "all";
+    const activeFy = isAllFy ? "" : normalizeFyStr(rawFy);
 
     let totalIncome = 0;
     let totalExpense = 0;
@@ -266,6 +264,9 @@ export async function getIncomeData(db: any, body: any) {
       baseParams.push(methodFilter);
     }
 
+    // 🌟 Chronological Order: Sort by Date & ID DESC so newest date & newest transactions always appear at top
+    const sortOrderSql = "ORDER BY date DESC, id DESC";
+
     let rawRows: any[] = [];
     let totalRows = 0;
 
@@ -279,7 +280,7 @@ export async function getIncomeData(db: any, body: any) {
       }
       const whereSql = expWhere.length > 0 ? `WHERE ${expWhere.join(" AND ")}` : "";
       const expBatch = [
-        db.prepare(`SELECT ${baseSelectCols} FROM income ${whereSql} ORDER BY no DESC, id DESC LIMIT ? OFFSET ?`).bind(...expParams, limit, offset)
+        db.prepare(`SELECT ${baseSelectCols} FROM income ${whereSql} ${sortOrderSql} LIMIT ? OFFSET ?`).bind(...expParams, limit, offset)
       ];
       if (page === 1) {
         expBatch.push(db.prepare(`SELECT COUNT(id) as c FROM income ${whereSql}`).bind(...expParams));
@@ -292,13 +293,13 @@ export async function getIncomeData(db: any, body: any) {
       if (baseWhere.length === 0 || (baseWhere.length === 1 && !isAllFy)) {
         totalRows = metaTotalRows;
         const rowsRes = await db.prepare(`
-          SELECT ${baseSelectCols} FROM income ${whereSql} ORDER BY no DESC, id DESC LIMIT ? OFFSET ?
+          SELECT ${baseSelectCols} FROM income ${whereSql} ${sortOrderSql} LIMIT ? OFFSET ?
         `).bind(...baseParams, limit, offset).all();
         rawRows = rowsRes.results || [];
       } else {
         const rowsRes = await db.prepare(`
           SELECT COUNT(*) OVER() as _total_count, ${baseSelectCols}
-          FROM income ${whereSql} ORDER BY no DESC, id DESC LIMIT ? OFFSET ?
+          FROM income ${whereSql} ${sortOrderSql} LIMIT ? OFFSET ?
         `).bind(...baseParams, limit, offset).all();
         rawRows = rowsRes.results || [];
         totalRows = rawRows.length > 0 ? parseInt(rawRows[0]._total_count || 0, 10) : 0;
@@ -318,7 +319,7 @@ export async function getIncomeData(db: any, body: any) {
       const res = await db.prepare(`
         SELECT COUNT(*) OVER() as _total_count, ${baseSelectCols}
         FROM income WHERE ${w.join(" AND ")}
-        ORDER BY no DESC, id DESC LIMIT ? OFFSET ?
+        ${sortOrderSql} LIMIT ? OFFSET ?
       `).bind(...p, limit, offset).all();
 
       rawRows = res.results || [];
@@ -327,7 +328,7 @@ export async function getIncomeData(db: any, body: any) {
 
     return {
       success: true,
-      data: rawRows.map((row: any) => formatIncomeRow(row, activeFy)),
+      data: rawRows.map((row: any) => formatIncomeRow(row, activeFy || getCurrentAcademicYear())),
       totalRows,
       page,
       limit,
@@ -509,12 +510,6 @@ async function buildCashierIndividualLineStmt(db: any, allocState: any, targetMe
   );
 }
 
-/**
- * Student Refund Auto-Deduction Engine:
- * Refunds entered in Main Income Book (`debit > 0`) are paid out of `Office Exp Book` (`office`)
- * and mirrored in `Cashier Office Book` (`ca_office`) using Clearing Account 9003 (`is_pl_impact = 0`)
- * so Office balance deducts cleanly without double-deducting in P&L.
- */
 async function buildRefundAutoStmts(db: any, allocState: any, body: any, entryDate: string, my: string, fy: string, createdBy: string, uniqueid: string, recalcQueue: any, preservedMap: any = null) {
   const stmts: any[] = [];
   const normFy = normalizeFyStr(fy);
@@ -526,7 +521,6 @@ async function buildRefundAutoStmts(db: any, allocState: any, body: any, entryDa
   const mainRefUid = `INCMAIN_REFUND_${uniqueid}`;
   const caRefUid = `INCCASHIER_REFUND_${uniqueid}`;
 
-  // Force Clearing Account 9003 (TRANSFER, is_pl_impact = 0) so P&L only counts refund once in Main Income Book
   let refundCoa = await db.prepare(
     `SELECT id, account_code, account_type, category, sub_category FROM coa_accounts WHERE account_code = '9003' LIMIT 1`
   ).first();
@@ -555,7 +549,6 @@ async function buildRefundAutoStmts(db: any, allocState: any, body: any, entryDa
   const subCat = refundCoa.sub_category || "Income Refund Clearing";
   const methodVal = body.method || "Cash";
 
-  // 1. Deduct from Office Exp Book (`office`)
   const officeMeta = preservedMap ? preservedMap.get(`office:${mainRefUid}`) : null;
   const isSameOfficeFy = officeMeta && normalizeFyStr(officeMeta.fy || normFy) === normFy;
   const { no: officeNo, vrNo: officeVrNo } = await allocateLedgerSeq(
@@ -579,7 +572,6 @@ async function buildRefundAutoStmts(db: any, allocState: any, body: any, entryDa
   );
   recalcQueue?.add("office", normFy, entryDate, officeNo);
 
-  // 2. Mirror to Cashier Office Book (`ca_office`)
   const caMeta = preservedMap ? preservedMap.get(`ca_office:${caRefUid}`) : null;
   const isSameCaFy = caMeta && normalizeFyStr(caMeta.fy || normFy) === normFy;
   const { no: caNo, vrNo: caVrNo } = await allocateLedgerSeq(
@@ -617,8 +609,6 @@ async function upsertDailyIncomeRollup(db: any, tableName: string, entryDate: st
   const legacyUid = `DAILY_INC_${tableName.toUpperCase()}_${entryDate}`;
   const fyScopedUid = `DAILY_INC_${tableName.toUpperCase()}_${entryDate}_${fyShort}`;
 
-  // Roll up gross tuition inflows (`credit > 0`) into Main Bank/Cash Book
-  // (Refunds `debit > 0` are paid out separately from Office Exp Book)
   const stats = await db.prepare(`
     SELECT
       COALESCE(SUM(credit), 0) as "grossAmount",
@@ -752,7 +742,6 @@ async function syncIncomeJournalPairs(db: any, entries: Array<{
           }
         );
       } else if (e.debit > 0) {
-        // Student Refund: Contra-Revenue debit, Office Exp Book credit
         lines.push(
           {
             coaId: e.coaId,
