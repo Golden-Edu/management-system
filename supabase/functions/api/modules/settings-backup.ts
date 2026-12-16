@@ -499,29 +499,77 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: [4, 5, 6, 7]
       });
 
-      // 18. Income Detail
-      const indRes = await getIncomeDetailReportData(db, { fy: reportFy });
-      sheets.push({
-        sheetName: "Income Detail",
-        title: "STUDENT TUITION INCOME DETAIL",
-        headers: ["NO", "CLASS", "FYID", "STUDENT NAME", "CATEGORY", "PROMO", "TOTAL TUITION", "PAID AMOUNT", "BALANCE DUE"],
-        rows: (indRes?.data || []).map((r: any, i: number) => [
-          i + 1, s(r.class), s(r.fyid), s(r.studentName), s(r.category), s(r.promo),
-          n(r.totalTuition), n(r.paidAmount), n(r.balanceDue)
-        ]),
-        numericCols: [6, 7, 8]
-      });
+      // 18. Income Detail (Full Matrix Pagination Support for `reports-matrix.ts` V2.5)
+      const allIndRows: any[] = [];
+      let indHeaders: string[] = [];
+      let indPage = 1;
+      while (indPage <= 25) {
+        const indRes = await getIncomeDetailReportData(db, { fy: reportFy, page: indPage, limit: 500 });
+        if (indPage === 1 && Array.isArray(indRes?.headers)) {
+          indHeaders = indRes.headers;
+        }
+        const chunk = Array.isArray(indRes?.data) ? indRes.data : [];
+        if (chunk.length === 0) break;
+        allIndRows.push(...chunk);
+        if (allIndRows.length >= Number(indRes?.totalRows || 0) || chunk.length < 500) break;
+        indPage++;
+      }
 
-      // 19. Monthly Income
+      if (indHeaders.length > 0) {
+        const indNumCols: number[] = [];
+        for (let c = 10; c < indHeaders.length; c++) indNumCols.push(c);
+        const formattedIndRows = allIndRows.map((arr: any) => Array.isArray(arr) ? arr : Object.values(arr));
+        if (formattedIndRows.length > 0) {
+          const grandRow = new Array(indHeaders.length).fill("");
+          grandRow[0] = "Total";
+          for (const c of indNumCols) {
+            grandRow[c] = n(formattedIndRows.reduce((sum, r) => sum + (typeof r[c] === "number" ? r[c] : 0), 0));
+          }
+          formattedIndRows.push(grandRow);
+        }
+        sheets.push({
+          sheetName: "Income Detail",
+          title: "STUDENT TUITION INCOME DETAIL (INDETAIL)",
+          headers: indHeaders,
+          rows: formattedIndRows,
+          numericCols: indNumCols
+        });
+      } else {
+        sheets.push({
+          sheetName: "Income Detail",
+          title: "STUDENT TUITION INCOME DETAIL",
+          headers: ["NO", "FY", "ID", "FYID", "STUDENT NAME", "CLASS", "TOTAL"],
+          rows: [],
+          numericCols: [6]
+        });
+      }
+
+      // 19. Monthly Income (Aligned with `table1` & `table2` from `reports-matrix.ts` V2.5)
       const monRes = await getMonthlyIncomeReportData(db, { fy: reportFy });
+      const t1 = monRes?.table1 || {};
+      const t2 = monRes?.table2 || {};
+      const monHeaders = Array.isArray(t1.headers) ? t1.headers : ["ACCOUNT / CATEGORY", "TOTAL"];
+      const monNumCols: number[] = [];
+      for (let c = 1; c < monHeaders.length; c++) monNumCols.push(c);
+
+      const monRows: any[] = [];
+      if (Array.isArray(t1.data)) {
+        monRows.push(["1. BY SUB-CATEGORY", ...new Array(monHeaders.length - 1).fill("")]);
+        monRows.push(...t1.data);
+        if (Array.isArray(t1.totalRow)) monRows.push(t1.totalRow);
+      }
+      if (Array.isArray(t2.data)) {
+        monRows.push(new Array(monHeaders.length).fill(""));
+        monRows.push(["2. BY STUDENT CATEGORY", ...new Array(monHeaders.length - 1).fill("")]);
+        monRows.push(...t2.data);
+        if (Array.isArray(t2.totalRow)) monRows.push(t2.totalRow);
+      }
       sheets.push({
         sheetName: "Monthly Income",
         title: "MONTHLY INCOME SUMMARY (INREP)",
-        headers: ["NO", "MONTH", "REGISTRATION", "SERVICES", "FERRY", "NIGHT STUDY", "OTHERS", "TOTAL INCOME"],
-        rows: (monRes?.data || []).map((r: any, i: number) => [
-          i + 1, s(r.month), n(r.registration), n(r.services), n(r.ferry), n(r.nightStudy), n(r.others), n(r.total)
-        ]),
-        numericCols: [2, 3, 4, 5, 6, 7]
+        headers: monHeaders,
+        rows: monRows,
+        numericCols: monNumCols
       });
 
       // 20. HR Salary & Fund Report
@@ -1114,7 +1162,6 @@ interface TableRegistrySpec {
 }
 
 const DATA_TABLE_REGISTRY: TableRegistrySpec[] = [
-  // --- 1. MAIN BOOKS ---
   {
     key: "bank",
     label: "Main Bank Book (bank)",
@@ -1207,8 +1254,6 @@ const DATA_TABLE_REGISTRY: TableRegistrySpec[] = [
       { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
     ]
   },
-
-  // --- 2. EXPENSE BOOKS ---
   {
     key: "office",
     label: "Office Exp Book (office)",
@@ -1299,8 +1344,6 @@ const DATA_TABLE_REGISTRY: TableRegistrySpec[] = [
       { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
     ]
   },
-
-  // --- 3. LIST & INVENTORY ---
   {
     key: "student",
     label: "Student List (student)",
@@ -1451,8 +1494,6 @@ const DATA_TABLE_REGISTRY: TableRegistrySpec[] = [
       { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
     ]
   },
-
-  // --- 4. CASHIER & STUDENT MONEY ---
   {
     key: "ca_bank",
     label: "Cashier Bank Book (ca_bank)",
@@ -1671,8 +1712,6 @@ const DATA_TABLE_REGISTRY: TableRegistrySpec[] = [
       { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
     ]
   },
-
-  // --- 5. CANTEEN POS SYSTEM ---
   {
     key: "pos_cash_book",
     label: "POS Cash Book (pos_cash_book)",
@@ -1883,8 +1922,6 @@ const DATA_TABLE_REGISTRY: TableRegistrySpec[] = [
       { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
     ]
   },
-
-  // --- 6. CHART OF ACCOUNTS ---
   {
     key: "coa_accounts",
     label: "Chart of Accounts (coa_accounts)",
@@ -2086,7 +2123,6 @@ export async function importTableCsvBatch(db: any, session: any, body: any = {})
       }
       if (!hasAnyValue) continue;
 
-      // Table-specific normalization & smart defaults
       if (["bank", "cash", "office", "kitchen", "payroll", "ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll"].includes(tableKey)) {
         const entryDate = parsed.date || getMyanmarDateString();
         const fy = formatFyByStyle("prefixed", parsed.fy, entryDate);
@@ -2598,7 +2634,6 @@ export async function purgeTableData(db: any, session: any, body: any = {}) {
     let deletedCount = 0;
 
     await sql.begin(async (tx: any) => {
-      // Clean linked journal_entries for accounting books before deleting source rows
       if (["bank", "cash", "office", "kitchen", "payroll", "income"].includes(tableKey)) {
         if (whereSql) {
           await tx.unsafe(
@@ -2622,7 +2657,6 @@ export async function purgeTableData(db: any, session: any, body: any = {}) {
       }
     });
 
-    // Rebuild / clean summary tables & reset document sequences
     await rebuildSummaryTables(db, [tableKey]);
     if (!whereSql) {
       try {
