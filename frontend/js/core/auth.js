@@ -1,15 +1,7 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - AUTHENTICATION, RBAC & DYNAMIC PAGE PERMISSIONS (V2.1)
- * File: js/core/auth.js (Location: frontend/js/core/auth.js)
- *
- * 💡 Features:
- *   1. System Type Switcher (`finance` vs `pos`) & Role Selector
- *   2. Dynamic Role Page Permission Policy Enforcement (Sidebar & Action Buttons)
- *   3. Strict Admin-Only System Settings Guard
- *   4. Clock-Skew Safe JWT & Local TTL Expiration Verifier (`isTokenExpired`)
- *   5. Zero-Flicker Isolated Redirects (`canteen-pos.html`, `pm-cashier.html`)
- *   6. Quota-Shielded Master Data Pre-fetch
+ * GOLDEN ERP SYSTEM - AUTHENTICATION, RBAC & DYNAMIC PAGE PERMISSIONS (V2.3)
+ * File: frontend/js/core/auth.js
  * ==============================================================================
  */
 
@@ -85,17 +77,29 @@
 
     const erpRoleOptions = [
       'Owner', 'Admin', 'Finance', 'HR', 'Accountant', 'Cashier', 'Staff', 'Viewer'
-    ].map(r => ({ value: r, label: r }));
+    ].map((r) => ({ value: r, label: r }));
 
     const roles = isPos ? posRoleOptions : erpRoleOptions;
     const defaultText = isPos ? '-- POS Role / Counter ရွေးချယ်ပါ --' : '-- Username ရွေးချယ်ပါ --';
 
     roleSelect.innerHTML = `<option value="">${defaultText}</option>` +
-      roles.map(r => `<option value="${r.value}">${r.label}</option>`).join('');
+      roles.map((r) => `<option value="${r.value}">${r.label}</option>`).join('');
   }
 
   function hasPermission(permissionName) {
     const norm = getNormRole();
+    if (norm === 'admin') return true;
+
+    const policy = getStoredRolePolicy();
+    if (policy) {
+      if ((permissionName === 'can_edit' || permissionName === 'can_add') && policy.canEdit === false) return false;
+      if (permissionName === 'can_delete' && policy.canDelete === false) return false;
+      if (permissionName === 'can_export' && policy.canExport === false) return false;
+      if (permissionName === 'can_manage_coa') {
+        return Boolean(policy.pages?.coa && policy.canEdit !== false && ['finance', 'hr', 'hrstaff'].includes(norm));
+      }
+    }
+
     const allowed = NORMALIZED_ROLE_PERMS[norm] || PERM_GROUPS.VIEW_ONLY;
     return allowed.includes(permissionName);
   }
@@ -108,7 +112,8 @@
       const expNum = Number(expiresAt);
       if (!isNaN(expNum) && expNum > 0) {
         const expMs = expNum < 10000000000 ? expNum * 1000 : expNum;
-        return Date.now() >= expMs;
+        // 60-second clock skew margin
+        return Date.now() >= (expMs - 60000);
       }
     }
 
@@ -118,10 +123,12 @@
         let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
         while (base64.length % 4) base64 += '=';
         const payloadJson = decodeURIComponent(
-          atob(base64).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
+          atob(base64).split('').map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
         );
         const payload = JSON.parse(payloadJson);
-        if (payload?.exp) return payload.exp < Math.floor(Date.now() / 1000);
+        if (payload?.exp) {
+          return payload.exp < (Math.floor(Date.now() / 1000) + 60);
+        }
       }
     } catch (err) {
       console.warn('[Auth] JWT parse fallback:', err.message);
@@ -136,7 +143,7 @@
       'golden_user', 'golden_token_expires_at', 'golden_role_policy',
       'token', 'user'
     ];
-    keys.forEach(k => localStorage.removeItem(k));
+    keys.forEach((k) => localStorage.removeItem(k));
 
     if (window.AppState) {
       window.AppState.currentUser = null;
@@ -152,6 +159,19 @@
     if (!password || password.trim().length === 0) errors.push('လျှို့ဝှက်နံပါတ် ဖြည့်သွင်းပါ');
     else if (password.length < 4) errors.push('လျှို့ဝှက်နံပါတ် အနည်းဆုံး ၄ လုံး ရှိရပါမည်');
     return { isValid: errors.length === 0, errors };
+  }
+
+  async function syncLiveRolePolicy() {
+    if (!navigator.onLine || !localStorage.getItem('golden_auth_token')) return;
+    try {
+      const res = await window.callApi('getMyRolePolicy', {}, 'GET');
+      if (res && res.success && res.policy) {
+        window.AppState = window.AppState || {};
+        window.AppState.rolePolicy = res.policy;
+        localStorage.setItem('golden_role_policy', JSON.stringify(res.policy));
+        applyRoleRestrictions();
+      }
+    } catch (e) { }
   }
 
   async function handleLoginSubmit(e) {
@@ -207,7 +227,7 @@
         window.AppState.authToken = resToken;
         window.AppState.rolePolicy = resPolicy;
 
-        const defaultTtlMs = (window.MAGIC_NUMBERS?.SESSION_EXPIRY_HOURS || 8) * 60 * 60 * 1000;
+        const defaultTtlMs = 8 * 60 * 60 * 1000;
         const expiresAt = Date.now() + (response.expiresInMs || defaultTtlMs);
         const userObj = JSON.stringify({ username: resUser, role: resRole, name: resName });
 
@@ -245,6 +265,10 @@
 
         if (typeof window.showToast === 'function') {
           window.showToast('SUCCESS', `မင်္ဂလာပါ ${resName} (${resRole})၊ လော့ဂ်အင် ဝင်ရောက်မှု အောင်မြင်ပါသည်။`);
+        }
+
+        if (typeof window.updatePendingUI === 'function') {
+          window.updatePendingUI();
         }
 
         if (typeof window.prefetchOfflineMasterData === 'function') {
@@ -305,14 +329,18 @@
         const initialTab = (savedRoleLower === 'cashier' || savedRoleLower === 'maincashier') ? 'cashier' : 'dashboard';
         window.switchTab(initialTab);
       }
+
+      if (typeof window.updatePendingUI === 'function') {
+        window.updatePendingUI();
+      }
+
+      // Sync latest permissions from database in background
+      syncLiveRolePolicy();
     } else {
       showLogin();
     }
   }
 
-  /**
-   * Enforces Page Permissions & Admin-Only System Settings on Sidebar and Actions
-   */
   function applyRoleRestrictions() {
     const normRole = getNormRole();
     const isAdmin = normRole === 'admin';
@@ -352,7 +380,6 @@
       } else if (policy && policy.pages && typeof policy.pages[pKey] === 'boolean') {
         btn.classList.toggle('hidden', !policy.pages[pKey]);
       } else {
-        // Fallback default hardcoded guard for HR/Staff if policy not loaded yet
         const isHrBlocked = ['accountant', 'cashier', 'maincashier', 'staff'].includes(normRole);
         if ((pKey === 'hr' || pKey === 'staff') && isHrBlocked) {
           btn.classList.add('hidden');
@@ -444,5 +471,6 @@
   window.checkExistingSession = checkExistingSession;
   window.applyRoleRestrictions = applyRoleRestrictions;
   window.getStoredRolePolicy = getStoredRolePolicy;
+  window.syncLiveRolePolicy = syncLiveRolePolicy;
 
 })(window);
