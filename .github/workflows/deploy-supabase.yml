@@ -21,4 +21,4 @@ jobs:
           version: v2.stable
 
       - name: Deploy api function
-        run: supabase functions deploy api --project-ref uapgzjzjbrjupfwnrrnq --no-verify-jwt
+        run: supabase functions deploy api --project-ref uapgzjzjbrjupfwnrrnq --no-verify-jwt --use-api
