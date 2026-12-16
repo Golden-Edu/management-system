@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - MATRIX REPORTS, DEMOGRAPHICS & HIGH-SPEED AGGREGATIONS (V2.3)
+ * GOLDEN ERP SYSTEM - MATRIX REPORTS, DEMOGRAPHICS & HIGH-SPEED AGGREGATIONS (V2.4 PRO)
  * File: supabase/functions/api/modules/reports-matrix.ts
  */
 
@@ -8,9 +8,7 @@ import {
   getCurrentAcademicYear,
   normalizeFyStr,
   normalizeFyClean,
-  getFyShortCode,
-  sanitizeFyidStr,
-  getMonthYearLabel
+  sanitizeFyidStr
 } from "../core/utils.ts";
 
 const ACADEMIC_MONTHS = [
@@ -31,17 +29,35 @@ function buildAcademicMonthMap(startYear: number) {
   return map;
 }
 
+function resolvePromoFee(promoRow: any, promoPlan: string): number {
+  if (!promoRow) return 0;
+  const reg = parseFloat(promoRow.registration || 0);
+  const p = String(promoPlan || "").trim().toLowerCase();
+  let tuition = parseFloat(promoRow.original_price || 0);
+
+  if (p.includes("pro a")) tuition = parseFloat(promoRow.pro_a || tuition);
+  else if (p.includes("pro b")) tuition = parseFloat(promoRow.pro_b || tuition);
+  else if (p.includes("pro c")) tuition = parseFloat(promoRow.pro_c || tuition);
+  else if (p.includes("pro d")) tuition = parseFloat(promoRow.pro_d || tuition);
+  else if (p.includes("pro e")) tuition = parseFloat(promoRow.pro_e || tuition);
+  else if (p.includes("half")) tuition = parseFloat(promoRow.half_scholar || 0);
+  else if (p.includes("full")) tuition = parseFloat(promoRow.full_scholar || 0);
+
+  return Math.round((reg + tuition) * 100) / 100;
+}
+
 export async function getIncomeDetailReportData(db: any, body: any = {}) {
   try {
     const targetFy = normalizeFyStr(body.fy || getCurrentAcademicYear());
     const cleanFy = normalizeFyClean(targetFy);
 
-    // 🛡️ HIGH-SPEED SQL AGGREGATION: Directly aggregate income by student
-    const [studentsRes, incomeAggRes] = await Promise.all([
+    const [studentsRes, incomeAggRes, promoRes] = await Promise.all([
       db.prepare(`
         SELECT student_id, fyid, name, class, category, promo
         FROM student
-        WHERE (fy = ? OR fy = ?) AND (status = 'Active' OR status IS NULL)
+        WHERE fy IN (?, ?)
+          AND (status = 'Active' OR status IS NULL)
+          AND COALESCE(transfer_date, '') = ''
         ORDER BY class ASC, student_id ASC
       `).bind(targetFy, cleanFy).all(),
       db.prepare(`
@@ -53,20 +69,32 @@ export async function getIncomeDetailReportData(db: any, body: any = {}) {
         FROM income
         WHERE fy = ? AND student_id IS NOT NULL AND student_id > 0
         GROUP BY student_id
-      `).bind(targetFy).all()
+      `).bind(targetFy).all(),
+      db.prepare(`
+        SELECT class, category, registration, original_price, pro_a, pro_b, pro_c, pro_d, pro_e, half_scholar, full_scholar
+        FROM promotion
+        WHERE fy IN (?, ?)
+      `).bind(cleanFy, targetFy).all()
     ]);
 
-    const paidMap = new Map();
+    const paidMap = new Map<number, number>();
     (incomeAggRes.results || []).forEach((r: any) => {
       paidMap.set(parseInt(r.student_id, 10), parseFloat(r.net_paid || 0));
+    });
+
+    const promoMap = new Map<string, any>();
+    (promoRes.results || []).forEach((p: any) => {
+      const key = `${String(p.class || "").trim().toLowerCase()}|${String(p.category || "").trim().toLowerCase()}`;
+      promoMap.set(key, p);
     });
 
     const rows = (studentsRes.results || []).map((s: any) => {
       const sid = parseInt(s.student_id, 10);
       const paid = paidMap.get(sid) || 0;
-      // Standard estimated tuition tuition baseline (or dynamic from promotion matrix)
-      const estimatedFee = s.category === "Boarder" ? 2500000 : (s.category === "Semi Boarder" ? 1800000 : 1200000);
-      const due = Math.max(0, estimatedFee - paid);
+      const key = `${String(s.class || "").trim().toLowerCase()}|${String(s.category || "").trim().toLowerCase()}`;
+      const promoRow = promoMap.get(key);
+      const expectedFee = resolvePromoFee(promoRow, s.promo);
+      const due = expectedFee > 0 ? Math.max(0, Math.round((expectedFee - paid) * 100) / 100) : 0;
 
       return {
         studentId: sid,
@@ -76,7 +104,7 @@ export async function getIncomeDetailReportData(db: any, body: any = {}) {
         studentClass: s.class || "-",
         category: s.category || "Boarder",
         promo: s.promo || "Original price",
-        totalTuition: estimatedFee,
+        totalTuition: expectedFee,
         paidAmount: paid,
         balanceDue: due
       };
@@ -99,15 +127,14 @@ export async function getMonthlyIncomeReportData(db: any, body: any = {}) {
     const startYear = parseInt(targetFy.replace(/^FY\s*/i, "").split("-")[0], 10) || new Date().getFullYear();
     const monthMap = buildAcademicMonthMap(startYear);
 
-    // Query income grouped by year-month and sub-category
     const rowsRes = await db.prepare(`
       SELECT
-        TO_CHAR(date, 'YYYY-MM') as ym,
+        SUBSTRING(date, 1, 7) as ym,
         LOWER(TRIM(sub_category)) as sub_cat,
         ROUND(COALESCE(SUM(credit - debit), 0)::numeric, 2) as net_amt
       FROM income
-      WHERE fy = ?
-      GROUP BY TO_CHAR(date, 'YYYY-MM'), LOWER(TRIM(sub_category))
+      WHERE fy = ? AND LENGTH(date) >= 7
+      GROUP BY SUBSTRING(date, 1, 7), LOWER(TRIM(sub_category))
     `).bind(targetFy).all();
 
     const dataMap: Record<string, Record<string, number>> = {};
@@ -164,12 +191,12 @@ export async function getStudentReportDetails(db: any, body: any = {}) {
           class,
           LOWER(TRIM(category)) as cat,
           LOWER(TRIM(gender)) as gen,
-          CASE WHEN LOWER(TRIM(status)) = 'active' OR status IS NULL THEN 'active' ELSE 'inactive' END as st,
+          CASE WHEN (LOWER(TRIM(status)) = 'active' OR status IS NULL) AND COALESCE(transfer_date, '') = '' THEN 'active' ELSE 'inactive' END as st,
           COUNT(id) as cnt
         FROM student
         WHERE fy IN (?, ?)
         GROUP BY class, LOWER(TRIM(category)), LOWER(TRIM(gender)),
-          CASE WHEN LOWER(TRIM(status)) = 'active' OR status IS NULL THEN 'active' ELSE 'inactive' END
+          CASE WHEN (LOWER(TRIM(status)) = 'active' OR status IS NULL) AND COALESCE(transfer_date, '') = '' THEN 'active' ELSE 'inactive' END
       `).bind(fyStr, `FY ${fyStr}`).all();
 
       return res.results || [];
@@ -275,12 +302,13 @@ export async function getHrSalaryReportData(db: any, body: any = {}) {
     const fetchMonthlyPayroll = async (fyStr: string) => {
       const res = await db.prepare(`
         SELECT
-          TO_CHAR(date, 'YYYY-MM') as ym,
+          SUBSTRING(date, 1, 7) as ym,
           LOWER(TRIM(category)) as cat,
-          ROUND(COALESCE(SUM(debit + credit), 0)::numeric, 2) as amt
+          ROUND(COALESCE(SUM(credit - debit), 0)::numeric, 2) as amt
         FROM payroll
-        WHERE fy = ?
-        GROUP BY TO_CHAR(date, 'YYYY-MM'), LOWER(TRIM(category))
+        WHERE fy = ? AND LENGTH(date) >= 7
+          AND LOWER(TRIM(category)) NOT IN ('opening', 'closing', 'transfer')
+        GROUP BY SUBSTRING(date, 1, 7), LOWER(TRIM(category))
       `).bind(fyStr).all();
 
       return res.results || [];
@@ -297,7 +325,7 @@ export async function getHrSalaryReportData(db: any, body: any = {}) {
     const selMap = buildAcademicMonthMap(startYear);
     const curMap = buildAcademicMonthMap(curStartYear);
 
-    const parseRows = (rows: any[], map: any) => {
+    const parseRows = (rows: any[]) => {
       const ymMap: Record<string, any> = {};
       rows.forEach((r: any) => {
         if (!ymMap[r.ym]) ymMap[r.ym] = { ftSalary: 0, ptSalary: 0, bonusFund: 0, total: 0 };
@@ -310,8 +338,8 @@ export async function getHrSalaryReportData(db: any, body: any = {}) {
       return ymMap;
     };
 
-    const selBucket = parseRows(selRows, selMap);
-    const curBucket = parseRows(curRows, curMap);
+    const selBucket = parseRows(selRows);
+    const curBucket = parseRows(curRows);
 
     const reportRows = ACADEMIC_MONTHS.map((m, idx) => {
       const selYm = selMap[m].yearMonth;
@@ -328,7 +356,7 @@ export async function getHrSalaryReportData(db: any, body: any = {}) {
       };
     });
 
-    const sumTotals = (key: 'selected' | 'current') => {
+    const sumTotals = (key: "selected" | "current") => {
       return reportRows.reduce((acc, r) => ({
         ftSalary: acc.ftSalary + r[key].ftSalary,
         ptSalary: acc.ptSalary + r[key].ptSalary,
@@ -344,8 +372,8 @@ export async function getHrSalaryReportData(db: any, body: any = {}) {
         currentFy,
         rows: reportRows,
         totals: {
-          selected: sumTotals('selected'),
-          current: sumTotals('current')
+          selected: sumTotals("selected"),
+          current: sumTotals("current")
         }
       }
     };
@@ -397,120 +425,6 @@ export async function getFundReportData(db: any, body: any = {}) {
       success: true,
       totalStaff: formatted.length,
       data: formatted
-    };
-  } catch (err: any) {
-    return { success: false, message: err.message };
-  }
-}
-
-export async function getFinancialReportData(db: any, body: any = {}) {
-  try {
-    const fy = normalizeFyStr(body.fy || getCurrentAcademicYear());
-
-    // 1. Get Income (Revenue)
-    const incRow = await db.prepare(`
-      SELECT COALESCE(SUM(credit - debit), 0) as net_rev FROM income WHERE fy = ?
-    `).bind(fy).first();
-    const totalRevenue = parseFloat(incRow?.net_rev || 0);
-
-    // 2. Get Expenses (Office, Kitchen, Payroll)
-    const [offRow, kitRow, payRow] = await Promise.all([
-      db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as net_exp FROM office WHERE fy = ?`).bind(fy).first(),
-      db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as net_exp FROM kitchen WHERE fy = ?`).bind(fy).first(),
-      db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as net_exp FROM payroll WHERE fy = ?`).bind(fy).first()
-    ]);
-
-    const totalExpenses = parseFloat(offRow?.net_exp || 0) + parseFloat(kitRow?.net_exp || 0) + parseFloat(payRow?.net_exp || 0);
-    const netProfit = totalRevenue - totalExpenses;
-
-    // 3. Get Cash & Bank Assets
-    const [bankRow, cashRow] = await Promise.all([
-      db.prepare(`SELECT balances FROM bank WHERE fy = ? ORDER BY no DESC, id DESC LIMIT 1`).bind(fy).first(),
-      db.prepare(`SELECT balances FROM cash WHERE fy = ? ORDER BY no DESC, id DESC LIMIT 1`).bind(fy).first()
-    ]);
-
-    const bankBal = parseFloat(bankRow?.balances || 0);
-    const cashBal = parseFloat(cashRow?.balances || 0);
-    const totalCashAndBank = bankBal + cashBal;
-
-    const assets = [
-      { name: "Bank Current Account", amount: bankBal },
-      { name: "Cash on Hand", amount: cashBal }
-    ];
-
-    const totalAssets = totalCashAndBank;
-    const totalLiabilities = 0;
-    const totalEquity = totalAssets - totalLiabilities;
-
-    return {
-      success: true,
-      fy,
-      totalRevenue,
-      totalExpenses,
-      netProfit,
-      totalCashAndBank,
-      totalAssets,
-      totalLiabilities,
-      totalEquity,
-      assets,
-      liabilities: []
-    };
-  } catch (err: any) {
-    return { success: false, message: err.message };
-  }
-}
-
-export async function getIncomeReportData(db: any, body: any = {}) {
-  return getMonthlyIncomeReportData(db, body);
-}
-
-export async function getExpenseReportData(db: any, body: any = {}) {
-  try {
-    const fy = normalizeFyStr(body.fy || getCurrentAcademicYear());
-    const [off, kit, pay] = await Promise.all([
-      db.prepare(`SELECT category, ROUND(COALESCE(SUM(debit - credit), 0)::numeric, 2) as amt FROM office WHERE fy = ? GROUP BY category`).bind(fy).all(),
-      db.prepare(`SELECT category, ROUND(COALESCE(SUM(debit - credit), 0)::numeric, 2) as amt FROM kitchen WHERE fy = ? GROUP BY category`).bind(fy).all(),
-      db.prepare(`SELECT category, ROUND(COALESCE(SUM(debit - credit), 0)::numeric, 2) as amt FROM payroll WHERE fy = ? GROUP BY category`).bind(fy).all()
-    ]);
-
-    return {
-      success: true,
-      fy,
-      office: off.results || [],
-      kitchen: kit.results || [],
-      payroll: pay.results || []
-    };
-  } catch (err: any) {
-    return { success: false, message: err.message };
-  }
-}
-
-export async function getCashFlowReportData(db: any, body: any = {}) {
-  return getFinancialReportData(db, body);
-}
-
-export async function getDashboardData(db: any, body: any = {}) {
-  try {
-    const fy = normalizeFyStr(body.fy || getCurrentAcademicYear());
-    const today = new Date().toISOString().slice(0, 10);
-
-    const [finRes, stuCount, staffCount] = await Promise.all([
-      getFinancialReportData(db, { fy }),
-      db.prepare(`SELECT COUNT(id) as c FROM student WHERE fy = ? AND (status = 'Active' OR status IS NULL)`).bind(fy).first(),
-      db.prepare(`SELECT COUNT(id) as c FROM staff_fulltime WHERE status = 'Active' OR status IS NULL`).first()
-    ]);
-
-    return {
-      success: true,
-      fy,
-      stats: {
-        totalRevenue: finRes.totalRevenue,
-        totalExpenses: finRes.totalExpenses,
-        netProfit: finRes.netProfit,
-        cashAndBank: finRes.totalCashAndBank,
-        activeStudents: parseInt(stuCount?.c || 0, 10),
-        activeStaff: parseInt(staffCount?.c || 0, 10)
-      }
     };
   } catch (err: any) {
     return { success: false, message: err.message };
