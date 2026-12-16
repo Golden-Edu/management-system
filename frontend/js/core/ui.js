@@ -1,16 +1,16 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - SHARED UI ENGINE & DYNAMIC COA COMBOBOX CONTROLLER (V2.0)
+ * GOLDEN ERP SYSTEM - SHARED UI ENGINE & DYNAMIC COA COMBOBOX CONTROLLER (V2.5)
  * File: js/core/ui.js (Location: frontend/js/core/ui.js)
  *
  * 💡 Features:
  *   1. Unified Toast & Dead-Center Header Message Controller (ERP + POS + PM Cashier)
  *   2. Loading Overlay, KPI Label Updater & Auto-Scaling Font Size Engine
  *   3. Shared Badges (`formatCategoryBadgeHtml`, `formatAccountTypeBadgeHtml`)
- *   4. Unified FY Filter, Quick-Date Popover & Server-Side Pagination UI Helpers
+ *   4. Unified FY Filter (Auto All FY Support with Current FY Default), Quick-Date & Pagination
  *   5. Dynamic COA Picker (`window.COAUI`):
  *      - Fetches `coa_accounts` dynamically per `bookScope` (with offline fallback)
- *      - Linked Category -> Sub-Category Dropdowns (COA-Only Creation Policy: `allowQuickCreate = false`)
+ *      - Linked Category -> Sub-Category Dropdowns
  *      - Auto `account_code` & `account_type` Binding
  * ==============================================================================
  */
@@ -91,13 +91,11 @@
       msg = '⚠️ အင်တာနက်လိုင်း နှေးကွေး/ပြတ်တောက်နေသဖြင့် ဆာဗာသို့ ချိတ်ဆက်၍ မရပါ။';
     }
 
-    // Main ERP Dead-Center Message Bar
     if (document.getElementById('header-system-message')) {
       showCenterSystemMessage(type, msg);
       return;
     }
 
-    // Standalone POS / PM Cashier Fallback Toast Container
     const toastContainer =
       document.getElementById('pos-toast-box') ||
       document.getElementById('pm-toast-box') ||
@@ -213,29 +211,57 @@
   // 4. SHARED FY FILTER, QUICK-DATE POPOVER & PAGINATION BAR HELPERS
   // ============================================================================
 
-  function populateFyFilterSelect(selectId, currentStateVal = '', includeAllOption = false) {
+  /**
+   * Universal FY Filter Dropdown Builder:
+   *  - Includes `-- All FY --` option across all modules.
+   *  - Auto-selects Current Academic Year (e.g. 2026-2027) by default on initial open.
+   *  - Preserves user selection when switching or re-rendering.
+   */
+  function populateFyFilterSelect(selectId, currentStateVal = '', includeAllOption = true) {
     const options = typeof window.getDynamicFiscalYears === 'function'
       ? window.getDynamicFiscalYears()
-      : ['2025-2026', '2026-2027', '2027-2028'];
+      : ['2027-2028', '2026-2027', '2025-2026'];
+
     const cleanCur = typeof window.getCurrentAcademicYear === 'function'
       ? window.getCurrentAcademicYear()
-      : options[1];
+      : '2026-2027';
 
     const select = document.getElementById(selectId);
-    let activeFy = currentStateVal || (select && select.value) || cleanCur;
+    const existingVal = select ? select.value : '';
 
-    if (includeAllOption && activeFy === 'all') {
-      // keep 'all'
+    // Allow All FY by default across all standard filters
+    const allowAll = (includeAllOption !== false) ||
+      selectId === 'income-filter-fy' ||
+      selectId === 'bck-filter-fy' ||
+      selectId === 'office-filter-fy' ||
+      selectId === 'ca-filter-fy';
+
+    let activeFy = currentStateVal || existingVal || cleanCur;
+    activeFy = String(activeFy).replace(/^FY\s*/i, '').trim();
+
+    if (allowAll && (activeFy.toLowerCase() === 'all' || activeFy === '')) {
+      // If explicit 'all', keep it
+      if (activeFy.toLowerCase() === 'all') activeFy = 'all';
+      else activeFy = cleanCur; // empty initial opens to Current FY
     } else if (!options.includes(activeFy)) {
       activeFy = cleanCur;
     }
 
     if (select) {
-      let html = includeAllOption ? '<option value="all">All FY</option>' : '';
-      html += options.map(fy => `<option value="${fy}" ${fy === activeFy ? 'selected' : ''}>${fy}</option>`).join('');
+      let html = allowAll
+        ? `<option value="all" ${activeFy === 'all' ? 'selected' : ''}>-- All FY --</option>`
+        : '';
+
+      html += options.map(fy => {
+        const clean = String(fy).replace(/^FY\s*/i, '').trim();
+        const isSel = (clean === activeFy) ? 'selected' : '';
+        return `<option value="${clean}" ${isSel}>${clean}</option>`;
+      }).join('');
+
       select.innerHTML = html;
       select.value = activeFy;
     }
+
     return activeFy;
   }
 
@@ -576,10 +602,6 @@
     }
   }
 
-  /**
-   * Binds dynamic Category -> Sub-Category COA pickers inside any Entry Modal.
-   * Policy: allowQuickCreate = false (All new COA entries are created from COA page).
-   */
   async function bindCoaPicker(cfg = {}) {
     const {
       bookScope = 'ALL',
@@ -601,7 +623,6 @@
     const accounts = await fetchCOAAccounts(bookScope, false);
     const esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : (s => String(s || ''));
 
-    // Build ordered unique categories
     const catList = [];
     const seenCats = new Set();
     accounts.forEach(a => {
