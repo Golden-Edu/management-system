@@ -1,15 +1,7 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - FRONTEND CORE PURE UTILITIES (V2.0 SINGLE SOURCE OF TRUTH)
- * File: js/core/utils.js (Location: frontend/js/core/utils.js)
- *
- * 💡 Features:
- *   1. Zero-Dependency Pure Helpers (Eliminates Copy-Paste across 12+ module files)
- *   2. XSS-Safe DOM & Inline Attribute Escapers + CSV Formula Injection Defense
- *   3. Strict Myanmar Standard Time (MMT UTC+06:30) & Academic Fiscal Year Engine
- *   4. Accounting & Currency Formatters / Parsers (Parentheses & 2-Decimal Safe)
- *   5. Myanmar & English Gender Auto-Detector (100% Parity with Backend Core)
- *   6. Global I18n Myanmar-to-English Digit Auto-Normalizer (၀-၉ -> 0-9)
+ * GOLDEN ERP SYSTEM - FRONTEND CORE PURE UTILITIES (V2.3 HARDENED)
+ * File: frontend/js/core/utils.js
  * ==============================================================================
  */
 
@@ -74,12 +66,11 @@
   }
 
   // ============================================================================
-  // 1.5. MYANMAR-TO-ENGLISH DIGIT NORMALIZER (I18N STANDARD)
+  // 2. MYANMAR-TO-ENGLISH DIGIT NORMALIZER (I18N STANDARD)
   // ============================================================================
 
   const MYANMAR_DIGIT_REGEX = /[\u1040-\u1049]/g;
 
-  // ဂဏန်း '၀-၉' (\u1040-\u1049) ကိုသာ '0-9' ပြောင်းပေးသည် (ဝလုံး '\u101D' ကို မထိပါ)
   function toEnglishDigits(val) {
     if (val === null || val === undefined) return '';
     const str = String(val);
@@ -87,7 +78,6 @@
     return str.replace(MYANMAR_DIGIT_REGEX, (ch) => String(ch.charCodeAt(0) - 0x1040));
   }
 
-  // ဂဏန်းသီးသန့် (Debit, Credit, Amount, ID) အတွက် မှားရိုက်မိသော 'ဝ' ကိုပါ '0' ပြောင်းပေးသည်
   function toEnglishNumericDigits(val) {
     if (val === null || val === undefined) return '';
     return toEnglishDigits(val).replace(/\u101D/g, '0');
@@ -175,7 +165,7 @@
   }
 
   // ============================================================================
-  // 2. NUMBER & ACCOUNTING PARSERS / FORMATTERS
+  // 3. NUMBER & ACCOUNTING PARSERS / FORMATTERS
   // ============================================================================
 
   function parseCleanNum(val) {
@@ -237,7 +227,7 @@
   }
 
   // ============================================================================
-  // 3. STRICT MMT (UTC+06:30) DATE & ACADEMIC FISCAL YEAR ENGINE
+  // 4. STRICT MMT (UTC+06:30) DATE & ACADEMIC FISCAL YEAR ENGINE
   // ============================================================================
 
   function getMMTDateString(dInput = null) {
@@ -266,10 +256,18 @@
   }
 
   function getCurrentAcademicYear(dateInput = null) {
-    const d = dateInput ? new Date(dateInput) : new Date(Date.now() + (6.5 * 3600 * 1000));
-    const validDate = isNaN(d.getTime()) ? new Date() : d;
-    let y = validDate.getFullYear();
-    if (validDate.getMonth() < 2) {
+    const mmtDateStr = getMMTDateString(dateInput);
+    const parts = mmtDateStr.split('-');
+    let y = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    if (!y || !m) {
+      const fallbackMmt = new Date(Date.now() + (6.5 * 3600 * 1000));
+      y = fallbackMmt.getUTCFullYear();
+      if (fallbackMmt.getUTCMonth() < 2) y -= 1;
+      return `${y}-${y + 1}`;
+    }
+    // Academic Year runs March to February. Jan (1) and Feb (2) belong to previous FY.
+    if (m < 3) {
       y -= 1;
     }
     return `${y}-${y + 1}`;
@@ -354,7 +352,7 @@
   }
 
   // ============================================================================
-  // 4. MYANMAR & ENGLISH GENDER AUTO-DETECTOR
+  // 5. GENDER & ROLE HELPERS
   // ============================================================================
 
   function autoDetectGender(nameStr) {
@@ -385,10 +383,6 @@
     return 'Male';
   }
 
-  // ============================================================================
-  // 5. GENERAL HELPERS
-  // ============================================================================
-
   function normalizeRole(roleStr) {
     return String(roleStr || localStorage.getItem('golden_user_role') || 'Viewer')
       .trim()
@@ -404,7 +398,6 @@
     };
   }
 
-  // Namespace + Backward-Compatible Global Exports
   const Utils = {
     escapeHtml,
     escapeJsAttr,
