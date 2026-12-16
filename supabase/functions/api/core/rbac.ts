@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - ROLE-BASED ACCESS CONTROL (RBAC) & DYNAMIC PAGE PERMISSIONS (V2.2)
+ * GOLDEN ERP SYSTEM - ROLE-BASED ACCESS CONTROL (RBAC) & DYNAMIC PAGE PERMISSIONS (V2.3 HARDENED)
  * File: supabase/functions/api/core/rbac.ts
  */
 
@@ -33,6 +33,10 @@ export const CONFIGURABLE_ROLES = [
   "Staff",
   "Viewer"
 ];
+
+const CONFIGURABLE_ROLE_SET = new Set(
+  CONFIGURABLE_ROLES.map((r) => r.toLowerCase().replace(/[\s_-]/g, ""))
+);
 
 export const ROLE_PERMISSIONS: Record<string, Record<string, boolean>> = {
   Owner: {
@@ -225,6 +229,11 @@ export function normalizeRoleKey(rawRole: any): string {
   return matched || clean;
 }
 
+export function isConfigurableErpRole(rawRole: any): boolean {
+  const norm = normalizeRoleKey(rawRole).toLowerCase().replace(/[\s_-]/g, "");
+  return CONFIGURABLE_ROLE_SET.has(norm);
+}
+
 export function buildDefaultPagePolicyForRole(rawRole: any) {
   const roleKey = normalizeRoleKey(rawRole);
   const norm = roleKey.toLowerCase().replace(/[\s_-]/g, "");
@@ -240,6 +249,8 @@ export function buildDefaultPagePolicyForRole(rawRole: any) {
       pages[p.key] = !isHrBlocked && Boolean(perms.payroll_read || perms.staff_read);
     } else if (p.key === "cashier") {
       pages[p.key] = Boolean(perms.cashier_read);
+    } else if (p.key === "student-money") {
+      pages[p.key] = Boolean(perms.ledger_read || perms.cashier_read || perms.pos_read);
     } else if (p.key === "report-financial") {
       pages[p.key] = Boolean(perms.report_read);
     } else if (p.key === "coa") {
@@ -264,7 +275,6 @@ export function buildDefaultPagePolicyForRole(rawRole: any) {
   };
 }
 
-// No-op: table is managed via SQL migration 0002_hardening_and_journal.sql with RLS enabled.
 export async function ensureRolePermissionsTable(_db: any) {
   return;
 }
@@ -276,6 +286,11 @@ export async function getEffectiveRolePolicy(db: any, rawRole: any) {
 
   if (norm === "admin") {
     return { ...def, settingsAccess: true };
+  }
+
+  // Dedicated POS / PM Cashier roles are controlled via ROLE_PERMISSIONS, not ERP page matrix
+  if (!isConfigurableErpRole(roleKey)) {
+    return { ...def, isDedicatedTerminalRole: true, settingsAccess: false };
   }
 
   try {
@@ -367,7 +382,7 @@ export async function saveRolePolicies(db: any, userSession: any, body: any = {}
   const stmts: any[] = [];
   for (const item of incoming) {
     const roleKey = normalizeRoleKey(item.role);
-    if (!roleKey || roleKey.toLowerCase() === "admin") continue;
+    if (!roleKey || roleKey.toLowerCase() === "admin" || !isConfigurableErpRole(roleKey)) continue;
 
     const cleanPages: Record<string, boolean> = {};
     ERP_PAGE_DEFS.forEach((p) => {
@@ -408,6 +423,11 @@ export function isActionAllowedByPolicy(action: string, policy: any, body: any =
     return { allowed: true };
   }
 
+  // Dedicated POS & PM Cashier terminals are guarded by fine-grained `can()` checks
+  if (policy.isDedicatedTerminalRole || !isConfigurableErpRole(policy.role)) {
+    return { allowed: true };
+  }
+
   const p = policy.pages || {};
   const bookRaw = String(body?.bookName || body?.book || "").trim().toLowerCase();
 
@@ -422,7 +442,7 @@ export function isActionAllowedByPolicy(action: string, policy: any, body: any =
     return { allowed: false, message: "ဤ Role အတွက် စာရင်းဖျက်သိမ်းခွင့် (Delete) ပိတ်ထားပါသည်။" };
   }
 
-  // Save/Update/Create guard (except self password change)
+  // Save/Update/Create guard (except self password change or policy admin)
   if (/^(save|update|create)/i.test(action) && !/^saveRolePolicies/i.test(action) && !policy.canEdit) {
     return { allowed: false, message: "ဤ Role အတွက် ပြင်ဆင်/ထည့်သွင်းခွင့် (Add/Edit) ပိတ်ထားပါသည်။" };
   }
@@ -487,6 +507,8 @@ export function can(session: any, permissionName: string): boolean {
   const rawRole = String(session?.role || "Viewer").trim();
   const normalized = rawRole.toLowerCase().replace(/[\s_-]/g, "");
 
+  if (normalized === "admin") return true;
+
   const matchingKey = Object.keys(ROLE_PERMISSIONS).find((k) => {
     return k.toLowerCase().replace(/[\s_-]/g, "") === normalized;
   });
@@ -495,7 +517,61 @@ export function can(session: any, permissionName: string): boolean {
     ? ROLE_PERMISSIONS[matchingKey]
     : (ROLE_PERMISSIONS[rawRole] || ROLE_PERMISSIONS.Viewer);
 
-  return Boolean(perms[permissionName]);
+  const staticAllowed = Boolean(perms[permissionName]);
+  const policy = session?.policy;
+
+  // Merge dynamic app_role_permissions policy for configurable ERP roles
+  if (policy && isConfigurableErpRole(rawRole) && policy.pages) {
+    const pg = policy.pages;
+    const canEdit = policy.canEdit !== false;
+
+    if (permissionName.endsWith("_write") && !canEdit) {
+      return false;
+    }
+
+    switch (permissionName) {
+      case "ledger_read":
+        return Boolean(
+          pg.dashboard || pg.bank || pg.cash || pg.income || pg.office || pg.kitchen || pg["student-money"] || pg.coa
+        );
+      case "ledger_write":
+        return canEdit && Boolean(
+          pg.bank || pg.cash || pg.income || pg.office || pg.kitchen || pg["student-money"]
+        );
+      case "cashier_read":
+        return Boolean(pg.cashier || pg["student-money"] || pg.income);
+      case "cashier_write":
+        return canEdit && Boolean(pg.cashier || pg["student-money"] || pg.income);
+      case "payroll_read":
+        return Boolean(pg.hr);
+      case "payroll_write":
+        return canEdit && Boolean(pg.hr);
+      case "staff_read":
+        return Boolean(pg.staff || pg.hr);
+      case "staff_write":
+        return canEdit && Boolean(pg.staff);
+      case "student_read":
+        return Boolean(pg.student);
+      case "student_write":
+        return canEdit && Boolean(pg.student);
+      case "uniform_read":
+        return Boolean(pg.uniform);
+      case "uniform_write":
+        return canEdit && Boolean(pg.uniform);
+      case "promo_read":
+        return Boolean(pg.promotion);
+      case "promo_write":
+        return canEdit && Boolean(pg.promotion);
+      case "report_read":
+        return Boolean(pg["report-financial"]);
+      case "coa_write":
+        return staticAllowed && canEdit && Boolean(pg.coa);
+      default:
+        break;
+    }
+  }
+
+  return staticAllowed;
 }
 
 export function forbidden(corsHeaders: Record<string, string>, message = "ဒီလုပ်ဆောင်ချက်အတွက် ခွင့်ပြုချက် (Permission) မရှိပါ။") {
@@ -513,7 +589,14 @@ export function verifyRecordMutationPolicy(userSession: any, existingRecordDate:
   const rawRole = String(userSession?.role || "Viewer").trim();
   const normRole = rawRole.toLowerCase().replace(/[\s_-]/g, "");
 
-  if (normRole === "owner" || normRole === "viewer") {
+  if (userSession?.policy && isConfigurableErpRole(rawRole)) {
+    if (userSession.policy.canEdit === false) {
+      return {
+        allowed: false,
+        message: `${rawRole} သည် ကြည့်ရှုခွင့် (Read-Only) သာ ရှိသဖြင့် ပြင်ဆင်/ဖျက်သိမ်းခွင့် မရှိပါ။`
+      };
+    }
+  } else if (normRole === "owner" || normRole === "viewer") {
     return {
       allowed: false,
       message: "Owner နှင့် Viewer သည် ကြည့်ရှုခွင့် (Read-Only) သာ ရှိသဖြင့် ပြင်ဆင်/ဖျက်သိမ်းခွင့် မရှိပါ။"
@@ -521,7 +604,7 @@ export function verifyRecordMutationPolicy(userSession: any, existingRecordDate:
   }
 
   if (isMasterDirectory) {
-    if (["admin", "finance", "hr", "hrstaff", "accountant", "cashier", "maincashier"].includes(normRole)) {
+    if (["admin", "finance", "hr", "hrstaff", "accountant", "cashier", "maincashier", "owner"].includes(normRole)) {
       return { allowed: true };
     }
   }
