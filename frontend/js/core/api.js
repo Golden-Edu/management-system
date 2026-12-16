@@ -1,15 +1,7 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - CENTRAL API BRIDGE, CACHE & OFFLINE QUEUE ENGINE (V2.0)
- * File: js/core/api.js (Location: frontend/js/core/api.js)
- *
- * 💡 Features:
- *   1. Clean API Fetch Bridge (`callApi`) with Bearer JWT + Fail-Closed 401 Handler
- *   2. Quota-Safe In-Memory & LocalStorage Cache (`getApiCache`, `setApiCache`, `clearAllApiCache`)
- *   3. COA-Aware Mutation Cache Invalidation (`save`, `create`, `update`, `delete`, `toggle`, `recalculate`, `close`, `checkout`)
- *   4. Offline Outbox Queue (`window.OfflineSync`) & Safe Error Logger (`window.ErrorLogger`)
- *   5. Universal Myanmar-to-English Digit Normalization on All API Payloads
- *   6. Quota-Shield Background Prefetch (`prefetchCoreModules`, `prefetchOfflineMasterData`)
+ * GOLDEN ERP SYSTEM - CENTRAL API BRIDGE, CACHE & OFFLINE QUEUE ENGINE (V2.3)
+ * File: frontend/js/core/api.js
  * ==============================================================================
  */
 
@@ -35,12 +27,30 @@
 
   window.gDataCache = window.gDataCache || {};
 
-  // Clean up any legacy cached login responses
+  // Clean legacy cached responses
   try {
-    Object.keys(localStorage).forEach(k => {
-      if (k.startsWith('api_cache_checkLogin')) localStorage.removeItem(k);
+    Object.keys(localStorage).forEach((k) => {
+      if (k.startsWith('api_cache_checkLogin') || k.startsWith('api_cache_undefined')) {
+        localStorage.removeItem(k);
+      }
     });
   } catch (e) { }
+
+  function getFreshAuthToken() {
+    const token =
+      localStorage.getItem('golden_auth_token') ||
+      localStorage.getItem('token') ||
+      (window.AppState ? window.AppState.authToken : null) ||
+      '';
+    if (window.AppState) window.AppState.authToken = token;
+    return token;
+  }
+
+  function getActiveUserScope() {
+    const u = String(localStorage.getItem('golden_user_name') || window.AppState?.currentUser || 'guest').toLowerCase().trim();
+    const r = String(localStorage.getItem('golden_user_role') || window.AppState?.currentUserRole || 'viewer').toLowerCase().trim();
+    return `${u}_${r}`;
+  }
 
   // ============================================================================
   // 1. OFFLINE OUTBOX QUEUE ENGINE
@@ -59,14 +69,14 @@
     },
 
     generateOfflineIncomeVoucher(entryDate, queue) {
-      const dStr = entryDate ? String(entryDate).split('T')[0] : (window.getMMTDateString ? window.getMMTDateString() : new Date().toISOString().slice(0, 10));
+      const dStr = entryDate ? String(entryDate).split('T')[0] : (window.Utils?.getMMTDateString ? window.Utils.getMMTDateString() : new Date().toISOString().slice(0, 10));
       const p = dStr.split('-');
       const ddmmyy = p.length === 3 ? `${p[2]}${p[1]}${p[0].slice(-2)}` : '000000';
       const targetPrefix = `INC-${ddmmyy}-`;
       let maxSerial = 0;
 
       if (Array.isArray(window.incomeActiveData)) {
-        window.incomeActiveData.forEach(r => {
+        window.incomeActiveData.forEach((r) => {
           const v = String(r.vrNo || r.vr_no || '');
           if (v.startsWith(targetPrefix)) {
             const num = parseInt(v.replace(targetPrefix, ''), 10);
@@ -81,7 +91,7 @@
         if (!isNaN(num) && num > maxSerial) maxSerial = num;
       }
 
-      (queue || []).forEach(item => {
+      (queue || []).forEach((item) => {
         const v = String(item.vrNo || item.payload?.vrNo || '');
         if (v.startsWith(targetPrefix)) {
           const num = parseInt(v.replace(targetPrefix, ''), 10);
@@ -144,7 +154,7 @@
         ? String(payload.uniqueId).trim()
         : `${prefix}_OFF_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 
-      if (queue.some(item => item.id === tempId)) return null;
+      if (queue.some((item) => item.id === tempId)) return null;
 
       let assignedVrNo = '';
       let isTemp = false;
@@ -171,7 +181,7 @@
         studentId: payload.studentId || payload.id || '-',
         studentName: payload.fyidName || payload.name || payload.studentName || '-',
         amount: payload.credit || payload.debit || payload.amount || 0,
-        date: payload.date || payload.effDate || (window.getMMTDateString ? window.getMMTDateString() : new Date().toISOString().slice(0, 10)),
+        date: payload.date || payload.effDate || (window.Utils?.getMMTDateString ? window.Utils.getMMTDateString() : new Date().toISOString().slice(0, 10)),
         vrNo: assignedVrNo
       };
 
@@ -183,7 +193,7 @@
     },
 
     remove(id) {
-      const queue = this.getQueue().filter(item => item.id !== id);
+      const queue = this.getQueue().filter((item) => item.id !== id);
       localStorage.setItem(this.QUEUE_KEY, JSON.stringify(queue));
       if (typeof window.updatePendingUI === 'function') window.updatePendingUI();
     },
@@ -195,22 +205,24 @@
   };
 
   // ============================================================================
-  // 2. QUOTA-SAFE CACHE ENGINE
+  // 2. USER & ROLE SCOPED CACHE ENGINE
   // ============================================================================
 
   function getApiCache(cacheKey) {
-    if (window.gDataCache[cacheKey]) return window.gDataCache[cacheKey];
+    const scope = getActiveUserScope();
+    const memoryKey = `${scope}::${cacheKey}`;
+    if (window.gDataCache[memoryKey]) return window.gDataCache[memoryKey];
 
     try {
-      const persistedCache = localStorage.getItem('api_cache_' + cacheKey);
+      const persistedCache = localStorage.getItem(`api_cache_${scope}_${cacheKey}`);
       if (persistedCache) {
         const parsed = JSON.parse(persistedCache);
         const cacheAge = Date.now() - (parsed.timestamp || 0);
         if (cacheAge < 24 * 60 * 60 * 1000) {
-          window.gDataCache[cacheKey] = parsed.data;
+          window.gDataCache[memoryKey] = parsed.data;
           return parsed.data;
         }
-        localStorage.removeItem('api_cache_' + cacheKey);
+        localStorage.removeItem(`api_cache_${scope}_${cacheKey}`);
       }
     } catch (e) { }
 
@@ -219,11 +231,13 @@
 
   function setApiCache(cacheKey, data) {
     if (data && data.success) {
-      window.gDataCache[cacheKey] = data;
+      const scope = getActiveUserScope();
+      const memoryKey = `${scope}::${cacheKey}`;
+      window.gDataCache[memoryKey] = data;
       try {
         const serialized = JSON.stringify({ timestamp: Date.now(), data });
-        if (serialized.length < 80000) {
-          localStorage.setItem('api_cache_' + cacheKey, serialized);
+        if (serialized.length < 90000) {
+          localStorage.setItem(`api_cache_${scope}_${cacheKey}`, serialized);
         }
       } catch (e) { }
     }
@@ -232,7 +246,7 @@
   function clearAllApiCache() {
     window.gDataCache = {};
     try {
-      Object.keys(localStorage).forEach(key => {
+      Object.keys(localStorage).forEach((key) => {
         if (key.startsWith('api_cache_')) localStorage.removeItem(key);
       });
     } catch (e) { }
@@ -245,12 +259,12 @@
     }
 
     const prefixLower = actionPrefix.toLowerCase();
-    Object.keys(window.gDataCache).forEach(key => {
+    Object.keys(window.gDataCache).forEach((key) => {
       if (key.toLowerCase().includes(prefixLower)) delete window.gDataCache[key];
     });
 
     try {
-      Object.keys(localStorage).forEach(key => {
+      Object.keys(localStorage).forEach((key) => {
         if (key.startsWith('api_cache_') && key.toLowerCase().includes(prefixLower)) {
           localStorage.removeItem(key);
         }
@@ -309,18 +323,8 @@
     }
   };
 
-  function getFreshAuthToken() {
-    const token =
-      localStorage.getItem('golden_auth_token') ||
-      localStorage.getItem('token') ||
-      (window.AppState ? window.AppState.authToken : null) ||
-      '';
-    if (window.AppState) window.AppState.authToken = token;
-    return token;
-  }
-
   // ============================================================================
-  // 4. CENTRAL API FETCH ENGINE
+  // 4. CENTRAL API FETCH ENGINE WITH AUTO OFFLINE OUTBOX
   // ============================================================================
 
   async function callApi(action, payload = {}, method = 'POST') {
@@ -331,13 +335,14 @@
     const isReadAction = !isAuthAction && (
       action.startsWith('get') || action.startsWith('check') || action.startsWith('lookup')
     );
-    const isActualMutation = /^(save|create|update|delete|toggle|recalculate|close|checkout)/i.test(action);
+    const isActualMutation = /^(save|create|update|delete|toggle|recalculate|close|checkout|import|restore|adminReset|unlock|sync|change)/i.test(action);
 
     const forceRefresh = isAuthAction || payload.forceRefresh === true;
     const { forceRefresh: _, ...rawServerPayload } = payload;
     const serverPayload = (!isAuthAction && window.Utils?.normalizeObjectDigits)
       ? window.Utils.normalizeObjectDigits(rawServerPayload)
       : rawServerPayload;
+
     const cacheKey = isAuthAction ? '' : `${action}_${JSON.stringify(serverPayload)}`;
 
     try {
@@ -363,32 +368,35 @@
       };
 
       if (method === 'GET') {
-        const params = new URLSearchParams({
-          action,
-          role: currentRole,
-          ...serverPayload
+        const params = new URLSearchParams();
+        params.append('action', action);
+        if (currentRole) params.append('role', currentRole);
+
+        Object.keys(serverPayload).forEach((k) => {
+          const val = serverPayload[k];
+          if (val !== undefined && val !== null && val !== '') {
+            params.append(k, String(val));
+          }
         });
+
         const separator = url.includes('?') ? '&' : '?';
         url = `${url}${separator}${params.toString()}`;
       } else {
         const bodyObj = isAuthAction
           ? { action, ...serverPayload }
-          : {
-              action,
-              role: currentRole,
-              ...serverPayload
-            };
+          : { action, role: currentRole, ...serverPayload };
         options.body = JSON.stringify(bodyObj);
       }
 
       const response = await fetch(url, options);
 
+      // Handle 401 Unauthorized / Token Expiration
       if (response.status === 401) {
         if (typeof window.clearAuthStorage === 'function') {
           window.clearAuthStorage();
         } else {
           ['golden_auth_token', 'golden_user_name', 'golden_user_role', 'golden_user', 'golden_token_expires_at', 'token', 'user']
-            .forEach(k => localStorage.removeItem(k));
+            .forEach((k) => localStorage.removeItem(k));
         }
 
         if (window.AppState) {
@@ -460,9 +468,28 @@
           err.message.includes('network')
         ));
 
+      // Fallback for Read Actions on Network Failure
       if (isReadAction && isNetworkErr) {
         const staleCache = getApiCache(cacheKey);
         if (staleCache) return staleCache;
+      }
+
+      // 🛡️ Auto-Queue Mutations to Offline Outbox when offline or network drops
+      const isEnqueueable = isActualMutation && !action.includes('delete') && !isAuthAction;
+      if (isNetworkErr && isEnqueueable && window.OfflineSync?.enqueue) {
+        const offlineEntry = await window.OfflineSync.enqueue(action, serverPayload, method);
+        if (offlineEntry) {
+          if (typeof window.showToast === 'function') {
+            window.showToast('WARNING', `အင်တာနက် ပြတ်တောက်နေသဖြင့် ဤစာရင်းအား အော့ဖ်လိုင်း (Pending Queue: ${offlineEntry.vrNo}) အဖြစ် သိမ်းဆည်းထားပါသည်။`);
+          }
+          return {
+            success: true,
+            isOfflineQueued: true,
+            uniqueId: offlineEntry.id,
+            vrNo: offlineEntry.vrNo,
+            message: 'အော့ဖ်လိုင်း မှတ်တမ်းတင်ပြီးပါပြီ (Pending Queue)'
+          };
+        }
       }
 
       if (window.ErrorLogger) {
@@ -490,11 +517,11 @@
       'dashboard', 'bank-cash', 'income', 'office-kit', 'hr', 'staff',
       'cashier', 'student', 'student-money', 'uniform', 'promotion', 'reports', 'coa', 'settings'
     ];
-    views.forEach(v => {
+    views.forEach((v) => {
       if (!window.viewCache[v]) {
         fetch(`views/${v}.html`)
-          .then(r => (r.ok ? r.text() : ''))
-          .then(html => { if (html) window.viewCache[v] = html; })
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((html) => { if (html) window.viewCache[v] = html; })
           .catch(() => { });
       }
     });
@@ -503,7 +530,10 @@
   async function prefetchOfflineMasterData(force = false) {
     if (!navigator.onLine) return;
 
-    const currentFy = typeof window.getCurrentAcademicYear === 'function' ? window.getCurrentAcademicYear() : '2026-2027';
+    const currentFy = typeof window.Utils?.getCurrentAcademicYear === 'function'
+      ? window.Utils.getCurrentAcademicYear()
+      : '2026-2027';
+
     const stuCacheKey = `golden_master_students_${currentFy}`;
     const promoCacheKey = 'golden_master_promo_matrix';
     const voucherCacheKey = 'golden_latest_income_voucher';
@@ -511,12 +541,10 @@
     const gradeCacheKey = 'golden_master_payroll_settings';
 
     try {
-      // 1. Dynamic Chart of Accounts Pre-cache (~60 rows)
       if (window.COAUI?.fetchCOAAccounts) {
         window.COAUI.fetchCOAAccounts('ALL', force).catch(() => { });
       }
 
-      // 2. Promotion Fee Matrix Pre-cache (matrixOnly: true -> 0 income/student reads)
       if (force || !localStorage.getItem(promoCacheKey)) {
         const promoRes = await callApi('getPromotionData', { matrixOnly: true }, 'GET');
         if (promoRes && promoRes.success && Array.isArray(promoRes.data)) {
@@ -525,16 +553,14 @@
         }
       }
 
-      // 3. Latest Income Voucher Number (limit: 5)
       if (force || !localStorage.getItem(voucherCacheKey)) {
         const incRes = await callApi('getIncomeData', { page: 1, limit: 5, fy: currentFy }, 'GET');
         if (incRes && incRes.success && Array.isArray(incRes.data)) {
-          const latestRow = incRes.data.find(r => r.vrNo && String(r.vrNo).startsWith('INC-'));
+          const latestRow = incRes.data.find((r) => r.vrNo && String(r.vrNo).startsWith('INC-'));
           if (latestRow?.vrNo) localStorage.setItem(voucherCacheKey, String(latestRow.vrNo));
         }
       }
 
-      // 4. Students Master Cache (only if not yet cached)
       if (force || !localStorage.getItem(stuCacheKey)) {
         const [stuRes, sumRes] = await Promise.all([
           callApi('getStudentData', { fy: currentFy, forDropdown: true }, 'GET'),
@@ -543,11 +569,11 @@
 
         const balanceMap = new Map();
         if (sumRes && sumRes.success && Array.isArray(sumRes.data)) {
-          sumRes.data.forEach(r => balanceMap.set(parseInt(r.studentId, 10), parseFloat(r.netBalance || 0)));
+          sumRes.data.forEach((r) => balanceMap.set(parseInt(r.studentId, 10), parseFloat(r.netBalance || 0)));
         }
 
         if (stuRes && stuRes.success && Array.isArray(stuRes.data)) {
-          const compactStudents = stuRes.data.map(s => {
+          const compactStudents = stuRes.data.map((s) => {
             const sId = parseInt(s.student_id || s.studentId || s.id, 10);
             return {
               id: sId,
@@ -565,9 +591,8 @@
         }
       }
 
-      // 5. Staff & Salary Grade Pre-cache (RBAC Guarded)
-      const normActiveRole = typeof window.normalizeRole === 'function'
-        ? window.normalizeRole()
+      const normActiveRole = typeof window.Utils?.normalizeRole === 'function'
+        ? window.Utils.normalizeRole()
         : String(localStorage.getItem('golden_user_role') || '').trim().toLowerCase().replace(/[\s_-]/g, '');
       const canReadHrStaff = ['owner', 'viewer', 'admin', 'finance', 'hr', 'hrstaff'].includes(normActiveRole);
 
