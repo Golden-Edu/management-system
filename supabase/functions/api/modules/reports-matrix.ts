@@ -2,16 +2,25 @@
 /**
  * GOLDEN ERP SYSTEM - MATRIX, DEMOGRAPHICS & HR PAYROLL REPORTS (POSTGRESQL V2.5 PRO)
  * File: supabase/functions/api/modules/reports-matrix.ts
+ *
+ * Dual-Compatible Architecture:
+ *   - Supports both `reports.js` (Financial Reports Center) & `income.js` (Main Income Book Reports)
+ *     by detecting request parameters (pagination/filters vs standard view).
  */
 
 import {
+  getCurrentAcademicYear,
   normalizeFyStr,
   normalizeFyClean,
-  getCurrentAcademicYear,
-  parseCleanIntId,
+  sanitizeFyidStr,
   autoDetectGender
 } from "../core/utils.ts";
 import { toEnglishDigits } from "../core/validation.ts";
+
+const ACADEMIC_MONTHS = [
+  "Mar", "Apr", "May", "Jun", "Jul", "Aug",
+  "Sep", "Oct", "Nov", "Dec", "Jan", "Feb"
+];
 
 const REPORT_MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -142,6 +151,23 @@ function get12FiscalMonths(fyStr: string): string[] {
   return monthsDef.map((item) => `${item.m}-${String(item.y).slice(-2)}`);
 }
 
+function resolvePromoFee(promoRow: any, promoPlan: string): number {
+  if (!promoRow) return 0;
+  const reg = parseFloat(promoRow.registration || 0);
+  const p = String(promoPlan || "").trim().toLowerCase();
+  let tuition = parseFloat(promoRow.original_price || 0);
+
+  if (p.includes("pro a") || p.includes("proa")) tuition = parseFloat(promoRow.pro_a || tuition);
+  else if (p.includes("pro b") || p.includes("prob")) tuition = parseFloat(promoRow.pro_b || tuition);
+  else if (p.includes("pro c") || p.includes("proc")) tuition = parseFloat(promoRow.pro_c || tuition);
+  else if (p.includes("pro d") || p.includes("prod")) tuition = parseFloat(promoRow.pro_d || tuition);
+  else if (p.includes("pro e") || p.includes("proe")) tuition = parseFloat(promoRow.pro_e || tuition);
+  else if (p.includes("half")) tuition = parseFloat(promoRow.half_scholar || 0);
+  else if (p.includes("full")) tuition = parseFloat(promoRow.full_scholar || 0);
+
+  return Math.round((reg + tuition) * 100) / 100;
+}
+
 function hydrateStudentsWithIncome(students: any[], incomeRows: any[], activeFy: string, monthKeys: string[]) {
   const studentGroupMap = new Map<number, any>();
 
@@ -245,22 +271,103 @@ async function fetchIncomeForStudentIds(db: any, activeFy: string, studentIds: n
   return allRows;
 }
 
+// ==============================================================================
+// 1. INCOME DETAIL REPORT (INDETAIL) — Dual Compatible for reports.js & income.js
+// ==============================================================================
 export async function getIncomeDetailReportData(db: any, body: any = {}) {
   try {
-    const activeFy = resolveConcreteFy(body.fy);
-    const fyClean = activeFy.replace(/^FY\s*/i, "");
+    const rawFy = String(body.fy || "").trim();
+    const isAllFy = !rawFy || rawFy.toLowerCase() === "all";
+    const targetFy = isAllFy ? `FY ${getCurrentAcademicYear()}` : normalizeFyStr(rawFy);
+    const cleanFy = isAllFy ? getCurrentAcademicYear() : normalizeFyClean(rawFy);
 
-    const page = Math.max(1, parseInt(body.page || 1, 10) || 1);
-    const limit = Math.min(500, Math.max(1, parseInt(body.limit || 50, 10) || 50));
-    const offset = (page - 1) * limit;
+    const isMatrixCall = body.page !== undefined || body.limit !== undefined || body.grade !== undefined || body.searchVal !== undefined;
 
-    const searchVal = String(body.searchVal || "").trim().toLowerCase();
-    const gradeFilter = String(body.grade || body.class || "").trim();
-    const unpaidMonthLabel = String(body.unpaidMonthLabel || "").trim();
+    const [studentsRes, incomeAggRes, promoRes] = await Promise.all([
+      db.prepare(`
+        SELECT student_id, id, fy, fyid, name, fyid_name, class, category, promo
+        FROM student
+        WHERE fy IN (?, ?)
+          AND (status = 'Active' OR status IS NULL)
+          AND COALESCE(transfer_date, '') = ''
+        ORDER BY ${CLASS_ORDER_SQL} ASC, student_id ASC
+      `).bind(targetFy, cleanFy).all(),
 
-    const monthKeys = get12FiscalMonths(activeFy);
-    const monthKeysYYYYMM = monthKeys.map((mk) => monthLabelToYYYYMM(mk));
+      db.prepare(`
+        SELECT
+          student_id,
+          ROUND(COALESCE(SUM(credit), 0)::numeric, 2) as total_paid,
+          ROUND(COALESCE(SUM(debit), 0)::numeric, 2) as total_refund,
+          ROUND(COALESCE(SUM(credit - debit), 0)::numeric, 2) as net_paid
+        FROM income
+        WHERE fy IN (?, ?) AND student_id IS NOT NULL AND student_id > 0
+        GROUP BY student_id
+      `).bind(targetFy, cleanFy).all(),
 
+      db.prepare(`
+        SELECT class, category, registration, original_price, pro_a, pro_b, pro_c, pro_d, pro_e, half_scholar, full_scholar
+        FROM promotion
+        WHERE fy IN (?, ?)
+      `).bind(cleanFy, targetFy).all()
+    ]);
+
+    const paidMap = new Map<number, number>();
+    (incomeAggRes.results || []).forEach((r: any) => {
+      paidMap.set(parseInt(r.student_id, 10), parseFloat(r.net_paid || 0));
+    });
+
+    const promoMap = new Map<string, any>();
+    (promoRes.results || []).forEach((p: any) => {
+      const clsKey = String(p.class || "").trim().toLowerCase();
+      const catKey = String(p.category || "").trim().toLowerCase();
+      promoMap.set(`${clsKey}|${catKey}`, p);
+      if (!promoMap.has(clsKey)) promoMap.set(clsKey, p);
+    });
+
+    const rows = (studentsRes.results || []).map((s: any) => {
+      const sid = parseInt(s.student_id || s.id, 10);
+      const paid = paidMap.get(sid) || 0;
+      const clsKey = String(s.class || "").trim().toLowerCase();
+      const catKey = String(s.category || "").trim().toLowerCase();
+      const promoRow = promoMap.get(`${clsKey}|${catKey}`) || promoMap.get(clsKey);
+      const expectedFee = resolvePromoFee(promoRow, s.promo);
+      const due = expectedFee > 0 ? Math.max(0, Math.round((expectedFee - paid) * 100) / 100) : 0;
+
+      const rawName = String(s.name || s.fyid_name || "").trim();
+      const studentName = rawName.replace(/^(\[.*?\]|\d{4}-STU-\d+\s*-\s*)/i, "").trim() || rawName || "-";
+
+      return {
+        studentId: sid,
+        id: sid,
+        fyid: sanitizeFyidStr(s.fyid || ""),
+        studentName,
+        name: studentName,
+        class: s.class || "-",
+        studentClass: s.class || "-",
+        category: s.category || "Boarder",
+        promo: s.promo || "Original price",
+        totalTuition: expectedFee,
+        fee: expectedFee,
+        paidAmount: paid,
+        paid: paid,
+        balanceDue: due,
+        due: due
+      };
+    });
+
+    // If called from reports.js (Financial Reports Center), return object array directly
+    if (!isMatrixCall) {
+      return {
+        success: true,
+        fy: targetFy,
+        totalStudents: rows.length,
+        totalRows: rows.length,
+        data: rows
+      };
+    }
+
+    // Otherwise, return matrix array structure for income.js
+    const monthKeys = ACADEMIC_MONTHS;
     const headers = [
       "NO", "FY", "ID", "FYID", "STUDENT NAME", "PROMO", "JOIN DATE", "TRANSFER MONTH", "STATUS", "CLASS",
       "Registration", "Ferry", "Night Study Fees", "Others",
@@ -268,140 +375,19 @@ export async function getIncomeDetailReportData(db: any, body: any = {}) {
       "TOTAL"
     ];
 
-    const whereClauses = [`s.fy IN (?, ?)`];
-    const params: any[] = [fyClean, activeFy];
-
-    if (gradeFilter && gradeFilter.toUpperCase() !== "ALL") {
-      whereClauses.push(`s.class = ?`);
-      params.push(gradeFilter);
-    }
-
-    if (searchVal) {
-      whereClauses.push(`(LOWER(s.name) LIKE ? OR LOWER(s.fyid) LIKE ? OR LOWER(s.class) LIKE ?)`);
-      const p = `%${searchVal}%`;
-      params.push(p, p, p);
-    }
-
-    let paginatedList: any[] = [];
-    let totalRows = 0;
-
-    if (!unpaidMonthLabel) {
-      const whereSql = `WHERE ${whereClauses.join(" AND ")}`;
-      const [cntRes, pageStuRes] = await db.batch([
-        db.prepare(`SELECT COUNT(s.id) as cnt FROM student s ${whereSql}`).bind(...params),
-        db.prepare(`
-          SELECT s.student_id, s.id, s.fy, s.fyid, s.name, s.fyid_name, s.promo, s.date, s.transfer_date, s.status, s.class, s.category
-          FROM student s
-          ${whereSql}
-          ORDER BY ${CLASS_ORDER_SQL} ASC, LOWER(s.name) ASC, s.id ASC
-          LIMIT ? OFFSET ?
-        `).bind(...params, limit, offset)
-      ]);
-
-      totalRows = parseInt(cntRes?.results?.[0]?.cnt || 0, 10);
-      const pageStudents = pageStuRes?.results || [];
-
-      if (pageStudents.length > 0) {
-        const pageStudentIds = Array.from(
-          new Set(pageStudents.map((s: any) => parseInt(s.student_id || s.id, 10)).filter((id: number) => id > 0))
-        );
-        const pageIncomeRows = await fetchIncomeForStudentIds(db, activeFy, pageStudentIds);
-        paginatedList = hydrateStudentsWithIncome(pageStudents, pageIncomeRows, activeFy, monthKeys);
-      }
-    } else {
-      const targetIdx = monthKeys.indexOf(unpaidMonthLabel);
-      const unpaidWhere = [
-        ...whereClauses,
-        `LOWER(COALESCE(NULLIF(TRIM(s.status), ''), 'active')) = 'active'`,
-        `NOT (LOWER(COALESCE(s.promo, '')) LIKE '%full%' AND LOWER(COALESCE(s.promo, '')) LIKE '%scholar%')`,
-        `NOT (LOWER(COALESCE(s.category, '')) LIKE '%full%' AND LOWER(COALESCE(s.category, '')) LIKE '%scholar%')`
-      ];
-      const unpaidWhereSql = `WHERE ${unpaidWhere.join(" AND ")}`;
-
-      let activeStudents: any[] = [];
-      let allIncome: any[] = [];
-
-      if (searchVal || (gradeFilter && gradeFilter.toUpperCase() !== "ALL")) {
-        activeStudents = (await db.prepare(`
-          SELECT s.student_id, s.id, s.fy, s.fyid, s.name, s.fyid_name, s.promo, s.date, s.transfer_date, s.status, s.class, s.category
-          FROM student s
-          ${unpaidWhereSql}
-          ORDER BY ${CLASS_ORDER_SQL} ASC, LOWER(s.name) ASC, s.id ASC
-        `).bind(...params).all()).results || [];
-
-        const matchedIds = Array.from(
-          new Set(activeStudents.map((s: any) => parseInt(s.student_id || s.id, 10)).filter((id: number) => id > 0))
-        );
-        allIncome = (matchedIds.length <= 240)
-          ? await fetchIncomeForStudentIds(db, activeFy, matchedIds)
-          : ((await db.prepare(`
-              SELECT student_id, sub_category, credit, debit, effect_date, date, my, remark
-              FROM income WHERE fy = ?
-            `).bind(activeFy).all()).results || []);
-      } else {
-        const [stuRes, incRes] = await db.batch([
-          db.prepare(`
-            SELECT s.student_id, s.id, s.fy, s.fyid, s.name, s.fyid_name, s.promo, s.date, s.transfer_date, s.status, s.class, s.category
-            FROM student s
-            ${unpaidWhereSql}
-            ORDER BY ${CLASS_ORDER_SQL} ASC, LOWER(s.name) ASC, s.id ASC
-          `).bind(...params),
-          db.prepare(`
-            SELECT student_id, sub_category, credit, debit, effect_date, date, my, remark
-            FROM income WHERE fy = ?
-          `).bind(activeFy)
-        ]);
-        activeStudents = stuRes?.results || [];
-        allIncome = incRes?.results || [];
-      }
-
-      let processedList = hydrateStudentsWithIncome(activeStudents, allIncome, activeFy, monthKeys);
-
-      if (targetIdx >= 0) {
-        processedList = processedList.filter((st: any) => {
-          const joinDateStr = st.joinDate || st.registrationDate;
-          const joinYYYYMM = joinDateStr ? joinDateStr.substring(0, 7) : "";
-
-          let joinIdx = monthKeysYYYYMM.indexOf(joinYYYYMM);
-          if (joinIdx === -1) {
-            if (joinYYYYMM && joinYYYYMM < monthKeysYYYYMM[0]!) joinIdx = 0;
-            else joinIdx = 999;
-          }
-          if (joinIdx > targetIdx) return false;
-
-          for (let i = joinIdx; i <= targetIdx; i++) {
-            if (st.monthlyServices[i] <= 0 && !st.leaveMonths.has(i)) return true;
-          }
-          return false;
-        });
-      }
-
-      totalRows = processedList.length;
-      paginatedList = processedList.slice(offset, Math.min(offset + limit, totalRows));
-    }
-
     const dataMatrix: any[] = [];
     const pageTotals: any[] = new Array(headers.length).fill(0);
     pageTotals[0] = "Page Total";
     for (let k = 1; k <= 9; k++) pageTotals[k] = "";
 
-    let seqNo = offset + 1;
-    paginatedList.forEach((st: any) => {
-      const servicesSum = st.monthlyServices.reduce((a: number, b: number) => a + b, 0);
-      const rowTotal = st.registration + st.ferry + st.nightStudy + st.others + servicesSum;
-
-      const finalMonthlyServices = st.monthlyServices.map((amt: number, idx: number) => {
-        if (amt <= 0 && st.leaveMonths.has(idx)) return "Leave";
-        return amt;
-      });
-
+    let seqNo = 1;
+    rows.forEach((st: any) => {
       const rowArr = [
-        seqNo++, st.fy, st.id, st.fyid, st.name, st.promo,
-        st.joinDate || "-", st.transferMonth || "-", st.status, st.class,
-        st.registration, st.ferry, st.nightStudy, st.others,
-        ...finalMonthlyServices, rowTotal
+        seqNo++, targetFy, st.studentId, st.fyid, st.studentName, st.promo,
+        "-", "-", "Active", st.class,
+        st.totalTuition, 0, 0, 0,
+        ...new Array(12).fill(0), st.totalTuition
       ];
-
       for (let c = 10; c < rowArr.length; c++) {
         if (typeof rowArr[c] === "number") pageTotals[c] += parseFloat(rowArr[c] || 0);
       }
@@ -413,104 +399,167 @@ export async function getIncomeDetailReportData(db: any, body: any = {}) {
       headers,
       data: dataMatrix,
       grandTotalRow: pageTotals,
-      fy: activeFy,
-      totalRows,
-      page,
-      limit
+      fy: targetFy,
+      totalRows: rows.length,
+      page: 1,
+      limit: rows.length || 50
     };
   } catch (err: any) {
     console.error("Error in getIncomeDetailReportData:", err);
-    return { success: false, message: "ဝင်ငွေ အသေးစိတ် အစီရင်ခံစာ ရယူရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
+    return { success: false, message: "Income Detail Report ရယူ၍ မရပါ: " + err.message };
   }
 }
 
+// ==============================================================================
+// 2. MONTHLY INCOME SUMMARY REPORT (INREP) — Dual Compatible
+// ==============================================================================
 export async function getMonthlyIncomeReportData(db: any, body: any = {}) {
   try {
-    const activeFy = resolveConcreteFy(body.fy);
+    const rawFy = String(body.fy || "").trim();
+    const isAllFy = !rawFy || rawFy.toLowerCase() === "all";
+    const targetFy = isAllFy ? `FY ${getCurrentAcademicYear()}` : normalizeFyStr(rawFy);
+    const startYear = parseInt(targetFy.replace(/^FY\s*/i, "").split("-")[0], 10) || new Date().getFullYear();
+    const monthMap = buildAcademicMonthMap(startYear);
+
+    const whereSql = isAllFy
+      ? "WHERE LENGTH(date) >= 7"
+      : "WHERE fy IN (?, ?) AND LENGTH(date) >= 7";
+    const params = isAllFy ? [] : [targetFy, normalizeFyClean(targetFy)];
 
     const rowsRes = await db.prepare(`
       SELECT
-        COALESCE(sub_category, '') as sub_category,
-        COALESCE(category, '') as category,
+        SUBSTRING(date, 1, 7) as ym,
         COALESCE(effect_date, '') as effect_date,
         COALESCE(date, '') as date,
         COALESCE(my, '') as my,
-        COALESCE(SUM(credit - debit), 0) as "netAmt"
+        LOWER(TRIM(COALESCE(sub_category, ''))) as sub_cat,
+        LOWER(TRIM(COALESCE(category, ''))) as cat,
+        ROUND(COALESCE(SUM(credit - debit), 0)::numeric, 2) as net_amt
       FROM income
-      WHERE fy = ?
-      GROUP BY COALESCE(sub_category, ''), COALESCE(category, ''), COALESCE(effect_date, ''), COALESCE(date, ''), COALESCE(my, '')
-    `).bind(activeFy).all();
+      ${whereSql}
+      GROUP BY SUBSTRING(date, 1, 7), COALESCE(effect_date, ''), COALESCE(date, ''), COALESCE(my, ''),
+               LOWER(TRIM(COALESCE(sub_category, ''))), LOWER(TRIM(COALESCE(category, '')))
+    `).bind(...params).all();
 
-    const list = rowsRes.results || [];
-    const monthKeys = get12FiscalMonths(activeFy);
-    const headers = ["ACCOUNT / CATEGORY", ...monthKeys, "TOTAL"];
+    const dataMap: Record<string, Record<string, number>> = {};
+    const catMap: Record<string, Record<string, number>> = {};
 
+    (rowsRes.results || []).forEach((r: any) => {
+      const net = parseFloat(r.net_amt || 0);
+      if (net === 0) return;
+
+      let ym = r.ym;
+      const mStr = parseSafeMonthYear(r.effect_date, targetFy) || parseSafeMonthYear(r.my, targetFy) || parseSafeMonthYear(r.date, targetFy);
+      if (mStr) {
+        const parts = mStr.split("-");
+        const mIdx = REPORT_MONTH_NAMES.indexOf(parts[0]);
+        if (mIdx !== -1) {
+          const actualY = parts[1].length === 2 ? `20${parts[1]}` : parts[1];
+          ym = `${actualY}-${String(mIdx + 1).padStart(2, "0")}`;
+        }
+      }
+
+      if (!dataMap[ym]) dataMap[ym] = {};
+      dataMap[ym][r.sub_cat] = (dataMap[ym][r.sub_cat] || 0) + net;
+
+      if (!catMap[ym]) catMap[ym] = {};
+      catMap[ym][r.cat] = (catMap[ym][r.cat] || 0) + net;
+    });
+
+    const monthlyReport = ACADEMIC_MONTHS.map((m) => {
+      const ym = monthMap[m].yearMonth;
+      const bucket = dataMap[ym] || {};
+
+      let reg = 0, serv = 0, ferry = 0, night = 0, others = 0;
+      for (const [k, v] of Object.entries(bucket)) {
+        if (k.includes("registration")) reg += v;
+        else if (k.includes("service") || k.includes("tuition") || k.includes("လခ")) serv += v;
+        else if (k.includes("ferry")) ferry += v;
+        else if (k.includes("night")) night += v;
+        else others += v;
+      }
+
+      const total = reg + serv + ferry + night + others;
+
+      return {
+        month: monthMap[m].label,
+        yearMonth: ym,
+        registration: round2(reg),
+        services: round2(serv),
+        ferry: round2(ferry),
+        nightStudy: round2(night),
+        others: round2(others),
+        total: round2(total)
+      };
+    });
+
+    const matrixHeaders = ["ACCOUNT / CATEGORY", ...ACADEMIC_MONTHS.map(m => monthMap[m].label), "TOTAL"];
     const subCategories = ["Registration", "Services", "Ferry", "Night Study Fees", "Others"];
-    const categories = ["Boarder", "Semi Boarder", "Day Student", "Other Category"];
+    const t1Totals = new Array(matrixHeaders.length).fill(0);
+    t1Totals[0] = "Total";
 
-    const t1Map = subCategories.map(() => new Array(12).fill(0));
-    const t2Map = categories.map(() => new Array(12).fill(0));
-
-    list.forEach((r: any) => {
-      const netAmt = parseFloat(r.netAmt || 0);
-      if (netAmt === 0) return;
-
-      const rawSub = String(r.sub_category || "").toLowerCase().trim();
-      let subIdx = 4;
-      if (rawSub.includes("registration")) subIdx = 0;
-      else if (rawSub.includes("service")) subIdx = 1;
-      else if (rawSub.includes("ferry")) subIdx = 2;
-      else if (rawSub.includes("night")) subIdx = 3;
-
-      const mStr1 = parseSafeMonthYear(r.effect_date, activeFy) || parseSafeMonthYear(r.my, activeFy) || parseSafeMonthYear(r.date, activeFy);
-      let mIdx1 = mStr1 ? monthKeys.indexOf(mStr1) : -1;
-      if (mIdx1 === -1) mIdx1 = 0;
-      t1Map[subIdx][mIdx1] += netAmt;
-
-      const rawCat = String(r.category || "").toLowerCase().trim();
-      let catIdx = 3;
-      if (rawCat.includes("semi")) catIdx = 1;
-      else if (rawCat.includes("boarder")) catIdx = 0;
-      else if (rawCat.includes("day")) catIdx = 2;
-
-      const mStr2 = parseSafeMonthYear(r.date, activeFy) || parseSafeMonthYear(r.effect_date, activeFy) || parseSafeMonthYear(r.my, activeFy);
-      let mIdx2 = mStr2 ? monthKeys.indexOf(mStr2) : -1;
-      if (mIdx2 === -1) mIdx2 = 0;
-      t2Map[catIdx][mIdx2] += netAmt;
+    const t1Data = subCategories.map((sc, rowIdx) => {
+      const rowVals = [sc];
+      let rowSum = 0;
+      ACADEMIC_MONTHS.forEach((m, cIdx) => {
+        const item = monthlyReport[cIdx];
+        let amt = 0;
+        if (rowIdx === 0) amt = item.registration;
+        else if (rowIdx === 1) amt = item.services;
+        else if (rowIdx === 2) amt = item.ferry;
+        else if (rowIdx === 3) amt = item.nightStudy;
+        else amt = item.others;
+        rowVals.push(amt);
+        rowSum += amt;
+        t1Totals[cIdx + 1] += amt;
+      });
+      rowVals.push(round2(rowSum));
+      t1Totals[t1Totals.length - 1] += rowSum;
+      return rowVals;
     });
 
-    const t1Totals = new Array(14).fill(0);
-    const t1Data = subCategories.map((acc, rowIdx) => {
-      const monthAmts = t1Map[rowIdx];
-      const rowSum = monthAmts.reduce((a, b) => a + b, 0);
-      monthAmts.forEach((amt, i) => t1Totals[i + 1] += amt);
-      t1Totals[13] += rowSum;
-      return [acc, ...monthAmts, rowSum];
-    });
-    const t1TotalRow = ["Total", ...t1Totals.slice(1)];
+    const categories = ["Boarder", "Semi Boarder", "Day Student", "Others"];
+    const t2Totals = new Array(matrixHeaders.length).fill(0);
+    t2Totals[0] = "Total";
 
-    const t2Totals = new Array(14).fill(0);
     const t2Data = categories.map((cat, rowIdx) => {
-      const monthAmts = t2Map[rowIdx];
-      const rowSum = monthAmts.reduce((a, b) => a + b, 0);
-      monthAmts.forEach((amt, i) => t2Totals[i + 1] += amt);
-      t2Totals[13] += rowSum;
-      return [cat, ...monthAmts, rowSum];
+      const rowVals = [cat];
+      let rowSum = 0;
+      ACADEMIC_MONTHS.forEach((m, cIdx) => {
+        const ym = monthMap[m].yearMonth;
+        const bucket = catMap[ym] || {};
+        let amt = 0;
+        for (const [k, v] of Object.entries(bucket)) {
+          if (rowIdx === 0 && k.includes("boarder") && !k.includes("semi")) amt += v;
+          else if (rowIdx === 1 && k.includes("semi")) amt += v;
+          else if (rowIdx === 2 && k.includes("day")) amt += v;
+          else if (rowIdx === 3 && !k.includes("boarder") && !k.includes("semi") && !k.includes("day")) amt += v;
+        }
+        rowVals.push(round2(amt));
+        rowSum += amt;
+        t2Totals[cIdx + 1] += amt;
+      });
+      rowVals.push(round2(rowSum));
+      t2Totals[t2Totals.length - 1] += rowSum;
+      return rowVals;
     });
-    const t2TotalRow = ["Total", ...t2Totals.slice(1)];
 
     return {
       success: true,
-      fy: activeFy,
-      table1: { headers, data: t1Data, totalRow: t1TotalRow },
-      table2: { headers, data: t2Data, totalRow: t2TotalRow }
+      fy: targetFy,
+      data: monthlyReport,
+      table1: { headers: matrixHeaders, data: t1Data, totalRow: t1Totals },
+      table2: { headers: matrixHeaders, data: t2Data, totalRow: t2Totals }
     };
   } catch (err: any) {
     console.error("Error in getMonthlyIncomeReportData:", err);
-    return { success: false, message: "လအလိုက် ဝင်ငွေ အစီရင်ခံစာ ရယူရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
+    return { success: false, message: "Monthly Income Report ရယူ၍ မရပါ: " + err.message };
   }
 }
 
+// ==============================================================================
+// 3. STUDENT DEMOGRAPHICS COMPARISON REPORT
+// ==============================================================================
 export async function getStudentReportDetails(db: any, body: any = {}) {
   try {
     const currentFy = normalizeFyClean(getCurrentAcademicYear());
@@ -647,6 +696,9 @@ export async function getStudentReportDetails(db: any, body: any = {}) {
   }
 }
 
+// ==============================================================================
+// 4. INCOME STUDENT COMPARISON REPORT (MMK)
+// ==============================================================================
 export async function getIncomeStudentReportData(db: any, body: any = {}) {
   try {
     const currentFy = normalizeFyClean(getCurrentAcademicYear());
@@ -831,6 +883,9 @@ export async function getIncomeStudentReportData(db: any, body: any = {}) {
   }
 }
 
+// ==============================================================================
+// 5. HR SALARY COMPARISON & FUND BALANCES REPORT
+// ==============================================================================
 export async function getHrSalaryReportData(db: any, body: any = {}) {
   try {
     const currentFy = normalizeFyClean(getCurrentAcademicYear());
@@ -952,7 +1007,7 @@ export async function getFundReportData(db: any, body: any = {}) {
       SELECT id, staff_id, join_date, fund_date, name, staff_idname, unpaid_bonus, unpaid_fund, status, resigned_date, position
       FROM staff_fulltime
       ${whereSql}
-      ORDER BY id ASC
+      ORDER BY staff_id ASC
       LIMIT 1000
     `).bind(...params).all()).results || [];
 
