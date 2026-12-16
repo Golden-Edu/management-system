@@ -1,6 +1,6 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - SYSTEM SETTINGS, BACKUP, SUPABASE MONITOR & RBAC (V2.3)
+ * GOLDEN ERP SYSTEM - SYSTEM SETTINGS, BACKUP, SUPABASE MONITOR, RBAC & DATA MANAGER (V2.5)
  * File: frontend/js/modules/settings.js
  * ==============================================================================
  */
@@ -17,30 +17,64 @@
     policies: []
   };
 
+  // Admin-Only Data Manager State
+  let gDataSpecs = [];
+  let gParsedCsvState = null; // { fileName, headers, rows, valid, matchedSpec, suggestedSpec }
+  let gDeleteModalState = {
+    tableKey: '',
+    label: '',
+    fy: 'ALL',
+    fyLabel: 'All Academic Years',
+    backupToken: '',
+    backupDownloaded: false
+  };
+
   const esc = (s) => (window.Utils?.escapeHtml ? window.Utils.escapeHtml(s) : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c])));
   const escAttr = (s) => (window.Utils?.escapeJsAttr ? window.Utils.escapeJsAttr(s) : String(s ?? '').replace(/'/g, "\\'"));
   const toast = (type, msg) => { if (typeof window.showToast === 'function') window.showToast(type, msg); };
   const loading = (on) => { if (typeof window.toggleLoading === 'function') window.toggleLoading(on); };
+
+  function isStrictAdmin() {
+    const role = String(localStorage.getItem('golden_user_role') || window.AppState?.currentUserRole || '').trim().toLowerCase();
+    return role === 'admin';
+  }
 
   // ============================================================================
   // 1. TAB NAVIGATION & INITIALIZATION
   // ============================================================================
 
   function switchSettingsSubTab(tabName) {
-    const validTabs = ['mindfulness', 'export', 'supabase', 'users', 'permissions'];
+    const isAdmin = isStrictAdmin();
+    const validTabs = isAdmin
+      ? ['mindfulness', 'export', 'supabase', 'users', 'permissions', 'datamanage']
+      : ['mindfulness', 'export', 'supabase', 'users', 'permissions'];
+
+    if (tabName === 'datamanage' && !isAdmin) {
+      toast('ERROR', 'Admin တစ်ဦးတည်းသာ Data Import & Delete စနစ်ကို အသုံးပြုခွင့် ရှိပါသည်။');
+      tabName = 'mindfulness';
+    }
+
     const target = validTabs.includes(tabName) ? tabName : 'mindfulness';
     gCurrentSettingsTab = target;
 
-    validTabs.forEach((t) => {
+    const allTabs = ['mindfulness', 'export', 'supabase', 'users', 'permissions', 'datamanage'];
+    allTabs.forEach((t) => {
       const btn = document.getElementById(`btn-settings-tab-${t}`);
       const panel = document.getElementById(`panel-settings-${t}`);
       const isActive = (t === target);
 
-      if (panel) panel.classList.toggle('hidden', !isActive);
+      if (t === 'datamanage' && btn) {
+        btn.classList.toggle('hidden', !isAdmin);
+      }
+      if (panel) {
+        panel.classList.toggle('hidden', !isActive || (t === 'datamanage' && !isAdmin));
+      }
       if (btn) {
-        btn.className = isActive
-          ? 'px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 bg-sky-500/10 text-white shadow-sm whitespace-nowrap'
-          : 'px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap';
+        btn.className = `${t === 'datamanage' && !isAdmin ? 'hidden ' : ''}px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+          isActive
+            ? 'bg-sky-500/10 text-white shadow-sm'
+            : 'text-slate-400 hover:text-white hover:bg-slate-800/30'
+        } whitespace-nowrap`;
         btn.style.border = isActive ? '1.5px solid #38bdf8' : '1.5px solid transparent';
       }
     });
@@ -53,11 +87,16 @@
       loadUsers();
     } else if (target === 'permissions') {
       loadRolePolicies();
+    } else if (target === 'datamanage' && isAdmin) {
+      dataManager.loadSpecs(false);
     }
   }
 
   async function initSettingsView() {
     bindSettingsStaticHandlers();
+    const dmTabBtn = document.getElementById('btn-settings-tab-datamanage');
+    if (dmTabBtn) dmTabBtn.classList.toggle('hidden', !isStrictAdmin());
+
     switchSettingsSubTab(gCurrentSettingsTab || 'mindfulness');
     await loadSettingsData(false);
   }
@@ -95,6 +134,7 @@
 
       gSettingsData = res;
       populateExportFySelect(res.availableFys || []);
+      dataManager.populateDeleteFySelect(res.availableFys || []);
 
       const emailEl = document.getElementById('set-admin-email-display');
       if (emailEl && res.adminEmail) {
@@ -186,7 +226,7 @@
   }
 
   function safeUniqueSheetName(rawName, usedNames) {
-    let base = String(rawName || 'Sheet').replace(/[\\/?*\[\]:]/g, ' ').trim().slice(0, 31) || 'Sheet';
+    const base = String(rawName || 'Sheet').replace(/[\\/?*\[\]:]/g, ' ').trim().slice(0, 31) || 'Sheet';
     let candidate = base;
     let counter = 2;
     while (usedNames.has(candidate.toLowerCase())) {
@@ -397,7 +437,7 @@
           excelBase64 = arrayBufferToBase64(buf);
         }
       } catch (exErr) {
-        console.warn('[Settings] Falling back to server CSV email attachment:', exErr.message);
+        console.warn('[Settings] Falling back to server JSON email attachment:', exErr.message);
       }
 
       const mailRes = await window.callApi('sendGroupEmailBackupByFy', {
@@ -449,7 +489,7 @@
 
       zip.file('manifest.json', JSON.stringify({
         exportedAt: new Date().toISOString(),
-        version: '2.3-supabase',
+        version: '2.5-supabase',
         tables: summary
       }, null, 2));
 
@@ -960,7 +1000,7 @@
           <span class="text-xs font-black uppercase tracking-wider text-teal-400">Action Capabilities — ${esc(policy.role)}</span>
           <span class="text-[10px] text-slate-500 font-mono">Admin role always has full access</span>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
+        <div class="set-perm-caps-grid text-xs pt-1">
           <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 cursor-pointer">
             <input type="checkbox" ${policy.canEdit ? 'checked' : ''} onchange="window.SettingsModule.permissions.toggleCap('canEdit', this.checked)"
               class="h-4 w-4 rounded accent-emerald-500 cursor-pointer">
@@ -980,7 +1020,7 @@
       </div>
     `;
 
-    let pagesHtml = '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">';
+    let pagesHtml = '<div class="set-perm-pages-grid">';
     groups.forEach((items, grpName) => {
       pagesHtml += `
         <div class="p-4 rounded-xl bg-[#080d1a] border border-slate-800 space-y-2.5">
@@ -1042,7 +1082,601 @@
   }
 
   // ============================================================================
-  // 8. MODULE & GLOBAL EXPORTS
+  // 8. ADMIN-ONLY CSV DATA IMPORT & SAFE BACKUP-FIRST TABLE DELETE
+  // ============================================================================
+
+  function csvEscapeCell(val) {
+    if (val === null || val === undefined) return '';
+    const str = String(val);
+    if (/[",\r\n]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  }
+
+  function buildUtf8BomCsvBlob(headers, rowsMatrix) {
+    const lines = [headers.map(csvEscapeCell).join(',')];
+    (rowsMatrix || []).forEach((row) => {
+      lines.push(row.map(csvEscapeCell).join(','));
+    });
+    return new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  }
+
+  function triggerBlobDownload(blob, fileName) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  function parseCsvText(rawText) {
+    const text = String(rawText || '').replace(/^\uFEFF/, '');
+    const rows = [];
+    let currentRow = [];
+    let currentCell = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      const next = text[i + 1];
+
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          currentCell += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          currentCell += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ',') {
+          currentRow.push(currentCell.trim());
+          currentCell = '';
+        } else if (ch === '\r' && next === '\n') {
+          currentRow.push(currentCell.trim());
+          rows.push(currentRow);
+          currentRow = [];
+          currentCell = '';
+          i++;
+        } else if (ch === '\n' || ch === '\r') {
+          currentRow.push(currentCell.trim());
+          rows.push(currentRow);
+          currentRow = [];
+          currentCell = '';
+        } else {
+          currentCell += ch;
+        }
+      }
+    }
+
+    if (currentCell.length > 0 || currentRow.length > 0) {
+      currentRow.push(currentCell.trim());
+      rows.push(currentRow);
+    }
+
+    const nonEmptyRows = rows.filter((r) => r.some((cell) => cell !== ''));
+    if (nonEmptyRows.length === 0) return { headers: [], objects: [] };
+
+    const headers = nonEmptyRows[0].map((h) => String(h || '').replace(/^\uFEFF/, '').trim());
+    const objects = [];
+    for (let r = 1; r < nonEmptyRows.length; r++) {
+      const vals = nonEmptyRows[r];
+      const obj = {};
+      headers.forEach((h, idx) => {
+        if (h) obj[h] = vals[idx] !== undefined ? vals[idx] : '';
+      });
+      objects.push(obj);
+    }
+    return { headers, objects };
+  }
+
+  function scoreCsvHeadersAgainstSpec(csvHeaders, spec) {
+    const normCsv = new Set(csvHeaders.map((h) => String(h || '').toLowerCase().trim()));
+    const requiredFields = (spec.fields || []).filter((f) => f.required);
+    let matchedRequired = 0;
+    const missingRequired = [];
+
+    requiredFields.forEach((f) => {
+      const keys = [f.header, f.dbCol, ...(f.aliases || [])].map((k) => k.toLowerCase().trim());
+      if (keys.some((k) => normCsv.has(k))) {
+        matchedRequired++;
+      } else {
+        missingRequired.push(f.header);
+      }
+    });
+
+    let matchedTotal = 0;
+    (spec.fields || []).forEach((f) => {
+      const keys = [f.header, f.dbCol, ...(f.aliases || [])].map((k) => k.toLowerCase().trim());
+      if (keys.some((k) => normCsv.has(k))) matchedTotal++;
+    });
+
+    const reqRatio = requiredFields.length > 0 ? matchedRequired / requiredFields.length : 1;
+    const totalRatio = spec.fields.length > 0 ? matchedTotal / spec.fields.length : 0;
+    return {
+      isValid: missingRequired.length === 0 && matchedTotal > 0,
+      missingRequired,
+      matchedTotal,
+      score: reqRatio * 100 + totalRatio * 50
+    };
+  }
+
+  const dataManager = {
+    async loadSpecs(forceRefresh = false) {
+      if (!isStrictAdmin()) return;
+
+      try {
+        loading(true);
+        const res = await window.callApi('getDataManagementSpecs', { forceRefresh: Boolean(forceRefresh) }, 'GET');
+        if (!res || !res.success || !Array.isArray(res.tables)) {
+          throw new Error(res?.message || 'Table specifications ရယူ၍ မရပါ။');
+        }
+        gDataSpecs = res.tables;
+        this.populateTableSelects();
+      } catch (err) {
+        console.error('[DataManager] loadSpecs error:', err);
+        toast('ERROR', err.message);
+      } finally {
+        loading(false);
+      }
+    },
+
+    populateTableSelects() {
+      const impSel = document.getElementById('dm-import-table-select');
+      const delSel = document.getElementById('dm-delete-table-select');
+      if (!impSel || !delSel) return;
+
+      const groups = new Map();
+      gDataSpecs.forEach((spec) => {
+        if (!groups.has(spec.group)) groups.set(spec.group, []);
+        groups.get(spec.group).push(spec);
+      });
+
+      const buildOptions = (filterFn) => {
+        let html = '';
+        groups.forEach((items, grpName) => {
+          const filtered = items.filter(filterFn);
+          if (!filtered.length) return;
+          html += `<optgroup label="${esc(grpName)}">`;
+          filtered.forEach((sp) => {
+            const cntSuffix = sp.estimatedRows !== null && sp.estimatedRows !== undefined
+              ? ` — ${Number(sp.estimatedRows).toLocaleString('en-US')} rows`
+              : '';
+            html += `<option value="${esc(sp.key)}">${esc(sp.label)}${esc(cntSuffix)}</option>`;
+          });
+          html += '</optgroup>';
+        });
+        return html;
+      };
+
+      const prevImp = impSel.value;
+      const prevDel = delSel.value;
+      impSel.innerHTML = buildOptions((sp) => sp.allowImport);
+      delSel.innerHTML = buildOptions((sp) => sp.allowDelete);
+
+      if (prevImp && gDataSpecs.some((s) => s.key === prevImp)) impSel.value = prevImp;
+      if (prevDel && gDataSpecs.some((s) => s.key === prevDel)) delSel.value = prevDel;
+
+      this.onImportTableChange();
+      this.onDeleteTableChange();
+    },
+
+    populateDeleteFySelect(fys = []) {
+      const sel = document.getElementById('dm-delete-fy-select');
+      if (!sel) return;
+      const curFy = window.Utils?.getCurrentAcademicYear ? window.Utils.getCurrentAcademicYear() : '2026-2027';
+      const list = Array.isArray(fys) && fys.length > 0 ? fys : [curFy];
+      let html = '<option value="ALL">All Academic Years (ဒေတာအားလုံး ဖျက်မည်)</option>';
+      list.forEach((fy) => {
+        const clean = String(fy).replace(/^FY\s*/i, '').trim();
+        html += `<option value="${esc(clean)}">Only FY ${esc(clean)}</option>`;
+      });
+      sel.innerHTML = html;
+    },
+
+    getSelectedImportSpec() {
+      const key = document.getElementById('dm-import-table-select')?.value || '';
+      return gDataSpecs.find((s) => s.key === key) || null;
+    },
+
+    getSelectedDeleteSpec() {
+      const key = document.getElementById('dm-delete-table-select')?.value || '';
+      return gDataSpecs.find((s) => s.key === key) || null;
+    },
+
+    onImportTableChange() {
+      const spec = this.getSelectedImportSpec();
+      const colBox = document.getElementById('dm-import-columns-preview');
+      if (colBox && spec) {
+        const badges = spec.fields.map((f) => {
+          return f.required
+            ? `<span class="text-sky-300 font-bold">${esc(f.header)}*</span>`
+            : `<span class="text-slate-400">${esc(f.header)}</span>`;
+        }).join(' · ');
+        colBox.innerHTML = `<span class="text-slate-300 font-bold">Columns (${spec.fields.length}):</span> ${badges}`;
+      }
+
+      if (gParsedCsvState) {
+        this.validateCurrentCsv();
+      }
+    },
+
+    onDeleteTableChange() {
+      const spec = this.getSelectedDeleteSpec();
+      if (!spec) return;
+
+      const fyWrap = document.getElementById('dm-delete-fy-wrap');
+      const fySel = document.getElementById('dm-delete-fy-select');
+      if (fyWrap) fyWrap.classList.toggle('hidden', !spec.hasFy);
+      if (fySel && !spec.hasFy) fySel.value = 'ALL';
+
+      const sqlEl = document.getElementById('dm-delete-sql-name');
+      const estEl = document.getElementById('dm-delete-est-rows');
+      const noteEl = document.getElementById('dm-delete-warning-note');
+
+      if (sqlEl) sqlEl.textContent = spec.key;
+      if (estEl) {
+        estEl.textContent = spec.estimatedRows !== null && spec.estimatedRows !== undefined
+          ? `${Number(spec.estimatedRows).toLocaleString('en-US')} rows`
+          : 'Unknown';
+      }
+      if (noteEl) {
+        noteEl.textContent = spec.deleteNote || 'မဖျက်သိမ်းမီ လက်ရှိဒေတာများကို .csv Backup အဖြစ် ဦးစွာ Download ရယူပြီးမှသာ Confirm Delete ခလုတ် ပွင့်လာပါမည်။';
+      }
+    },
+
+    downloadCsvTemplate() {
+      const spec = this.getSelectedImportSpec();
+      if (!spec) {
+        toast('ERROR', 'Template ဒေါင်းရန် Table ကို ဦးစွာ ရွေးချယ်ပါ။');
+        return;
+      }
+
+      const includeSample = Boolean(document.getElementById('dm-template-sample-chk')?.checked);
+      const headers = spec.fields.map((f) => f.header);
+      const rows = includeSample
+        ? [spec.fields.map((f) => (f.example !== undefined ? f.example : ''))]
+        : [];
+
+      const blob = buildUtf8BomCsvBlob(headers, rows);
+      const fileName = `Golden_ERP_Template_${spec.key}.csv`;
+      triggerBlobDownload(blob, fileName);
+      toast('SUCCESS', `${spec.label} အတွက် CSV Format (${fileName}) ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ။`);
+    },
+
+    async handleCsvFileSelected(e) {
+      const input = e?.target || document.getElementById('dm-csv-file-input');
+      const file = input?.files?.[0];
+      if (!file) return;
+
+      try {
+        const text = await file.text();
+        const parsed = parseCsvText(text);
+        if (!parsed.headers.length || !parsed.objects.length) {
+          toast('ERROR', 'CSV ဖိုင်ထဲတွင် Header သို့မဟုတ် Data Row မတွေ့ပါ။');
+          input.value = '';
+          return;
+        }
+
+        gParsedCsvState = {
+          fileName: file.name,
+          headers: parsed.headers,
+          rows: parsed.objects
+        };
+        this.validateCurrentCsv();
+      } catch (err) {
+        toast('ERROR', 'CSV ဖိုင်ဖတ်ရာတွင် အမှားဖြစ်ပေါ်ပါသည်: ' + err.message);
+      }
+    },
+
+    validateCurrentCsv() {
+      const previewBox = document.getElementById('dm-csv-preview-box');
+      const runBtn = document.getElementById('dm-btn-run-import');
+      const spec = this.getSelectedImportSpec();
+      if (!previewBox || !runBtn || !gParsedCsvState || !spec) return;
+
+      const check = scoreCsvHeadersAgainstSpec(gParsedCsvState.headers, spec);
+
+      // Detect if uploaded CSV actually matches another table better
+      let bestOther = null;
+      if (!check.isValid) {
+        gDataSpecs.forEach((other) => {
+          if (other.key === spec.key || !other.allowImport) return;
+          const res = scoreCsvHeadersAgainstSpec(gParsedCsvState.headers, other);
+          if (res.isValid && (!bestOther || res.score > bestOther.score)) {
+            bestOther = { spec: other, score: res.score };
+          }
+        });
+      }
+
+      previewBox.classList.remove('hidden');
+
+      if (check.isValid) {
+        runBtn.disabled = false;
+        previewBox.style.borderColor = 'rgba(16, 185, 129, 0.5)';
+        previewBox.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-emerald-400 flex items-center gap-1.5">
+              <i class="fa-solid fa-circle-check"></i> Schema Verified — Ready to Import
+            </span>
+            <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+              ${gParsedCsvState.rows.length.toLocaleString('en-US')} Rows
+            </span>
+          </div>
+          <div class="text-[11px] text-slate-300 flex flex-wrap justify-between gap-2">
+            <span>File: <strong class="text-white">${esc(gParsedCsvState.fileName)}</strong></span>
+            <span>Target: <strong class="text-sky-300">${esc(spec.label)}</strong></span>
+          </div>
+        `;
+      } else {
+        runBtn.disabled = true;
+        previewBox.style.borderColor = 'rgba(244, 63, 94, 0.5)';
+        previewBox.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-rose-400 flex items-center gap-1.5">
+              <i class="fa-solid fa-circle-exclamation"></i> Column Mismatch (${esc(spec.key)})
+            </span>
+            <span class="font-mono text-[10px] text-slate-400">${gParsedCsvState.rows.length} rows</span>
+          </div>
+          <p class="text-[11px] text-rose-300">
+            လိုအပ်သော Required Columns မတွေ့ပါ: <strong class="font-mono">${esc(check.missingRequired.join(', '))}</strong>
+          </p>
+          ${bestOther ? `
+            <div class="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-2">
+              <span class="text-[11px] text-amber-300">
+                ဤ CSV သည် <strong>${esc(bestOther.spec.label)}</strong> ဖိုင် ဖြစ်ပုံရပါသည်။
+              </span>
+              <button type="button" onclick="window.SettingsModule.dataManager.switchImportTarget('${escAttr(bestOther.spec.key)}')"
+                class="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold text-[10px] whitespace-nowrap cursor-pointer">
+                Switch Table
+              </button>
+            </div>
+          ` : ''}
+        `;
+      }
+    },
+
+    switchImportTarget(tableKey) {
+      const sel = document.getElementById('dm-import-table-select');
+      if (sel) {
+        sel.value = tableKey;
+        this.onImportTableChange();
+      }
+    },
+
+    async executeCsvImport() {
+      if (!isStrictAdmin()) return toast('ERROR', 'Admin Only Access.');
+      const spec = this.getSelectedImportSpec();
+      if (!spec || !gParsedCsvState || !gParsedCsvState.rows.length) return;
+
+      const check = scoreCsvHeadersAgainstSpec(gParsedCsvState.headers, spec);
+      if (!check.isValid) {
+        return toast('ERROR', 'CSV Header မကိုက်ညီပါ။ ကျေးဇူးပြု၍ CSV Format Template အတိုင်း ပြန်စစ်ပါ။');
+      }
+
+      if (!confirm(`"${gParsedCsvState.fileName}" မှ စာရင်း (${gParsedCsvState.rows.length}) ကြောင်းကို "${spec.label}" ထဲသို့ Import ထည့်သွင်းမည်မှာ သေချာပါသလား?`)) {
+        return;
+      }
+
+      const btn = document.getElementById('dm-btn-run-import');
+      const origHtml = btn ? btn.innerHTML : '';
+      const CHUNK = 150;
+      const totalBatches = Math.ceil(gParsedCsvState.rows.length / CHUNK);
+      let totalInserted = 0;
+      let totalSkipped = 0;
+      let autoRecalcDone = false;
+
+      try {
+        loading(true);
+        if (btn) btn.disabled = true;
+
+        for (let b = 0; b < totalBatches; b++) {
+          if (btn) {
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Importing Batch ${b + 1}/${totalBatches}...</span>`;
+          }
+          const slice = gParsedCsvState.rows.slice(b * CHUNK, (b + 1) * CHUNK);
+          const res = await window.callApi('importTableCsvBatch', {
+            tableKey: spec.key,
+            rows: slice,
+            batchIndex: b,
+            totalBatches
+          }, 'POST');
+
+          if (!res || !res.success) {
+            throw new Error(res?.message || `Batch ${b + 1} import failed.`);
+          }
+          totalInserted += Number(res.insertedCount || 0);
+          totalSkipped += Number(res.skippedCount || 0);
+          if (res.autoRecalculated) autoRecalcDone = true;
+        }
+
+        if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
+
+        const fileInput = document.getElementById('dm-csv-file-input');
+        if (fileInput) fileInput.value = '';
+        gParsedCsvState = null;
+        document.getElementById('dm-csv-preview-box')?.classList.add('hidden');
+
+        toast(
+          'SUCCESS',
+          `${spec.label} Import ပြီးပါပြီ — ထည့်သွင်း: ${totalInserted} | Duplicate ကျော်: ${totalSkipped}${autoRecalcDone ? ' (Balances Auto-Recalculated ✓)' : ''}`
+        );
+
+        await Promise.all([this.loadSpecs(true), loadSettingsData(true)]);
+      } catch (err) {
+        console.error('[DataManager] executeCsvImport error:', err);
+        toast('ERROR', err.message);
+      } finally {
+        loading(false);
+        if (btn) {
+          btn.innerHTML = origHtml;
+          btn.disabled = !gParsedCsvState;
+        }
+      }
+    },
+
+    // --- SAFE DELETE WORKFLOW ---
+    openSafeDeleteModal() {
+      if (!isStrictAdmin()) return toast('ERROR', 'Admin Only Access.');
+      const spec = this.getSelectedDeleteSpec();
+      if (!spec) return toast('ERROR', 'ဖျက်သိမ်းမည့် Table ကို ရွေးချယ်ပါ။');
+
+      const fySel = document.getElementById('dm-delete-fy-select');
+      const fyVal = spec.hasFy ? (fySel?.value || 'ALL') : 'ALL';
+      const fyLabel = fyVal === 'ALL' ? 'All Academic Years' : `FY ${fyVal}`;
+
+      gDeleteModalState = {
+        tableKey: spec.key,
+        label: spec.label,
+        fy: fyVal,
+        fyLabel,
+        backupToken: '',
+        backupDownloaded: false
+      };
+
+      document.getElementById('dm-modal-table-label').textContent = spec.label;
+      document.getElementById('dm-modal-scope-label').textContent = fyLabel;
+      document.getElementById('dm-modal-row-count').textContent =
+        spec.estimatedRows !== null && spec.estimatedRows !== undefined
+          ? `~${Number(spec.estimatedRows).toLocaleString('en-US')} rows`
+          : 'Checking on backup...';
+
+      const statusBadge = document.getElementById('dm-modal-backup-status');
+      if (statusBadge) {
+        statusBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300';
+        statusBadge.textContent = 'Required';
+      }
+
+      document.getElementById('dm-modal-expected-key').textContent = spec.key;
+      const inp = document.getElementById('dm-modal-confirm-input');
+      if (inp) {
+        inp.value = '';
+        inp.disabled = true;
+        inp.placeholder = 'Download backup first to unlock...';
+      }
+      const delBtn = document.getElementById('dm-modal-btn-confirm-delete');
+      if (delBtn) delBtn.disabled = true;
+
+      document.getElementById('dm-safe-delete-modal')?.classList.remove('hidden');
+    },
+
+    closeSafeDeleteModal() {
+      document.getElementById('dm-safe-delete-modal')?.classList.add('hidden');
+    },
+
+    async downloadPreDeleteBackup() {
+      if (!isStrictAdmin() || !gDeleteModalState.tableKey) return;
+
+      const btn = document.getElementById('dm-modal-btn-backup');
+      const origHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Preparing Backup CSV...</span>';
+      }
+
+      try {
+        loading(true);
+        const res = await window.callApi('exportTableSnapshotForPurge', {
+          tableKey: gDeleteModalState.tableKey,
+          fy: gDeleteModalState.fy
+        }, 'POST');
+
+        if (!res || !res.success || !res.backupToken) {
+          throw new Error(res?.message || 'Backup Snapshot ထုတ်ယူ၍ မရပါ။');
+        }
+
+        const headers = Array.isArray(res.headers) ? res.headers : [];
+        const rowsMatrix = (res.rows || []).map((r) => headers.map((h) => r[h] ?? ''));
+        const blob = buildUtf8BomCsvBlob(headers, rowsMatrix);
+        const today = window.Utils?.getMMTDateString ? window.Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
+        const fileName = `Golden_ERP_PREDELETE_${gDeleteModalState.tableKey}_${gDeleteModalState.fy}_${today}.csv`;
+        triggerBlobDownload(blob, fileName);
+
+        gDeleteModalState.backupToken = res.backupToken;
+        gDeleteModalState.backupDownloaded = true;
+
+        document.getElementById('dm-modal-row-count').textContent = `${Number(res.rowCount || 0).toLocaleString('en-US')} rows`;
+        const statusBadge = document.getElementById('dm-modal-backup-status');
+        if (statusBadge) {
+          statusBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300';
+          statusBadge.textContent = 'Downloaded ✓';
+        }
+
+        const inp = document.getElementById('dm-modal-confirm-input');
+        if (inp) {
+          inp.disabled = false;
+          inp.placeholder = `Type '${gDeleteModalState.tableKey}' to confirm...`;
+          setTimeout(() => inp.focus(), 60);
+        }
+
+        toast('SUCCESS', `Pre-Delete Backup (${res.rowCount} rows) ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ။ Step 2 တွင် အတည်ပြုနိုင်ပါပြီ။`);
+      } catch (err) {
+        console.error('[DataManager] downloadPreDeleteBackup error:', err);
+        toast('ERROR', err.message);
+      } finally {
+        loading(false);
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
+      }
+    },
+
+    onConfirmInput() {
+      const inp = document.getElementById('dm-modal-confirm-input');
+      const delBtn = document.getElementById('dm-modal-btn-confirm-delete');
+      if (!inp || !delBtn) return;
+      const matches = Boolean(gDeleteModalState.backupDownloaded && gDeleteModalState.backupToken)
+        && inp.value.trim() === gDeleteModalState.tableKey;
+      delBtn.disabled = !matches;
+    },
+
+    async executeSafeDelete() {
+      if (!isStrictAdmin()) return toast('ERROR', 'Admin Only Access.');
+      if (!gDeleteModalState.backupDownloaded || !gDeleteModalState.backupToken) {
+        return toast('ERROR', 'မဖျက်မီ Step 1 Backup ကို ဦးစွာ Download ရယူပါ။');
+      }
+
+      const confirmText = document.getElementById('dm-modal-confirm-input')?.value.trim() || '';
+      if (confirmText !== gDeleteModalState.tableKey) {
+        return toast('ERROR', `Table key '${gDeleteModalState.tableKey}' ကို တိကျစွာ ရိုက်ထည့်ပါ။`);
+      }
+
+      try {
+        loading(true);
+        const res = await window.callApi('purgeTableData', {
+          tableKey: gDeleteModalState.tableKey,
+          fy: gDeleteModalState.fy,
+          confirmText,
+          backupToken: gDeleteModalState.backupToken
+        }, 'POST');
+
+        if (!res || !res.success) {
+          throw new Error(res?.message || 'ဒေတာဖျက်သိမ်းမှု မအောင်မြင်ပါ။');
+        }
+
+        if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
+        this.closeSafeDeleteModal();
+        toast('SUCCESS', res.message || 'Table ဒေတာများကို လုံခြုံစွာ ဖျက်သိမ်းပြီးပါပြီ။');
+        await Promise.all([this.loadSpecs(true), loadSettingsData(true)]);
+      } catch (err) {
+        console.error('[DataManager] executeSafeDelete error:', err);
+        toast('ERROR', err.message);
+      } finally {
+        loading(false);
+      }
+    }
+  };
+
+  // ============================================================================
+  // 9. MODULE & GLOBAL EXPORTS
   // ============================================================================
 
   window.SettingsModule = {
@@ -1062,7 +1696,8 @@
       toggleCap,
       togglePage,
       saveCurrentRolePolicy
-    }
+    },
+    dataManager
   };
 
   window.switchSettingsSubTab = switchSettingsSubTab;
