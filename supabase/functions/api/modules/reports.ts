@@ -1,8 +1,7 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - REPORTS MODULE BARREL RE-EXPORTER (V2.0)
+ * GOLDEN ERP SYSTEM - CENTRAL REPORTS BARREL RE-EXPORTER (V2.3)
  * File: supabase/functions/api/modules/reports.ts
  */
 
-export * from "./reports-dashboard.ts";
 export * from "./reports-matrix.ts";
