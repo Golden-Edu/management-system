@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.2 HARDENED)
+ * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.3 HARDENED)
  * File: supabase/functions/api/index.ts
  */
 
@@ -8,8 +8,10 @@ import { createPgDb } from "./core/pg-db.ts";
 import {
   hashPassword,
   verifyPassword,
+  burnDummyPasswordVerify,
   createJwtToken,
   verifyJwtToken,
+  verifySessionFromDb,
   extractTokenFromRequest,
   getClientIp,
   checkLoginLockout,
@@ -25,7 +27,7 @@ import {
   isActionAllowedByPolicy
 } from "./core/rbac.ts";
 import { validateLedgerInput, normalizeObjectDigits } from "./core/validation.ts";
-import { dispatchAuditLog } from "./core/logger.ts";
+import { dispatchAuditLog, purgeOldAuditLogs } from "./core/logger.ts";
 
 import * as UserHandlers from "./modules/users.ts";
 import * as CoaHandlers from "./modules/coa.ts";
@@ -41,7 +43,7 @@ import * as JournalHandlers from "./modules/journal.ts";
 
 const PUBLIC_ACTIONS = new Set(["checkLogin"]);
 
-function buildCorsHeaders(request: Request): Record<string, string> {
+function buildCorsHeaders(request: Request): { headers: Record<string, string>; originAllowed: boolean } {
   const requestOrigin = request.headers.get("Origin") || "";
   const allowedOriginsEnv = Deno.env.get("ALLOWED_ORIGINS") || "";
   const allowedList = allowedOriginsEnv
@@ -49,17 +51,22 @@ function buildCorsHeaders(request: Request): Record<string, string> {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
-  let allowOrigin = "*";
-  if (requestOrigin) {
+  let originAllowed = true;
+  let allowOrigin = "";
+
+  if (!requestOrigin) {
+    allowOrigin = allowedList.length === 0 ? "*" : "";
+  } else {
     const originLower = requestOrigin.toLowerCase();
     const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(originLower);
     if (isLocalhost || allowedList.length === 0 || allowedList.includes(originLower)) {
       allowOrigin = requestOrigin;
+    } else {
+      originAllowed = false;
     }
   }
 
-  return {
-    "Access-Control-Allow-Origin": allowOrigin,
+  const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With, token, authToken, role, apikey, x-client-info",
     "Access-Control-Max-Age": "86400",
@@ -67,6 +74,12 @@ function buildCorsHeaders(request: Request): Record<string, string> {
     "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
     "Vary": "Origin"
   };
+
+  if (allowOrigin) {
+    headers["Access-Control-Allow-Origin"] = allowOrigin;
+  }
+
+  return { headers, originAllowed };
 }
 
 function jsonResponse(data: any, status = 200, corsHeaders: Record<string, string> = {}): Response {
@@ -79,8 +92,21 @@ function jsonResponse(data: any, status = 200, corsHeaders: Record<string, strin
   });
 }
 
+function scheduleMaintenancePurge(db: any) {
+  const p = purgeOldAuditLogs(db, 180);
+  if (typeof EdgeRuntime !== "undefined" && typeof EdgeRuntime.waitUntil === "function") {
+    EdgeRuntime.waitUntil(p);
+  } else {
+    p.catch(() => { });
+  }
+}
+
 Deno.serve(async (request: Request) => {
-  const corsHeaders = buildCorsHeaders(request);
+  const { headers: corsHeaders, originAllowed } = buildCorsHeaders(request);
+
+  if (!originAllowed) {
+    return jsonResponse({ success: false, message: "Origin not allowed by CORS policy." }, 403, corsHeaders);
+  }
 
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
@@ -108,7 +134,7 @@ Deno.serve(async (request: Request) => {
           success: true,
           service: "Golden ERP Supabase API",
           status: "healthy",
-          version: "2.2-hardened"
+          version: "2.3-hardened"
         }, 200, corsHeaders);
       }
     } else {
@@ -140,8 +166,8 @@ Deno.serve(async (request: Request) => {
     let userSession: any = null;
     if (!PUBLIC_ACTIONS.has(action)) {
       const tokenToVerify = extractTokenFromRequest(request, body);
-      userSession = await verifyJwtToken(tokenToVerify, authSecret);
-      if (!userSession) {
+      const jwtPayload = await verifyJwtToken(tokenToVerify, authSecret);
+      if (!jwtPayload) {
         return jsonResponse(
           { success: false, message: "Session သက်တမ်း ကုန်ဆုံးသွားပါပြီ။ ကျေးဇူးပြု၍ ပြန်လည် Login ဝင်ရောက်ပါ။" },
           401,
@@ -149,9 +175,19 @@ Deno.serve(async (request: Request) => {
         );
       }
 
-      // 🛡️ Dynamic Page Permission Enforcement on Backend
+      userSession = await verifySessionFromDb(db, jwtPayload);
+      if (!userSession) {
+        return jsonResponse(
+          { success: false, message: "Session သက်တမ်း ကုန်ဆုံးသွားပါပြီ သို့မဟုတ် အကောင့် ပိတ်သိမ်းထားပါသည်။" },
+          401,
+          corsHeaders
+        );
+      }
+
+      const policy = await getEffectiveRolePolicy(db, userSession.role);
+      userSession.policy = policy;
+
       if (userSession.role && String(userSession.role).toLowerCase() !== "admin") {
-        const policy = await getEffectiveRolePolicy(db, userSession.role);
         const policyCheck = isActionAllowedByPolicy(action, policy, body);
         if (!policyCheck.allowed) {
           return forbidden(corsHeaders, policyCheck.message || "ဒီလုပ်ဆောင်ချက်အတွက် ခွင့်ပြုချက် မရှိပါ။");
@@ -186,9 +222,20 @@ Deno.serve(async (request: Request) => {
           );
         }
 
-        const user = await db.prepare(
-          "SELECT username, password_hash, role, name, is_active FROM users WHERE LOWER(username) = LOWER(?)"
-        ).bind(username).first();
+        let user: any = null;
+        try {
+          user = await db.prepare(
+            "SELECT username, password_hash, role, name, is_active, token_version FROM users WHERE LOWER(username) = LOWER(?)"
+          ).bind(username).first();
+        } catch (colErr: any) {
+          if (String(colErr?.message || "").includes("token_version")) {
+            user = await db.prepare(
+              "SELECT username, password_hash, role, name, is_active FROM users WHERE LOWER(username) = LOWER(?)"
+            ).bind(username).first();
+          } else {
+            throw colErr;
+          }
+        }
 
         if (user) {
           if (Number(user.is_active) === 0) {
@@ -201,14 +248,28 @@ Deno.serve(async (request: Request) => {
             if (needsRehash) {
               try {
                 const newHash = await hashPassword(password);
-                await db.prepare("UPDATE users SET password_hash = ?, updated_at = NOW() WHERE username = ?").bind(newHash, user.username).run();
+                const mustChange = password === "Golden@2026" ? 1 : 0;
+                try {
+                  await db.prepare(
+                    "UPDATE users SET password_hash = ?, must_change_password = ?, updated_at = NOW() WHERE username = ?"
+                  ).bind(newHash, mustChange, user.username).run();
+                } catch (e2) {
+                  await db.prepare(
+                    "UPDATE users SET password_hash = ?, updated_at = NOW() WHERE username = ?"
+                  ).bind(newHash, user.username).run();
+                }
               } catch (e) { }
             }
             await resetLoginAttempts(db, user.username.toLowerCase(), clientIp);
             dispatchAuditLog(db, user, "loginSuccess", { username: user.username, role: user.role });
 
             const token = await createJwtToken(
-              { username: user.username, role: user.role, name: user.name || user.username },
+              {
+                username: user.username,
+                role: user.role,
+                name: user.name || user.username,
+                token_version: user.token_version ?? 1
+              },
               authSecret,
               expiryHours
             );
@@ -226,6 +287,8 @@ Deno.serve(async (request: Request) => {
               corsHeaders
             );
           }
+        } else {
+          await burnDummyPasswordVerify(password);
         }
 
         const gotLocked = await recordLoginFailure(db, cleanUser, clientIp);
@@ -279,7 +342,8 @@ Deno.serve(async (request: Request) => {
 
       case "getMyRolePolicy":
       case "getEffectiveRolePolicy": {
-        const targetRole = body.role || userSession?.role || "Viewer";
+        const isAdminOrMgr = can(userSession, "user_manage") || can(userSession, "settings_write");
+        const targetRole = (isAdminOrMgr && body.role) ? body.role : (userSession?.role || "Viewer");
         result = {
           success: true,
           policy: await getEffectiveRolePolicy(db, targetRole)
@@ -845,6 +909,7 @@ Deno.serve(async (request: Request) => {
           return forbidden(corsHeaders);
         }
         result = await SettingsHandlers.runDailyMidnightBackup(db, body, envObj);
+        scheduleMaintenancePurge(db);
         break;
 
       case "exportBookDataByFy":
@@ -861,6 +926,7 @@ Deno.serve(async (request: Request) => {
       case "recalculateLedgerBalances":
         if (!can(userSession, "settings_write")) return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Recalculate လုပ်ပိုင်ခွင့် ရှိပါသည်။");
         result = await SettingsHandlers.recalculateBalances(db, { ...body, action });
+        scheduleMaintenancePurge(db);
         break;
       case "importBatchLedgerData":
         if (!can(userSession, "settings_write")) return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Batch Import လုပ်ပိုင်ခွင့် ရှိပါသည်။");
