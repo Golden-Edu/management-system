@@ -1,7 +1,7 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD & FINANCIAL STATEMENTS (POSTGRESQL V2.2)
- * File: supabase/functions/api/modules/reports-dashboard.ts 
+ * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD & FINANCIAL STATEMENTS (POSTGRESQL V2.4 PRO)
+ * File: supabase/functions/api/modules/reports-dashboard.ts
  *
  * STRICT RULE:
  *   All financial reports read ONLY from Main Books:
@@ -104,6 +104,7 @@ export async function getDashboardData(db: any, body: any = {}) {
     const activeFy = isAllFy ? "" : normalizeFyClean(rawFy || getCurrentAcademicYear());
     const fyPrefixed = isAllFy ? "" : `FY ${activeFy}`;
     const demoFy = isAllFy ? normalizeFyClean(getCurrentAcademicYear()) : activeFy;
+    const demoFyPrefixed = `FY ${demoFy}`;
 
     const dateFrom = String(body.dateFrom || body.fromDate || "").trim();
     const dateTo = String(body.dateTo || body.toDate || "").trim();
@@ -276,8 +277,8 @@ export async function getDashboardData(db: any, body: any = {}) {
              AND (LOWER(TRIM(COALESCE(gender, ''))) IN ('female', 'f', 'မ') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%')
             THEN 1 ELSE 0 END), 0) as "femaleCnt"
         FROM student
-        WHERE fy = ?
-      `).bind(demoFy),
+        WHERE fy IN (?, ?)
+      `).bind(demoFy, demoFyPrefixed),
 
       db.prepare(`
         SELECT
@@ -319,6 +320,27 @@ export async function getDashboardData(db: any, body: any = {}) {
           rows: parseInt(r.total_rows || 0, 10)
         });
       });
+
+      if (balMap.size === 0) {
+        const fbStmts = [
+          ...ledgerTables.map((tbl) =>
+            db.prepare(`SELECT '${tbl}' as table_name, COUNT(id) as cnt, COALESCE(SUM(debit), 0) as deb, COALESCE(SUM(credit), 0) as cred FROM ${tbl} ${directWhereSql}`).bind(...directParams)
+          ),
+          db.prepare(`SELECT 'student_money' as table_name, COUNT(id) as cnt, COALESCE(SUM(CASE WHEN COALESCE(student_id, 0) > 0 THEN debit ELSE 0 END), 0) as deb, COALESCE(SUM(CASE WHEN COALESCE(student_id, 0) > 0 THEN credit ELSE 0 END), 0) as cred FROM student_money ${!isAllFy ? "WHERE fy = ?" : ""}`).bind(...(!isAllFy ? [activeFy] : [])),
+          db.prepare(`SELECT 'income' as table_name, COUNT(id) as cnt, COALESCE(SUM(debit), 0) as deb, COALESCE(SUM(credit), 0) as cred FROM income ${directWhereSql}`).bind(...directParams)
+        ];
+        const fbRes = await db.batch(fbStmts);
+        fbRes.forEach((resItem: any) => {
+          const r = resItem?.results?.[0];
+          if (r && r.table_name) {
+            balMap.set(r.table_name, {
+              deb: parseFloat(r.deb || 0),
+              cred: parseFloat(r.cred || 0),
+              rows: parseInt(r.cnt || 0, 10)
+            });
+          }
+        });
+      }
     } else {
       for (let i = coreCount; i < allResults.length; i++) {
         const r = allResults[i]?.results?.[0];
@@ -445,6 +467,14 @@ export async function getDashboardData(db: any, body: any = {}) {
       total: hrBreakdownTotal
     };
 
+    const hrBreakdownRows = [
+      { category: "Opening", amount: hrOpening },
+      { category: "Unpaid Bonus", amount: hrUnpaidBonus },
+      { category: "Unpaid Fund", amount: hrUnpaidFund },
+      { category: "Bank Interest", amount: hrBankInterest },
+      { category: "Others", amount: hrOthers }
+    ];
+
     const getGroupSum = (items: any[], groupName: string) =>
       round2(items.filter((x) => x.reportGroup === groupName).reduce((s, x) => s + x.amount, 0));
 
@@ -474,11 +504,11 @@ export async function getDashboardData(db: any, body: any = {}) {
         fbTags.push("stu");
         fbTasks.push(db.prepare(`
           SELECT name, fyid_name FROM student
-          WHERE fy = ? AND status = 'Active' AND COALESCE(transfer_date, '') = ''
+          WHERE fy IN (?, ?) AND status = 'Active' AND COALESCE(transfer_date, '') = ''
             AND NOT (LOWER(TRIM(COALESCE(gender, ''))) IN ('male', 'm', 'ကျား', 'female', 'f', 'မ')
                      OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'mal%'
                      OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%')
-        `).bind(demoFy));
+        `).bind(demoFy, demoFyPrefixed));
       }
       if (ftUnknown > 0) {
         fbTags.push("ft");
@@ -519,6 +549,19 @@ export async function getDashboardData(db: any, body: any = {}) {
       success: true,
       fy: isAllFy ? "all" : activeFy,
       dateRange: { dateFrom, dateTo },
+      stats: {
+        cashAndBank: dailyBalancesTotal.account,
+        totalCashAndBank: dailyBalancesTotal.account,
+        totalRevenue: totalIncome,
+        totalExpenses: totalExpense,
+        netProfit,
+        activeStudents: stuTotal,
+        activeStaff: ftTotal + ptTotal
+      },
+      dailyBalances,
+      receivables: receivableItems,
+      payables: payableItems,
+      hrBreakdown: hrBreakdownRows,
       data: {
         financials: {
           totalIncome,
@@ -613,7 +656,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
       officeLiabRes,
       hrAccrualRes
     ] = await db.batch([
-      // [0] P&L COA Aggregates across ALL Main Books
       db.prepare(`
         SELECT
           UPPER(d.book_code) as book_code,
@@ -631,7 +673,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
                  COALESCE(NULLIF(TRIM(c.sub_category), ''), 'General')
       `).bind(...f.params),
 
-      // [1] Balance Sheet COA ASSETS (Main Books Only)
       db.prepare(`
         SELECT c.account_code,
                COALESCE(NULLIF(TRIM(c.category), ''), 'Other Assets') as category,
@@ -645,7 +686,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
         ORDER BY c.account_code ASC, c.id ASC
       `).bind(...bsJoinParams),
 
-      // [2] Balance Sheet COA LIABILITIES (Main Books Only)
       db.prepare(`
         SELECT c.account_code,
                COALESCE(NULLIF(TRIM(c.category), ''), 'Other Liabilities') as category,
@@ -659,7 +699,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
         ORDER BY c.account_code ASC, c.id ASC
       `).bind(...bsJoinParams),
 
-      // [3] Balance Sheet COA EQUITY (Main Books Only)
       db.prepare(`
         SELECT c.account_code,
                COALESCE(NULLIF(TRIM(c.category), ''), 'Other Equity') as category,
@@ -673,17 +712,14 @@ export async function getFinancialReportData(db: any, body: any = {}) {
         ORDER BY c.account_code ASC, c.id ASC
       `).bind(...bsJoinParams),
 
-      // [4..8] Liquid Book Balances (Strictly 5 Main Books, NO ca_*, NO student_money)
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM bank ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM cash ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM office ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM kitchen ${bsDirectWhere}`).bind(...bsDirectParams),
       db.prepare(`SELECT COALESCE(SUM(debit - credit), 0) as bal FROM payroll ${bsDirectWhere}`).bind(...bsDirectParams),
 
-      // [9] Office Payables
       db.prepare(`SELECT COALESCE(SUM(COALESCE(liabilities, 0)), 0) as "officeLiab" FROM office ${bsDirectWhere}`).bind(...bsDirectParams),
 
-      // [10] HR Unpaid Bonus & Fund Accruals
       db.prepare(`
         SELECT
           COALESCE(SUM(COALESCE(unpaid_bonus, 0)), 0) as "hrBonus",
@@ -692,7 +728,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
       `).bind(...bsDirectParams)
     ]);
 
-    // A. Build P&L Grouped by Book -> Category
     const revBookMap = new Map<string, Map<string, number>>();
     const expBookMap = new Map<string, Map<string, number>>();
 
@@ -742,7 +777,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
     const totalExpense = round2(expenseBooks.reduce((s, b) => s + b.total, 0));
     const netSurplus = round2(totalRevenue - totalExpense);
 
-    // B. Build Balance Sheet: Assets, Liabilities & Full Equity
     const bankBal = round2(bankSum?.results?.[0]?.bal);
     const cashBal = round2(cashSum?.results?.[0]?.bal);
     const officeBal = round2(officeSum?.results?.[0]?.bal);
@@ -823,7 +857,6 @@ export async function getFinancialReportData(db: any, body: any = {}) {
     const totalLiabilities = round2(liabilityCategories.reduce((s, c) => s + c.total, 0));
     const netPosition = round2(totalAssets - totalLiabilities);
 
-    // C. Build Full Equity Section (Credit is normal for Equity)
     const equityCatMap = new Map<string, Array<{ accountCode: string; subCategory: string; amount: number }>>();
     for (const r of (bsEquityRes?.results || [])) {
       const amt = round2(parseFloat(r.cred || 0) - parseFloat(r.deb || 0));
@@ -855,11 +888,45 @@ export async function getFinancialReportData(db: any, body: any = {}) {
     const totalLiabilitiesAndEquity = round2(totalLiabilities + totalEquity);
     const balanceDifference = round2(totalAssets - totalLiabilitiesAndEquity);
 
+    const flatAssets = assetCategories.flatMap((c: any) =>
+      (c.items || []).map((it: any) => ({
+        name: it.subCategory ? `${c.category} — ${it.subCategory}` : c.category,
+        category: c.category,
+        amount: it.amount
+      }))
+    );
+    const flatLiabilities = liabilityCategories.flatMap((c: any) =>
+      (c.items || []).map((it: any) => ({
+        name: it.subCategory ? `${c.category} — ${it.subCategory}` : c.category,
+        category: c.category,
+        amount: it.amount
+      }))
+    );
+
     return {
       success: true,
+      fy: f.isAllFy ? "all" : f.activeFy,
+      totalRevenue,
+      totalExpenses: totalExpense,
+      netProfit: netSurplus,
+      totalCashAndBank: totalLiquid,
+      totalAssets,
+      totalLiabilities,
+      totalEquity,
+      assets: flatAssets,
+      liabilities: flatLiabilities,
       data: {
         fy: f.isAllFy ? "all" : f.activeFy,
         dateRange: { dateFrom: f.dateFrom, dateTo: f.dateTo },
+        totalRevenue,
+        totalExpenses: totalExpense,
+        netProfit: netSurplus,
+        totalCashAndBank: totalLiquid,
+        totalAssets,
+        totalLiabilities,
+        totalEquity,
+        assets: flatAssets,
+        liabilities: flatLiabilities,
         kpis: {
           totalRevenue,
           totalExpense,
