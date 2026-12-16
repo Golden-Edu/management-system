@@ -1,4 +1,9 @@
 // @ts-nocheck
+/**
+ * GOLDEN ERP SYSTEM - POSTGRESQL ADAPTER & TRANSACTION ENGINE (V2.3 HARDENED)
+ * File: supabase/functions/api/core/pg-db.ts
+ */
+
 import postgres from "https://deno.land/x/postgresjs@v3.4.4/mod.js";
 
 let _sqlClient: any = null;
@@ -7,16 +12,16 @@ export function getSqlClient() {
   if (_sqlClient) return _sqlClient;
 
   const dbUrl = Deno.env.get("DATABASE_URL") || Deno.env.get("SUPABASE_DB_URL");
-
   if (!dbUrl) {
     throw new Error("Database URL environment variable is missing.");
   }
 
   _sqlClient = postgres(dbUrl, {
     prepare: false,
-    max: 5,
-    idle_timeout: 20,
+    max: 2,
+    idle_timeout: 10,
     connect_timeout: 15,
+    max_lifetime: 60 * 30,
     types: {
       bigint: postgres.BigInt
     }
@@ -28,22 +33,104 @@ function convertPlaceholders(sqlText: string): string {
   let out = "";
   let idx = 1;
   let inSingle = false;
+  let inDouble = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let dollarTag: string | null = null;
+
   for (let i = 0; i < sqlText.length; i++) {
     const ch = sqlText[i];
-    if (ch === "'") {
+    const next = sqlText[i + 1];
+
+    if (inLineComment) {
       out += ch;
-      if (inSingle && sqlText[i + 1] === "'") {
+      if (ch === "\n") inLineComment = false;
+      continue;
+    }
+
+    if (inBlockComment) {
+      out += ch;
+      if (ch === "*" && next === "/") {
+        out += "/";
+        i++;
+        inBlockComment = false;
+      }
+      continue;
+    }
+
+    if (dollarTag !== null) {
+      if (sqlText.startsWith(dollarTag, i)) {
+        out += dollarTag;
+        i += dollarTag.length - 1;
+        dollarTag = null;
+      } else {
+        out += ch;
+      }
+      continue;
+    }
+
+    if (inSingle) {
+      out += ch;
+      if (ch === "'" && next === "'") {
         out += "'";
         i++;
-      } else {
-        inSingle = !inSingle;
+      } else if (ch === "'") {
+        inSingle = false;
       }
-    } else if (ch === "?" && !inSingle) {
+      continue;
+    }
+
+    if (inDouble) {
+      out += ch;
+      if (ch === '"' && next === '"') {
+        out += '"';
+        i++;
+      } else if (ch === '"') {
+        inDouble = false;
+      }
+      continue;
+    }
+
+    // Check comment / quote starts
+    if (ch === "-" && next === "-") {
+      out += "--";
+      i++;
+      inLineComment = true;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      out += "/*";
+      i++;
+      inBlockComment = true;
+      continue;
+    }
+    if (ch === "'") {
+      out += ch;
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      out += ch;
+      inDouble = true;
+      continue;
+    }
+    if (ch === "$") {
+      const m = sqlText.slice(i).match(/^\$([A-Za-z_][A-Za-z0-9_]*)?\$/);
+      if (m) {
+        dollarTag = m[0];
+        out += dollarTag;
+        i += dollarTag.length - 1;
+        continue;
+      }
+    }
+
+    if (ch === "?") {
       out += `$${idx++}`;
     } else {
       out += ch;
     }
   }
+
   return out;
 }
 
@@ -133,19 +220,19 @@ class PreparedStatement {
   }
 }
 
-export function createPgDb() {
-  const sql = getSqlClient();
+function wrapDbClient(sqlOrTx: any, isNestedTx = false) {
   return {
+    tx: sqlOrTx,
     prepare(queryText: string) {
-      return new PreparedStatement(sql, queryText, []);
+      return new PreparedStatement(sqlOrTx, queryText, []);
     },
     async batch(statements: any[]) {
       if (!Array.isArray(statements) || statements.length === 0) return [];
-      return await sql.begin(async (tx: any) => {
+      const execList = async (runner: any) => {
         const results = [];
         for (const stmt of statements) {
           const { pgSql, params } = stmt._raw();
-          const rows = await tx.unsafe(pgSql, params);
+          const rows = await runner.unsafe(pgSql, params);
           const normalized = Array.from(rows).map(normalizeRow);
           results.push({
             results: normalized,
@@ -154,11 +241,29 @@ export function createPgDb() {
           });
         }
         return results;
+      };
+      if (isNestedTx) {
+        return await execList(sqlOrTx);
+      }
+      return await sqlOrTx.begin(async (tx: any) => execList(tx));
+    },
+    async withTransaction(fn: (txDb: any, tx: any) => Promise<any>) {
+      if (isNestedTx) {
+        return await fn(wrapDbClient(sqlOrTx, true), sqlOrTx);
+      }
+      return await sqlOrTx.begin(async (tx: any) => {
+        const txDb = wrapDbClient(tx, true);
+        return await fn(txDb, tx);
       });
     },
     async raw(pgSql: string, params: any[] = []) {
-      const rows = await sql.unsafe(pgSql, sanitizeParams(params));
+      const rows = await sqlOrTx.unsafe(pgSql, sanitizeParams(params));
       return Array.from(rows).map(normalizeRow);
     }
   };
+}
+
+export function createPgDb() {
+  const sql = getSqlClient();
+  return wrapDbClient(sql, false);
 }
