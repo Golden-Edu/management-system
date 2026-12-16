@@ -1,29 +1,14 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - SYSTEM SETTINGS, SUPABASE 500MB MONITOR & HEALTH (V2.1)
+ * GOLDEN ERP SYSTEM - SYSTEM SETTINGS, SUPABASE 500MB MONITOR & HEALTH (V2.4 PRO)
  * File: supabase/functions/api/modules/settings.ts
  */
 
 import {
-  normalizeFyClean,
   recalculateLedgerBalances
 } from "../core/utils.ts";
 
 export * from "./settings-backup.ts";
-
-async function safeCountTable(db: any, tbl: string): Promise<number | null> {
-  // This helper is retained for callers that need an exact count. Errors are
-  // represented as unknown, never silently converted into a valid zero.
-  try {
-    const res = await db.prepare(`SELECT COUNT(*) as cnt FROM ${tbl}`).first();
-    if (!res || res.cnt === undefined || res.cnt === null) return null;
-    const value = Number(res.cnt);
-    return Number.isFinite(value) ? value : null;
-  } catch (e) {
-    console.warn(`Unable to count table ${tbl}:`, e);
-    return null;
-  }
-}
 
 async function getAvailableFysFromDb(db: any): Promise<string[]> {
   const now = new Date(Date.now() + 6.5 * 3600 * 1000);
@@ -56,11 +41,8 @@ async function getAvailableFysFromDb(db: any): Promise<string[]> {
     if ((metaRes?.results || []).length > 0) {
       return Array.from(fys).sort().reverse();
     }
-  } catch (e) { }
+  } catch (_e) { }
 
-  // Do not fan out across every ledger table during Settings initialization.
-  // The current and adjacent fiscal years above remain available if metadata is
-  // temporarily unavailable; the next successful metadata refresh fills history.
   return Array.from(fys).sort().reverse();
 }
 
@@ -115,29 +97,32 @@ export async function getPgDatabaseUsage(db: any) {
         WHERE table_name NOT LIKE '%:%'
         GROUP BY table_name
       `).all();
-      countsAvailable = true;
-      (metaRes?.results || []).forEach((r: any) => {
-        if (r.table_name) metaCountsMap.set(r.table_name, Number(r.cnt || 0));
-      });
+      if ((metaRes?.results || []).length > 0) {
+        countsAvailable = true;
+        metaRes.results.forEach((r: any) => {
+          if (r.table_name) metaCountsMap.set(r.table_name, Number(r.cnt || 0));
+        });
+      }
     } catch (e) {
       console.warn("Database row-count metadata unavailable:", e);
     }
 
-    // PostgreSQL catalog estimates are intentionally used instead of 22 COUNT(*)
-    // scans. They are fast and suitable for a health dashboard, not accounting.
-    if (!countsAvailable) {
-      try {
-        const estimateRows = await db.prepare(`
-          SELECT relname AS table_name, GREATEST(n_live_tup, 0)::BIGINT AS cnt
-          FROM pg_stat_user_tables
-        `).all();
+    // Fallback to PostgreSQL catalog live tuple estimates when ledger_meta_stats is empty
+    try {
+      const estimateRows = await db.prepare(`
+        SELECT relname AS table_name, GREATEST(n_live_tup, 0)::BIGINT AS cnt
+        FROM pg_stat_user_tables
+      `).all();
+      if ((estimateRows?.results || []).length > 0) {
         countsAvailable = true;
-        (estimateRows?.results || []).forEach((r: any) => {
-          if (r.table_name) metaCountsMap.set(r.table_name, Number(r.cnt || 0));
+        estimateRows.results.forEach((r: any) => {
+          if (r.table_name && !metaCountsMap.has(r.table_name)) {
+            metaCountsMap.set(r.table_name, Number(r.cnt || 0));
+          }
         });
-      } catch (e) {
-        console.warn("PostgreSQL row estimates unavailable:", e);
       }
+    } catch (e) {
+      console.warn("PostgreSQL row estimates unavailable:", e);
     }
 
     let totalRows = 0;
@@ -145,14 +130,19 @@ export async function getPgDatabaseUsage(db: any) {
       const known = metaCountsMap.has(t.key);
       const rowCount = known ? metaCountsMap.get(t.key)! : null;
       if (rowCount !== null) totalRows += rowCount;
-      return { tableName: t.name, tableKey: t.key, rowCount, countStatus: known ? "ESTIMATED_OR_CACHED" : "UNKNOWN" };
+      return {
+        tableName: t.name,
+        tableKey: t.key,
+        rowCount,
+        countStatus: known ? "ESTIMATED_OR_CACHED" : "UNKNOWN"
+      };
     });
 
-    tableBreakdown.sort((a, b) => b.rowCount - a.rowCount);
+    tableBreakdown.sort((a, b) => (b.rowCount ?? -1) - (a.rowCount ?? -1));
 
     const sizeKB = Number((exactBytes / 1024).toFixed(2));
     const sizeMB = Number((exactBytes / (1024 * 1024)).toFixed(2));
-    const MAX_STORAGE_MB = 500; // Supabase Free Tier 500 MB Database Cap
+    const MAX_STORAGE_MB = 500;
     const usagePercent = Number(((sizeMB / MAX_STORAGE_MB) * 100).toFixed(2));
 
     let healthStatus = sizeAvailable ? "HEALTHY" : "UNKNOWN";
@@ -188,7 +178,7 @@ export async function getPgDatabaseUsage(db: any) {
         remainingMB: sizeAvailable ? Number(Math.max(0, MAX_STORAGE_MB - sizeMB).toFixed(2)) : null
       },
       records: {
-        totalRows,
+        totalRows: countsAvailable ? totalRows : null,
         totalTables: tablesTracked.length,
         breakdown: tableBreakdown
       },
@@ -368,7 +358,12 @@ export async function recalculateBalances(db: any, body: any = {}) {
   const rawBook = body.bookName || body.tableName || body.book || "";
   const targetFy = body.fy ? String(body.fy).trim().replace(/^FY\s*/i, "") : null;
   const fromDate = body.fromDate ? String(body.fromDate).trim() : null;
-  const isExplicitAll = Boolean(body.confirmAll === true || body.all === true || body.action === "recalculateAllBalances" || (!rawBook && Object.keys(body).length <= 2));
+  const isExplicitAll = Boolean(
+    body.confirmAll === true ||
+    body.all === true ||
+    body.action === "recalculateAllBalances" ||
+    (!rawBook && Object.keys(body).length <= 2)
+  );
 
   const tableMap: Record<string, string> = {
     "bank": "bank", "main bank book": "bank",
