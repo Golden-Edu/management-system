@@ -1,6 +1,6 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - CENTRAL API BRIDGE, CACHE & OFFLINE QUEUE ENGINE (V2.3)
+ * GOLDEN ERP SYSTEM - CENTRAL API BRIDGE, CACHE & OFFLINE QUEUE ENGINE (V2.3.1)
  * File: frontend/js/core/api.js
  * ==============================================================================
  */
@@ -55,6 +55,20 @@
   // ============================================================================
   // 1. OFFLINE OUTBOX QUEUE ENGINE
   // ============================================================================
+
+  const ENQUEUEABLE_OFFLINE_ACTIONS = new Set([
+    'saveBankCashEntry',
+    'saveIncomeEntry',
+    'saveExpenseEntry',
+    'saveCashierEntry',
+    'saveStudentMoneyEntry',
+    'savePmCashierBookEntry',
+    'saveCanteenBookEntry',
+    'saveHrPayrollForm',
+    'saveStudentEntry',
+    'saveUniformEntry',
+    'savePromotionEntry'
+  ]);
 
   window.OfflineSync = {
     QUEUE_KEY: 'golden_pending_queue',
@@ -324,7 +338,7 @@
   };
 
   // ============================================================================
-  // 4. CENTRAL API FETCH ENGINE WITH AUTO OFFLINE OUTBOX
+  // 4. CENTRAL API FETCH ENGINE WITH SAFE OFFLINE OUTBOX
   // ============================================================================
 
   async function callApi(action, payload = {}, method = 'POST') {
@@ -390,7 +404,6 @@
 
       const response = await fetch(url, options);
 
-      // Handle 401 Unauthorized / Token Expiration
       if (response.status === 401) {
         if (typeof window.clearAuthStorage === 'function') {
           window.clearAuthStorage();
@@ -468,15 +481,13 @@
           err.message.includes('network')
         ));
 
-      // Fallback for Read Actions on Network Failure
       if (isReadAction && isNetworkErr) {
         const staleCache = getApiCache(cacheKey);
         if (staleCache) return staleCache;
       }
 
-      // 🛡️ Auto-Queue Mutations to Offline Outbox when offline or network drops
-      const isEnqueueable = isActualMutation && !action.includes('delete') && !isAuthAction;
-      if (isNetworkErr && isEnqueueable && window.OfflineSync?.enqueue) {
+      // 🛡️ Safe Offline Outbox: Only queue Main ERP routine entries (never POS checkout, passwords, or backups)
+      if (isNetworkErr && ENQUEUEABLE_OFFLINE_ACTIONS.has(action) && window.OfflineSync?.enqueue) {
         const offlineEntry = await window.OfflineSync.enqueue(action, serverPayload, method);
         if (offlineEntry) {
           if (typeof window.showToast === 'function') {
