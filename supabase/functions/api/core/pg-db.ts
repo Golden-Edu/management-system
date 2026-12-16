@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - POSTGRESQL ADAPTER & TRANSACTION ENGINE (V2.3 HARDENED)
+ * GOLDEN ERP SYSTEM - POSTGRESQL ADAPTER & TRANSACTION ENGINE (V2.4 PRO)
  * File: supabase/functions/api/core/pg-db.ts
  */
 
@@ -91,7 +91,6 @@ function convertPlaceholders(sqlText: string): string {
       continue;
     }
 
-    // Check comment / quote starts
     if (ch === "-" && next === "-") {
       out += "--";
       i++;
@@ -134,19 +133,34 @@ function convertPlaceholders(sqlText: string): string {
   return out;
 }
 
-function normalizeRow(row: any) {
-  if (!row || typeof row !== "object") return row;
+export function normalizeValue(v: any): any {
+  if (v === null || v === undefined) return v;
+  if (v instanceof Date) {
+    return v.toISOString().replace("T", " ").slice(0, 19);
+  }
+  if (typeof v === "bigint") {
+    return v <= BigInt(Number.MAX_SAFE_INTEGER) && v >= BigInt(Number.MIN_SAFE_INTEGER)
+      ? Number(v)
+      : v.toString();
+  }
+  if (Array.isArray(v)) {
+    return v.map(normalizeValue);
+  }
+  if (typeof v === "object") {
+    const out: Record<string, any> = {};
+    for (const [k, val] of Object.entries(v)) {
+      out[k] = normalizeValue(val);
+    }
+    return out;
+  }
+  return v;
+}
+
+export function normalizeRow(row: any) {
+  if (!row || typeof row !== "object") return normalizeValue(row);
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(row)) {
-    if (v instanceof Date) {
-      out[k] = v.toISOString().replace("T", " ").slice(0, 19);
-    } else if (typeof v === "bigint") {
-      out[k] = v <= BigInt(Number.MAX_SAFE_INTEGER) && v >= BigInt(Number.MIN_SAFE_INTEGER)
-        ? Number(v)
-        : v.toString();
-    } else {
-      out[k] = v;
-    }
+    out[k] = normalizeValue(v);
   }
   return out;
 }
