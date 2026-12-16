@@ -55,10 +55,10 @@
   </script>
 
   <!-- External Stylesheets -->
-  <link rel="stylesheet" href="css/tailwind.min.css?v=20261216">
-  <link rel="stylesheet" href="css/fontawesome.min.css?v=20261216">
+  <link rel="stylesheet" href="css/tailwind.min.css?v=20261217">
+  <link rel="stylesheet" href="css/fontawesome.min.css?v=20261217">
   <!-- 🎨 Unified Single Source of Truth Theme -->
-  <link rel="stylesheet" href="css/theme.css?v=20261216">
+  <link rel="stylesheet" href="css/theme.css?v=20261217">
 
   <!-- 💡 SheetJS (.xlsx), ExcelJS (Styled Multi-Tab Reports) & JSZip (.zip Backup/Restore) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin="anonymous"></script>
@@ -137,7 +137,7 @@
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           <span class="font-medium text-slate-400">System Ready</span>
         </div>
-        <span class="font-mono text-slate-500">v2.2 Enterprise</span>
+        <span class="font-mono text-slate-500">v2.5 Enterprise</span>
       </div>
 
     </div>
@@ -255,7 +255,6 @@
         </div>
 
         <div class="flex items-center gap-2.5 shrink-0">
-          <!-- 💡 Pending Offline Queue Header Button (Bound to AppState / OfflineSync) -->
           <button type="button" id="header-pending-btn" onclick="openPendingSyncModal()"
             class="inline-flex items-center text-xs font-bold px-3 py-1.5 rounded-full gap-2 transition-colors duration-300 shrink-0 cursor-pointer"
             style="background-color: transparent; border: 1px solid rgba(16, 185, 129, 0.3); color: #34d399;"
@@ -479,184 +478,182 @@
     </div>
   </div>
 
-  <!-- ==================== 5. PRINT ENGINES (A4 LANDSCAPE DUAL-A5 INVOICE vs PAYSLIP) ==================== -->
+  <!-- ==================== 5. SMART EXECUTIVE PRINT ENGINES ==================== -->
   <div id="invoice-print-area">
-    <!-- LEFT A5 PORTRAIT: RECEIVED COPY -->
+
+    <!-- LEFT A5 HALF: RECEIVED COPY -->
     <div class="a5-invoice-half">
-      <div style="text-align: right; font-weight: 700; font-size: 12px; color: #000; margin-bottom: 28px;">
-        Received Copy
-      </div>
-
-      <div style="font-size: 28px; font-weight: 800; letter-spacing: 0.5px; color: #000; line-height: 1.1; margin-bottom: 32px;">
-        INVOICE
-      </div>
-
-      <div style="font-size: 14px; color: #000; margin-bottom: 14px;">
-        <span>Date</span>
-        <span style="margin-left: 12px; margin-right: 6px;">:</span>
-        <span id="print-received-date" style="font-weight: 500;"></span>
-      </div>
-
-      <div style="font-size: 13.5px; color: #000; margin-bottom: 10px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-          <div style="display: flex; align-items: center; min-width: 0; padding-right: 8px;">
-            <span style="width: 40px; flex-shrink: 0;">Name</span>
-            <span style="margin-right: 6px;">:</span>
-            <span id="print-received-name"
-              style="font-weight: 600; line-height: 1.5; padding-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-block;"></span>
+      <div>
+        <div class="inv-card-header">
+          <div class="inv-brand-wrap">
+            <div class="inv-brand-logo">
+              <svg width="20" height="20" viewBox="0 0 100 100">
+                <path d="M50 18 L92 38 L50 58 L8 38 Z" fill="#fbbf24"/>
+                <path d="M25 48 V66 C25 76 75 76 75 66 V48" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+                <circle cx="84" cy="56" r="4.5" fill="#fbbf24"/>
+                <path d="M84 56 V76" stroke="#fbbf24" stroke-width="3.5" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div>
+              <div class="inv-school-name">Golden Education Private High School</div>
+              <div class="inv-receipt-subtitle">Official Tuition &amp; Fee Receipt</div>
+            </div>
           </div>
-          <div style="display: flex; align-items: center; flex-shrink: 0; text-align: right;">
-            <span style="margin-right: 6px;">ID</span>
-            <span style="margin-right: 6px;">:</span>
-            <span id="print-received-id" style="font-weight: 500; white-space: nowrap;"></span>
+          <span class="inv-copy-badge">Received Copy</span>
+        </div>
+
+        <div class="inv-title-strip">
+          <div class="inv-main-title">INVOICE</div>
+          <div class="inv-vr-pill">VR: <span id="print-received-vrno">-</span></div>
+        </div>
+
+        <div class="inv-meta-box">
+          <div class="inv-meta-row">
+            <div><span class="inv-meta-label">Date:</span> <span id="print-received-date" class="inv-meta-val">-</span></div>
+            <div><span class="inv-meta-label">FY:</span> <span id="print-received-fy" class="inv-meta-val">-</span></div>
+          </div>
+          <div class="inv-meta-row" style="margin-top: 3px;">
+            <div><span class="inv-meta-label">Student:</span> <span id="print-received-name" class="inv-meta-val">-</span></div>
+            <div><span class="inv-meta-label">ID:</span> <span id="print-received-id" class="inv-meta-val font-mono">-</span></div>
+          </div>
+          <div class="inv-meta-row" style="margin-top: 3px;">
+            <div><span class="inv-meta-label">Class:</span> <span id="print-received-class" class="inv-meta-val">-</span></div>
+            <div><span class="inv-meta-label">Type:</span> <span id="print-received-category" class="inv-meta-val">-</span></div>
           </div>
         </div>
 
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <div style="display: flex; align-items: center; min-width: 0; padding-right: 8px;">
-            <span style="width: 40px; flex-shrink: 0;">Class</span>
-            <span style="margin-right: 6px;">:</span>
-            <span id="print-received-class" style="font-weight: 500; white-space: nowrap;"></span>
+        <table class="inv-table">
+          <thead>
+            <tr>
+              <th style="text-align: left !important; width: 38%;">Description</th>
+              <th style="text-align: center !important; width: 20%;">Month</th>
+              <th style="text-align: center !important; width: 16%;">Method</th>
+              <th style="text-align: right !important; width: 26%;">Amount</th>
+            </tr>
+          </thead>
+          <tbody id="print-received-table-body"></tbody>
+        </table>
+
+        <div class="inv-total-box">
+          <span id="print-received-status" class="inv-status-stamp">PAID</span>
+          <div style="display: flex; align-items: baseline; gap: 14px;">
+            <span style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Total Amount</span>
+            <span id="print-received-total" style="font-size: 15px; font-weight: 900; color: #0f172a; font-family: ui-monospace, monospace;">0 MMK</span>
           </div>
-          <div style="display: flex; align-items: center; flex-shrink: 0; text-align: right;">
-            <span style="margin-right: 6px;">VR NO</span>
-            <span style="margin-right: 6px;">:</span>
-            <span id="print-received-vrno" style="font-weight: 500; white-space: nowrap;"></span>
-          </div>
+        </div>
+
+        <div class="inv-remark-line">
+          <strong style="color: #334155;">Note:</strong> <span id="print-received-remark">-</span>
         </div>
       </div>
 
-      <span id="print-received-category" style="display: none;"></span>
-
-      <table>
-        <thead>
-          <tr>
-            <th style="text-align: left !important; width: 32%;">Category</th>
-            <th style="text-align: center !important; width: 22%;">Month</th>
-            <th style="text-align: center !important; width: 18%;">Method</th>
-            <th style="text-align: right !important; width: 28%;">Amount</th>
-          </tr>
-        </thead>
-        <tbody id="print-received-table-body"></tbody>
-      </table>
-
-      <div style="border-top: 1px solid #e2e8f0 !important; border-bottom: 1px solid #e2e8f0 !important; margin-top: 18px; padding: 6px 0;">
-        <div style="display: flex; justify-content: flex-end; align-items: center; gap: 20px; font-size: 14px; color: #000;">
-          <span style="font-weight: 600;">Total</span>
-          <span id="print-received-total" style="font-weight: 700;"></span>
-        </div>
-      </div>
-
-      <div style="font-size: 12px; font-weight: 700; color: #000; margin-top: 10px; letter-spacing: 0.4px;">
-        THANK YOU
-      </div>
-
-      <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 100px; padding: 0 4px;">
-        <div style="text-align: center; width: 45%;">
-          <div style="border-top: 1px dotted #444; width: 100%; margin-bottom: 6px;"></div>
-          <div style="font-size: 11px; font-family: Georgia, serif; color: #000; white-space: nowrap;">
-            Paid by: (ငွေပေးသွင်းသူ)
+      <div class="inv-footer">
+        <div class="inv-sign-grid">
+          <div class="inv-sign-col">
+            <div class="inv-sign-line"></div>
+            <div class="inv-sign-label">Paid by (ငွေပေးသွင်းသူ)</div>
+          </div>
+          <div class="inv-sign-col">
+            <div class="inv-sign-line"></div>
+            <div class="inv-sign-label">Received by (ငွေလက်ခံသူ)</div>
           </div>
         </div>
-        <div style="text-align: center; width: 45%;">
-          <div style="border-top: 1px dotted #444; width: 100%; margin-bottom: 6px;"></div>
-          <div style="font-size: 11px; font-family: Georgia, serif; color: #000; white-space: nowrap;">
-            Received by: (ငွေလက်ခံသူ)
-          </div>
+        <div class="inv-thank-bar">
+          <span><strong>THANK YOU</strong> · Golden Education ERP</span>
+          <span id="print-received-printed-at"></span>
         </div>
       </div>
     </div>
 
-    <!-- CENTER FAINT CUT LINE -->
+    <!-- CENTER CUT DIVIDER -->
     <div class="a4-center-cut-line">
       <span class="a4-center-cut-label">✂ Cut Here</span>
     </div>
 
-    <!-- RIGHT A5 PORTRAIT: CUSTOMER COPY -->
+    <!-- RIGHT A5 HALF: CUSTOMER COPY -->
     <div class="a5-invoice-half">
-      <div style="text-align: right; font-weight: 700; font-size: 12px; color: #000; margin-bottom: 28px;">
-        Customer Copy
-      </div>
-
-      <div style="font-size: 28px; font-weight: 800; letter-spacing: 0.5px; color: #000; line-height: 1.1; margin-bottom: 32px;">
-        INVOICE
-      </div>
-
-      <div style="font-size: 14px; color: #000; margin-bottom: 14px;">
-        <span>Date</span>
-        <span style="margin-left: 12px; margin-right: 6px;">:</span>
-        <span id="print-customer-date" style="font-weight: 500;"></span>
-      </div>
-
-      <div style="font-size: 13.5px; color: #000; margin-bottom: 10px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-          <div style="display: flex; align-items: center; min-width: 0; padding-right: 8px;">
-            <span style="width: 40px; flex-shrink: 0;">Name</span>
-            <span style="margin-right: 6px;">:</span>
-            <span id="print-customer-name"
-              style="font-weight: 600; line-height: 1.5; padding-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-block;"></span>
+      <div>
+        <div class="inv-card-header">
+          <div class="inv-brand-wrap">
+            <div class="inv-brand-logo">
+              <svg width="20" height="20" viewBox="0 0 100 100">
+                <path d="M50 18 L92 38 L50 58 L8 38 Z" fill="#fbbf24"/>
+                <path d="M25 48 V66 C25 76 75 76 75 66 V48" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+                <circle cx="84" cy="56" r="4.5" fill="#fbbf24"/>
+                <path d="M84 56 V76" stroke="#fbbf24" stroke-width="3.5" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div>
+              <div class="inv-school-name">Golden Education Private High School</div>
+              <div class="inv-receipt-subtitle">Official Tuition &amp; Fee Receipt</div>
+            </div>
           </div>
-          <div style="display: flex; align-items: center; flex-shrink: 0; text-align: right;">
-            <span style="margin-right: 6px;">ID</span>
-            <span style="margin-right: 6px;">:</span>
-            <span id="print-customer-id" style="font-weight: 500; white-space: nowrap;"></span>
+          <span class="inv-copy-badge is-customer">Customer Copy</span>
+        </div>
+
+        <div class="inv-title-strip">
+          <div class="inv-main-title">INVOICE</div>
+          <div class="inv-vr-pill">VR: <span id="print-customer-vrno">-</span></div>
+        </div>
+
+        <div class="inv-meta-box">
+          <div class="inv-meta-row">
+            <div><span class="inv-meta-label">Date:</span> <span id="print-customer-date" class="inv-meta-val">-</span></div>
+            <div><span class="inv-meta-label">FY:</span> <span id="print-customer-fy" class="inv-meta-val">-</span></div>
+          </div>
+          <div class="inv-meta-row" style="margin-top: 3px;">
+            <div><span class="inv-meta-label">Student:</span> <span id="print-customer-name" class="inv-meta-val">-</span></div>
+            <div><span class="inv-meta-label">ID:</span> <span id="print-customer-id" class="inv-meta-val font-mono">-</span></div>
+          </div>
+          <div class="inv-meta-row" style="margin-top: 3px;">
+            <div><span class="inv-meta-label">Class:</span> <span id="print-customer-class" class="inv-meta-val">-</span></div>
+            <div><span class="inv-meta-label">Type:</span> <span id="print-customer-category" class="inv-meta-val">-</span></div>
           </div>
         </div>
 
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <div style="display: flex; align-items: center; min-width: 0; padding-right: 8px;">
-            <span style="width: 40px; flex-shrink: 0;">Class</span>
-            <span style="margin-right: 6px;">:</span>
-            <span id="print-customer-class" style="font-weight: 500; white-space: nowrap;"></span>
+        <table class="inv-table">
+          <thead>
+            <tr>
+              <th style="text-align: left !important; width: 38%;">Description</th>
+              <th style="text-align: center !important; width: 20%;">Month</th>
+              <th style="text-align: center !important; width: 16%;">Method</th>
+              <th style="text-align: right !important; width: 26%;">Amount</th>
+            </tr>
+          </thead>
+          <tbody id="print-customer-table-body"></tbody>
+        </table>
+
+        <div class="inv-total-box">
+          <span id="print-customer-status" class="inv-status-stamp">PAID</span>
+          <div style="display: flex; align-items: baseline; gap: 14px;">
+            <span style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Total Amount</span>
+            <span id="print-customer-total" style="font-size: 15px; font-weight: 900; color: #0f172a; font-family: ui-monospace, monospace;">0 MMK</span>
           </div>
-          <div style="display: flex; align-items: center; flex-shrink: 0; text-align: right;">
-            <span style="margin-right: 6px;">VR NO</span>
-            <span style="margin-right: 6px;">:</span>
-            <span id="print-customer-vrno" style="font-weight: 500; white-space: nowrap;"></span>
-          </div>
+        </div>
+
+        <div class="inv-remark-line">
+          <strong style="color: #334155;">Note:</strong> <span id="print-customer-remark">-</span>
         </div>
       </div>
 
-      <span id="print-customer-category" style="display: none;"></span>
-
-      <table>
-        <thead>
-          <tr>
-            <th style="text-align: left !important; width: 32%;">Category</th>
-            <th style="text-align: center !important; width: 22%;">Month</th>
-            <th style="text-align: center !important; width: 18%;">Method</th>
-            <th style="text-align: right !important; width: 28%;">Amount</th>
-          </tr>
-        </thead>
-        <tbody id="print-customer-table-body"></tbody>
-      </table>
-
-      <div style="border-top: 1px solid #e2e8f0 !important; border-bottom: 1px solid #e2e8f0 !important; margin-top: 18px; padding: 6px 0;">
-        <div style="display: flex; justify-content: flex-end; align-items: center; gap: 20px; font-size: 14px; color: #000;">
-          <span style="font-weight: 600;">Total</span>
-          <span id="print-customer-total" style="font-weight: 700;"></span>
-        </div>
-      </div>
-
-      <div style="font-size: 12px; font-weight: 700; color: #000; margin-top: 10px; letter-spacing: 0.4px;">
-        THANK YOU
-      </div>
-
-      <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 100px; padding: 0 4px;">
-        <div style="text-align: center; width: 45%;">
-          <div style="border-top: 1px dotted #444; width: 100%; margin-bottom: 6px;"></div>
-          <div style="font-size: 11px; font-family: Georgia, serif; color: #000; white-space: nowrap;">
-            Paid by: (ငွေပေးသွင်းသူ)
+      <div class="inv-footer">
+        <div class="inv-sign-grid">
+          <div class="inv-sign-col">
+            <div class="inv-sign-line"></div>
+            <div class="inv-sign-label">Paid by (ငွေပေးသွင်းသူ)</div>
+          </div>
+          <div class="inv-sign-col">
+            <div class="inv-sign-line"></div>
+            <div class="inv-sign-label">Received by (ငွေလက်ခံသူ)</div>
           </div>
         </div>
-        <div style="text-align: center; width: 45%;">
-          <div style="border-top: 1px dotted #444; width: 100%; margin-bottom: 6px;"></div>
-          <div style="font-size: 11px; font-family: Georgia, serif; color: #000; white-space: nowrap;">
-            Received by: (ငွေလက်ခံသူ)
-          </div>
+        <div class="inv-thank-bar">
+          <span><strong>THANK YOU</strong> · Please keep this receipt for your records</span>
+          <span id="print-customer-printed-at"></span>
         </div>
       </div>
     </div>
+
   </div>
 
   <!-- PAYSLIP PRINT AREA (A4 PORTRAIT DUAL-SLIP) -->
@@ -753,25 +750,25 @@
   </div>
 
   <!-- ==================== 6. CORE ARCHITECTURE & UNIFIED MODULE SCRIPTS ==================== -->
-  <script src="js/core/config.js?v=20261216" defer></script>
-  <script src="js/core/utils.js?v=20261216" defer></script>
-  <script src="js/core/ui.js?v=20261216" defer></script>
-  <script src="js/core/api.js?v=20261216" defer></script>
-  <script src="js/core/auth.js?v=20261216" defer></script>
-  <script src="js/core/app.js?v=20261216" defer></script>
+  <script src="js/core/config.js?v=20261217" defer></script>
+  <script src="js/core/utils.js?v=20261217" defer></script>
+  <script src="js/core/ui.js?v=20261217" defer></script>
+  <script src="js/core/api.js?v=20261217" defer></script>
+  <script src="js/core/auth.js?v=20261217" defer></script>
+  <script src="js/core/app.js?v=20261217" defer></script>
 
-  <script src="js/modules/ledger.js?v=20261216" defer></script>
-  <script src="js/modules/income.js?v=20261216" defer></script>
-  <script src="js/modules/payroll.js?v=20261216" defer></script>
-  <script src="js/modules/hr-report.js?v=20261216" defer></script>
-  <script src="js/modules/staff.js?v=20261216" defer></script>
-  <script src="js/modules/student.js?v=20261216" defer></script>
-  <script src="js/modules/student-report.js?v=20261216" defer></script>
-  <script src="js/modules/student-money.js?v=20261216" defer></script>
-  <script src="js/modules/catalog.js?v=20261216" defer></script>
-  <script src="js/modules/reports.js?v=20261216" defer></script>
-  <script src="js/modules/coa.js?v=20261216" defer></script>
-  <script src="js/modules/settings.js?v=20261216" defer></script>
+  <script src="js/modules/ledger.js?v=20261217" defer></script>
+  <script src="js/modules/income.js?v=20261217" defer></script>
+  <script src="js/modules/payroll.js?v=20261217" defer></script>
+  <script src="js/modules/hr-report.js?v=20261217" defer></script>
+  <script src="js/modules/staff.js?v=20261217" defer></script>
+  <script src="js/modules/student.js?v=20261217" defer></script>
+  <script src="js/modules/student-report.js?v=20261217" defer></script>
+  <script src="js/modules/student-money.js?v=20261217" defer></script>
+  <script src="js/modules/catalog.js?v=20261217" defer></script>
+  <script src="js/modules/reports.js?v=20261217" defer></script>
+  <script src="js/modules/coa.js?v=20261217" defer></script>
+  <script src="js/modules/settings.js?v=20261217" defer></script>
 
 </body>
 
