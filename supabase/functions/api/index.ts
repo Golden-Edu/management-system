@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.4 PRO)
+ * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.5 PRO)
  * File: supabase/functions/api/index.ts
  */
 
@@ -112,6 +112,10 @@ function scheduleMaintenancePurge(db: any) {
   }
 }
 
+function isStrictAdmin(session: any): boolean {
+  return String(session?.role || "").trim().toLowerCase() === "admin";
+}
+
 Deno.serve(async (request: Request) => {
   const { headers: corsHeaders, originAllowed } = buildCorsHeaders(request);
 
@@ -145,7 +149,7 @@ Deno.serve(async (request: Request) => {
           success: true,
           service: "Golden ERP Supabase API",
           status: "healthy",
-          version: "2.4-pro"
+          version: "2.5-pro"
         }, 200, corsHeaders);
       }
     } else {
@@ -879,7 +883,7 @@ Deno.serve(async (request: Request) => {
         result = await JournalHandlers.getTrialBalanceData(db, body);
         break;
       case "syncJournalEntries":
-        if (!can(userSession, "settings_write") && String(userSession?.role || "").toLowerCase() !== "admin") {
+        if (!can(userSession, "settings_write") && !isStrictAdmin(userSession)) {
           return forbidden(corsHeaders);
         }
         result = await JournalHandlers.syncJournalFromMainBooks(db, body.fy);
@@ -902,7 +906,7 @@ Deno.serve(async (request: Request) => {
         break;
 
       // ==========================================================
-      // ⚙️ SYSTEM SETTINGS, BACKUP, IMPORT & RECALCULATION
+      // ⚙️ SYSTEM SETTINGS, BACKUP, CSV IMPORT, SAFE PURGE & RECALCULATION
       // ==========================================================
       case "getSettingsData":
         if (!can(userSession, "settings_write") && !can(userSession, "report_read")) {
@@ -917,7 +921,7 @@ Deno.serve(async (request: Request) => {
         break;
 
       case "runDailyMidnightBackup":
-        if (!can(userSession, "backup_dispatch") && String(userSession?.role || "").toLowerCase() !== "admin") {
+        if (!can(userSession, "backup_dispatch") && !isStrictAdmin(userSession)) {
           return forbidden(corsHeaders);
         }
         result = await SettingsHandlers.runDailyMidnightBackup(db, body, envObj);
@@ -943,29 +947,62 @@ Deno.serve(async (request: Request) => {
         result = await SettingsHandlers.recalculateBalances(db, { ...body, action });
         scheduleMaintenancePurge(db);
         break;
+
       case "importBatchLedgerData":
         if (!can(userSession, "settings_write")) return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Batch Import လုပ်ပိုင်ခွင့် ရှိပါသည်။");
         result = await SettingsHandlers.importBatchLedgerData(db, userSession, body);
         break;
+
       case "exportFullSystemBackup":
         if (!can(userSession, "backup_dispatch")) return forbidden(corsHeaders);
         result = await SettingsHandlers.exportFullSystemBackup(db, body, userSession);
         break;
+
       case "restoreSystemBackup":
         if (!can(userSession, "settings_write")) return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Restore ပြုလုပ်နိုင်ပါသည်။");
         result = await SettingsHandlers.restoreSystemBackup(db, userSession, body);
+        break;
+
+      // 🔒 STRICT ADMIN-ONLY: ALL-SYSTEM CSV IMPORT & MANDATORY BACKUP-BEFORE-DELETE
+      case "getDataManagementSpecs":
+        if (!isStrictAdmin(userSession)) {
+          return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Data Import & Delete စနစ်ကို ကြည့်ရှုခွင့် ရှိပါသည်။");
+        }
+        result = await SettingsHandlers.getDataManagementSpecs(db, userSession);
+        break;
+
+      case "importTableCsvBatch":
+        if (!isStrictAdmin(userSession)) {
+          return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ CSV Data Import ပြုလုပ်ခွင့် ရှိပါသည်။");
+        }
+        result = await SettingsHandlers.importTableCsvBatch(db, userSession, body);
+        break;
+
+      case "exportTableSnapshotForPurge":
+        if (!isStrictAdmin(userSession)) {
+          return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Pre-Delete Backup ထုတ်ယူခွင့် ရှိပါသည်။");
+        }
+        result = await SettingsHandlers.exportTableSnapshotForPurge(db, userSession, body);
+        break;
+
+      case "purgeTableData":
+        if (!isStrictAdmin(userSession)) {
+          return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Table Data ဖျက်သိမ်းခွင့် ရှိပါသည်။");
+        }
+        result = await SettingsHandlers.purgeTableData(db, userSession, body);
+        scheduleMaintenancePurge(db);
         break;
 
       default:
         return jsonResponse({ success: false, message: `Action '${action}' မဟုတ်ပါ သို့မဟုတ် မပံ့ပိုးသေးပါ။` }, 200, corsHeaders);
     }
 
-    const isMutatingAction = /^(save|create|update|delete|toggle|export|send|recalculate|close|sync|checkout|change|adminReset|unlock|import|restore)/i.test(action);
+    const isMutatingAction = /^(save|create|update|delete|purge|toggle|export|send|recalculate|close|sync|checkout|change|adminReset|unlock|import|restore)/i.test(action);
     if (isMutatingAction && result && result.success !== false && userSession) {
       const recordId =
         result?.invoiceNo || result?.purchaseNo || result?.wasteNo ||
         result?.surplusNo || result?.settlementNo || result?.accountCode ||
-        body.uniqueId || body.uniqueid || body.id || body.username || null;
+        body.uniqueId || body.uniqueid || body.id || body.username || body.tableKey || null;
       dispatchAuditLog(db, userSession, action, body, recordId);
     }
 
