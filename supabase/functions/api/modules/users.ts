@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - USER & ACCESS MANAGEMENT MODULE (V2.2 HARDENED)
+ * GOLDEN ERP SYSTEM - USER & ACCESS MANAGEMENT MODULE (V2.3 HARDENED)
  * File: supabase/functions/api/modules/users.ts
  */
 
@@ -13,6 +13,11 @@ function parseUtcMs(raw: any): number {
     return Date.parse(s);
   }
   return Date.parse(s.replace(" ", "T") + "Z");
+}
+
+function isMissingHardeningCol(err: any): boolean {
+  const msg = String(err?.message || "");
+  return msg.includes("token_version") || msg.includes("must_change_password");
 }
 
 export async function changeOwnPassword(db: any, userSession: any, body: any = {}) {
@@ -51,12 +56,25 @@ export async function changeOwnPassword(db: any, userSession: any, body: any = {
     }
 
     const newHash = await hashPassword(newPassword);
-    await db.prepare(
-      `UPDATE users SET password_hash = ?, updated_at = NOW() WHERE LOWER(username) = LOWER(?)`
-    ).bind(newHash, userRow.username).run();
+    try {
+      await db.prepare(`
+        UPDATE users
+        SET password_hash = ?,
+            must_change_password = 0,
+            token_version = COALESCE(token_version, 1) + 1,
+            updated_at = NOW()
+        WHERE LOWER(username) = LOWER(?)
+      `).bind(newHash, userRow.username).run();
+    } catch (colErr: any) {
+      if (!isMissingHardeningCol(colErr)) throw colErr;
+      await db.prepare(
+        `UPDATE users SET password_hash = ?, updated_at = NOW() WHERE LOWER(username) = LOWER(?)`
+      ).bind(newHash, userRow.username).run();
+    }
 
     return {
       success: true,
+      reauthRequired: true,
       message: `${userRow.username} ၏ Password အား အောင်မြင်စွာ ပြောင်းလဲပြီးပါပြီ။`
     };
   } catch (err: any) {
@@ -67,34 +85,63 @@ export async function changeOwnPassword(db: any, userSession: any, body: any = {
 
 export async function getUsersList(db: any) {
   try {
-    const res = await db.prepare(`
-      SELECT
-        u.id,
-        u.username,
-        u.role,
-        u.name,
-        u.is_active,
-        u.password_hash,
-        u.updated_at,
-        u.created_at,
-        COALESCE(la_agg.max_fail, 0) as fail_count,
-        la_agg.max_locked_until as locked_until
-      FROM users u
-      LEFT JOIN (
+    let rows: any[] = [];
+    try {
+      const res = await db.prepare(`
         SELECT
-          SPLIT_PART(username, '::', 1) as base_user,
-          MAX(fail_count) as max_fail,
-          MAX(locked_until) as max_locked_until
-        FROM login_attempts
-        GROUP BY SPLIT_PART(username, '::', 1)
-      ) la_agg ON LOWER(u.username) = la_agg.base_user
-      ORDER BY u.id ASC
-    `).all();
+          u.id,
+          u.username,
+          u.role,
+          u.name,
+          u.is_active,
+          u.password_hash,
+          u.must_change_password,
+          u.updated_at,
+          u.created_at,
+          COALESCE(la_agg.max_fail, 0) as fail_count,
+          la_agg.max_locked_until as locked_until
+        FROM users u
+        LEFT JOIN (
+          SELECT
+            SPLIT_PART(username, '::', 1) as base_user,
+            MAX(fail_count) as max_fail,
+            MAX(locked_until) as max_locked_until
+          FROM login_attempts
+          GROUP BY SPLIT_PART(username, '::', 1)
+        ) la_agg ON LOWER(u.username) = la_agg.base_user
+        ORDER BY u.id ASC
+      `).all();
+      rows = res.results || [];
+    } catch (colErr: any) {
+      if (!isMissingHardeningCol(colErr)) throw colErr;
+      const res = await db.prepare(`
+        SELECT
+          u.id,
+          u.username,
+          u.role,
+          u.name,
+          u.is_active,
+          u.password_hash,
+          u.updated_at,
+          u.created_at,
+          COALESCE(la_agg.max_fail, 0) as fail_count,
+          la_agg.max_locked_until as locked_until
+        FROM users u
+        LEFT JOIN (
+          SELECT
+            SPLIT_PART(username, '::', 1) as base_user,
+            MAX(fail_count) as max_fail,
+            MAX(locked_until) as max_locked_until
+          FROM login_attempts
+          GROUP BY SPLIT_PART(username, '::', 1)
+        ) la_agg ON LOWER(u.username) = la_agg.base_user
+        ORDER BY u.id ASC
+      `).all();
+      rows = res.results || [];
+    }
 
     const nowMs = Date.now();
-    const rows = res.results || [];
-
-    const list = await Promise.all(rows.map(async (r: any) => {
+    const list = rows.map((r: any) => {
       let isLocked = false;
       if (r.locked_until) {
         const lockedMs = parseUtcMs(r.locked_until);
@@ -104,13 +151,9 @@ export async function getUsersList(db: any) {
       }
 
       const rawHash = String(r.password_hash || "");
-      let isDefaultPasswordWarning = !rawHash.startsWith("pbkdf2$");
-      if (!isDefaultPasswordWarning) {
-        try {
-          const checkDef = await verifyPassword("Golden@2026", rawHash);
-          isDefaultPasswordWarning = checkDef.ok;
-        } catch (e) { }
-      }
+      const isDefaultPasswordWarning = r.must_change_password !== undefined
+        ? Number(r.must_change_password) === 1 || !rawHash.startsWith("pbkdf2$")
+        : !rawHash.startsWith("pbkdf2$");
 
       return {
         id: r.id,
@@ -125,7 +168,7 @@ export async function getUsersList(db: any) {
         updatedAt: r.updated_at || r.created_at || "",
         isDefaultPasswordWarning
       };
-    }));
+    });
 
     return { success: true, data: list };
   } catch (err: any) {
@@ -161,9 +204,21 @@ export async function adminResetUserPassword(db: any, _userSession: any, body: a
     }
 
     const newHash = await hashPassword(newPassword);
-    await db.prepare(
-      `UPDATE users SET password_hash = ?, updated_at = NOW() WHERE LOWER(username) = LOWER(?)`
-    ).bind(newHash, existing.username).run();
+    try {
+      await db.prepare(`
+        UPDATE users
+        SET password_hash = ?,
+            must_change_password = 0,
+            token_version = COALESCE(token_version, 1) + 1,
+            updated_at = NOW()
+        WHERE LOWER(username) = LOWER(?)
+      `).bind(newHash, existing.username).run();
+    } catch (colErr: any) {
+      if (!isMissingHardeningCol(colErr)) throw colErr;
+      await db.prepare(
+        `UPDATE users SET password_hash = ?, updated_at = NOW() WHERE LOWER(username) = LOWER(?)`
+      ).bind(newHash, existing.username).run();
+    }
 
     await resetLoginAttempts(db, existing.username.toLowerCase());
 
@@ -200,9 +255,20 @@ export async function toggleUserActive(db: any, userSession: any, body: any = {}
       ? (body.isActive ? 1 : 0)
       : (Number(existing.is_active) === 1 ? 0 : 1);
 
-    await db.prepare(
-      `UPDATE users SET is_active = ?, updated_at = NOW() WHERE LOWER(username) = LOWER(?)`
-    ).bind(nextActive, existing.username).run();
+    try {
+      await db.prepare(`
+        UPDATE users
+        SET is_active = ?,
+            token_version = CASE WHEN ? = 0 THEN COALESCE(token_version, 1) + 1 ELSE COALESCE(token_version, 1) END,
+            updated_at = NOW()
+        WHERE LOWER(username) = LOWER(?)
+      `).bind(nextActive, nextActive, existing.username).run();
+    } catch (colErr: any) {
+      if (!isMissingHardeningCol(colErr)) throw colErr;
+      await db.prepare(
+        `UPDATE users SET is_active = ?, updated_at = NOW() WHERE LOWER(username) = LOWER(?)`
+      ).bind(nextActive, existing.username).run();
+    }
 
     return {
       success: true,
