@@ -1,6 +1,6 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD, FINANCIAL STATEMENTS & TRIAL BALANCE (V2.4)
+ * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD, FINANCIAL STATEMENTS & TRIAL BALANCE (V2.4 PRO)
  * File: frontend/js/modules/reports.js
  * ==============================================================================
  */
@@ -631,7 +631,7 @@
   }
 
   // ==============================================================================
-  // 5. GLOBAL CSV EXPORT DISPATCHER
+  // 5. GLOBAL CSV EXPORT DISPATCHER (FOR ALL 4 SUB-TABS)
   // ==============================================================================
 
   function exportCurrentReportCsv() {
@@ -660,8 +660,26 @@
       (data.liabilities || []).forEach(l => lines.push([safe('LIABILITY'), safe(l.name || l.category), l.amount].join(',')));
       lines.push([safe('EQUITY'), safe('Net Profit'), data.netProfit || 0].join(','));
       Utils.downloadCsvFile(`financial_statement_${fy}_${today}.csv`, lines.join('\n'));
-    } else {
-      if (typeof window.showToast === 'function') window.showToast('INFO', 'ဤ Sub-Tab အတွက် ဒေတာများအား Screen ပေါ်တွင် ကြည့်ရှုနိုင်ပါသည်။');
+    } else if (activeReportSubTab === 'in-detail') {
+      if (!cachedInDetailData?.data?.length) {
+        if (typeof window.showToast === 'function') window.showToast('ERROR', 'Export ထုတ်ရန် Income Detail ဒေတာ မရှိပါ။');
+        return;
+      }
+      const lines = ['NO,CLASS,FYID,STUDENT NAME,CATEGORY,PROMO,TOTAL TUITION,PAID AMOUNT,BALANCE DUE'];
+      cachedInDetailData.data.forEach((r, i) => {
+        lines.push([i + 1, safe(r.class || r.studentClass), safe(r.fyid || r.studentId), safe(r.studentName || r.name), safe(r.category), safe(r.promo || 'Original price'), r.totalTuition || 0, r.paidAmount || 0, r.balanceDue || 0].join(','));
+      });
+      Utils.downloadCsvFile(`income_detail_${fy}_${today}.csv`, lines.join('\n'));
+    } else if (activeReportSubTab === 'in-rep') {
+      if (!cachedInRepData?.data?.length) {
+        if (typeof window.showToast === 'function') window.showToast('ERROR', 'Export ထုတ်ရန် Monthly Income ဒေတာ မရှိပါ။');
+        return;
+      }
+      const lines = ['NO,MONTH,REGISTRATION,SERVICES,FERRY,NIGHT STUDY,OTHERS,TOTAL INCOME'];
+      cachedInRepData.data.forEach((r, i) => {
+        lines.push([i + 1, safe(r.month), r.registration || 0, r.services || 0, r.ferry || 0, r.nightStudy || 0, r.others || 0, r.total || 0].join(','));
+      });
+      Utils.downloadCsvFile(`monthly_income_${fy}_${today}.csv`, lines.join('\n'));
     }
   }
 
