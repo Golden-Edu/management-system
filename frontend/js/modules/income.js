@@ -1217,10 +1217,11 @@ async function saveIncomeForm(e) {
 
     if (res && res.success) {
       if (typeof window.showToast === 'function') window.showToast("SUCCESS", res.message || "ဝင်ငွေစာရင်း သိမ်းဆည်းမှု အောင်မြင်ပါသည်။");
-      if (payload.fy) {
-        incomeFyFilter = String(payload.fy).replace(/^FY\s*/i, '').trim();
-        incomePage = 1;
-      }
+      // ✅ ပြင်ဆင်ရန်ကုတ် (All FY ရွေးထားပါက All FY အတိုင်း ဆက်လက်မှတ်သားထားမည်):
+if (payload.fy && incomeFyFilter !== 'all') {
+  incomeFyFilter = String(payload.fy).replace(/^FY\s*/i, '').trim();
+  incomePage = 1;
+}
       if (typeof window.clearAllApiCache === 'function') window.clearAllApiCache();
       await loadIncomeData(true, true);
       if (isIncomeReportsActive()) await loadIncomeReportTab(true);
