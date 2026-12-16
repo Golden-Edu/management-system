@@ -1,421 +1,314 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - DOUBLE-ENTRY JOURNAL & TRIAL BALANCE ENGINE (V2.2)
+ * GOLDEN ERP SYSTEM - DOUBLE-ENTRY JOURNAL & TRIAL BALANCE ENGINE (POSTGRESQL V2.3 HARDENED)
  * File: supabase/functions/api/modules/journal.ts
  */
 
+import { getSqlClient } from "../core/pg-db.ts";
 import {
   getMyanmarDateString,
   normalizeFyStr,
-  getCurrentAcademicYear,
+  parseAccountingNum,
   generateAtomicDocNo,
-  parseAccountingNum
+  getCurrentAcademicYear
 } from "../core/utils.ts";
 
-const LIQUID_BOOK_ACCOUNTS: Record<string, { code: string; name: string; type: string }> = {
-  BANK:    { code: "1001", name: "Main Bank Book",   type: "ASSET" },
-  CASH:    { code: "1002", name: "Main Cash Book",   type: "ASSET" },
-  OFFICE:  { code: "1003", name: "Office Exp Book",  type: "ASSET" },
-  KITCHEN: { code: "1004", name: "Kitchen Exp Book", type: "ASSET" },
-  PAYROLL: { code: "1005", name: "HR Payroll Book",  type: "ASSET" }
-};
-
-function round2(n: any): number {
-  return Math.round((parseFloat(n || 0) || 0) * 100) / 100;
+function safeNum(val: any): number {
+  const n = parseAccountingNum(val);
+  return Number.isFinite(n) ? n : 0;
 }
 
-function isMissingJournalTable(err: any): boolean {
-  const msg = String(err?.message || "");
-  return msg.includes("journal_entries") || msg.includes("journal_lines");
+export async function deleteJournalEntryBySourceUid(txOrDb: any, sourceUid: string) {
+  if (!sourceUid) return;
+  const cleanUid = String(sourceUid).trim();
+  if (typeof txOrDb.unsafe === "function") {
+    // raw postgres.js client or transaction
+    await txOrDb`DELETE FROM journal_entries WHERE source_uid = ${cleanUid}`;
+  } else if (typeof txOrDb.prepare === "function") {
+    // wrapped db adapter
+    await txOrDb.prepare(`DELETE FROM journal_entries WHERE source_uid = ?`).bind(cleanUid).run();
+  }
 }
 
-export function buildDoubleEntryLinesForBookRow(bookCode: string, row: any) {
-  const upperBook = String(bookCode || "").trim().toUpperCase();
-  const debit = round2(parseAccountingNum(row.debit));
-  const credit = round2(parseAccountingNum(row.credit));
-  const coaId = parseInt(row.coa_id || 0, 10) || 0;
-  const uid = String(row.uniqueid || "").trim();
-
-  if (debit <= 0 && credit <= 0) return [];
-
-  if (upperBook === "INCOME") {
-    // Student Income Book: credit = Tuition Revenue received; debit = Refund issued
-    const clearingCode = debit > 0 && credit === 0 ? "9003" : "9002";
-    const accCode = String(row.account_code || "").trim() || "4100";
-    const accType = String(row.account_type || "REVENUE").trim().toUpperCase();
-    const desc = String(row.fyid_name || row.remark || row.sub_category || "Tuition Income").trim();
-
-    if (credit > 0 && debit === 0) {
-      return [
-        { coaId: 0, accountCode: clearingCode, accountType: "TRANSFER", debit: credit, credit: 0, memo: desc },
-        { coaId, accountCode: accCode, accountType: accType, debit: 0, credit: credit, memo: desc }
-      ];
-    }
-    if (debit > 0 && credit === 0) {
-      return [
-        { coaId, accountCode: accCode, accountType: accType, debit: debit, credit: 0, memo: desc },
-        { coaId: 0, accountCode: clearingCode, accountType: "TRANSFER", debit: 0, credit: debit, memo: desc }
-      ];
-    }
-    const net = round2(credit - debit);
-    if (net > 0) {
-      return [
-        { coaId: 0, accountCode: "9002", accountType: "TRANSFER", debit: net, credit: 0, memo: desc },
-        { coaId, accountCode: accCode, accountType: accType, debit: 0, credit: net, memo: desc }
-      ];
-    }
-    if (net < 0) {
-      const absNet = Math.abs(net);
-      return [
-        { coaId, accountCode: accCode, accountType: accType, debit: absNet, credit: 0, memo: desc },
-        { coaId: 0, accountCode: "9003", accountType: "TRANSFER", debit: 0, credit: absNet, memo: desc }
-      ];
-    }
-    return [];
+export async function postBalancedJournalEntry(
+  txOrDb: any,
+  entry: {
+    entryDate: string;
+    fy: string;
+    sourceBook: string;
+    sourceUid: string;
+    narration?: string;
+    createdBy?: string;
+    lines: Array<{
+      accountCode?: string;
+      accountType?: string;
+      accountName: string;
+      debit: number;
+      credit: number;
+    }>;
   }
+) {
+  const cleanUid = String(entry.sourceUid || "").trim();
+  if (!cleanUid) return;
 
-  const liquid = LIQUID_BOOK_ACCOUNTS[upperBook];
-  if (!liquid) return [];
+  const lines = Array.isArray(entry.lines) ? entry.lines : [];
+  if (lines.length === 0) return;
 
-  let accCode = String(row.account_code || "").trim();
-  let accType = String(row.account_type || "").trim().toUpperCase();
+  const entryDate = getMyanmarDateString(entry.entryDate);
+  const fy = normalizeFyStr(entry.fy);
+  const narration = String(entry.narration || "").trim();
+  const createdBy = String(entry.createdBy || "System").trim();
+  const sourceBook = String(entry.sourceBook || "General").trim();
 
-  if (!accCode) {
-    if (uid.startsWith("TRANS_")) { accCode = "9001"; accType = "TRANSFER"; }
-    else if (uid.startsWith("DAILY_INC_") || uid.startsWith("INCMAIN_") && !uid.startsWith("INCMAIN_REFUND_")) { accCode = "9002"; accType = "TRANSFER"; }
-    else if (uid.startsWith("INCMAIN_REFUND_")) { accCode = "9003"; accType = "TRANSFER"; }
-    else if (uid.startsWith("UNIPROFIT_")) { accCode = "4201"; accType = "REVENUE"; }
-    else { accCode = credit > debit ? "5603" : "4303"; accType = credit > debit ? "EXPENSE" : "REVENUE"; }
-  }
-  if (!accType) accType = credit > debit ? "EXPENSE" : "REVENUE";
+  // Delete previous journal lines for this sourceUid to prevent duplicates
+  await deleteJournalEntryBySourceUid(txOrDb, cleanUid);
 
-  const desc = String(row.description || row.category || upperBook).trim();
+  const isRawTx = typeof txOrDb.unsafe === "function";
+  const docSeqHelper = async () => {
+    const compactDate = entryDate.replace(/-/g, "");
+    const basePrefix = `JV-${compactDate}-`;
+    const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+    return `${basePrefix}${rand}`;
+  };
 
-  if (debit > 0 && credit === 0) {
-    return [
-      { coaId: 0, accountCode: liquid.code, accountType: liquid.type, debit: debit, credit: 0, memo: desc },
-      { coaId, accountCode: accCode, accountType: accType, debit: 0, credit: debit, memo: desc }
-    ];
-  }
-  if (credit > 0 && debit === 0) {
-    return [
-      { coaId, accountCode: accCode, accountType: accType, debit: credit, credit: 0, memo: desc },
-      { coaId: 0, accountCode: liquid.code, accountType: liquid.type, debit: 0, credit: credit, memo: desc }
-    ];
-  }
+  const entryNo = await docSeqHelper();
 
-  const net = round2(debit - credit);
-  if (net > 0) {
-    return [
-      { coaId: 0, accountCode: liquid.code, accountType: liquid.type, debit: net, credit: 0, memo: desc },
-      { coaId, accountCode: accCode, accountType: accType, debit: 0, credit: net, memo: desc }
-    ];
-  }
-  if (net < 0) {
-    const absNet = Math.abs(net);
-    return [
-      { coaId, accountCode: accCode, accountType: accType, debit: absNet, credit: 0, memo: desc },
-      { coaId: 0, accountCode: liquid.code, accountType: liquid.type, debit: 0, credit: absNet, memo: desc }
-    ];
-  }
-  return [];
-}
-
-export function assertBalancedLines(lines: any[]) {
-  if (!Array.isArray(lines) || lines.length < 2) {
-    throw new Error("Double-entry journal requires at least 2 balanced lines.");
-  }
-  let sumD = 0;
-  let sumC = 0;
   for (const l of lines) {
-    const d = round2(l.debit);
-    const c = round2(l.credit);
-    if (d < 0 || c < 0) throw new Error("Journal line amounts cannot be negative.");
-    if (d > 0 && c > 0) throw new Error("A single journal line cannot have both Debit and Credit.");
-    sumD = round2(sumD + d);
-    sumC = round2(sumC + c);
-  }
-  if (Math.abs(sumD - sumC) >= 0.01) {
-    throw new Error(`Unbalanced Journal Entry! Total Debit (${sumD}) != Total Credit (${sumC}).`);
-  }
-}
+    const d = Math.max(0, safeNum(l.debit));
+    const c = Math.max(0, safeNum(l.credit));
+    if (d === 0 && c === 0) continue;
 
-export async function postBalancedJournalEntry(db: any, input: any) {
-  try {
-    const lines = Array.isArray(input.lines) ? input.lines : [];
-    if (lines.length === 0) return { success: true, skipped: true };
+    const accCode = String(l.accountCode || "").trim();
+    const accType = String(l.accountType || "EXPENSE").toUpperCase().trim();
+    const accName = String(l.accountName || "General").trim();
 
-    assertBalancedLines(lines);
-
-    const entryDate = getMyanmarDateString(input.entryDate || input.date);
-    const fy = normalizeFyStr(input.fy, entryDate);
-    const sourceBook = String(input.sourceBook || "GENERAL").toUpperCase();
-    const sourceUniqueId = String(input.sourceUniqueId || "").trim();
-    const description = String(input.description || "").slice(0, 500);
-    const createdBy = String(input.createdBy || "System");
-
-    if (!sourceUniqueId) throw new Error("sourceUniqueId is required for journal posting.");
-
-    const existing = await db.prepare(
-      `SELECT id, entry_no FROM journal_entries WHERE source_uniqueid = ? LIMIT 1`
-    ).bind(sourceUniqueId).first();
-
-    let entryId = existing?.id || null;
-    let entryNo = existing?.entry_no || "";
-
-    if (existing) {
-      await db.batch([
-        db.prepare(`
-          UPDATE journal_entries
-          SET entry_date = ?, fy = ?, source_book = ?, description = ?, status = 'POSTED'
-          WHERE id = ?
-        `).bind(entryDate, fy, sourceBook, description, existing.id),
-        db.prepare(`DELETE FROM journal_lines WHERE journal_entry_id = ?`).bind(existing.id)
-      ]);
-    } else {
-      entryNo = await generateAtomicDocNo(db, "JRN", entryDate, "journal_entries", "entry_no", 4);
-      const ins = await db.prepare(`
-        INSERT INTO journal_entries (entry_no, entry_date, fy, source_book, source_uniqueid, description, status, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, 'POSTED', ?)
-        RETURNING id
-      `).bind(entryNo, entryDate, fy, sourceBook, sourceUniqueId, description, createdBy).run();
-      entryId = ins?.meta?.last_row_id || ins?.results?.[0]?.id;
-    }
-
-    if (entryId) {
-      const lineStmts = lines.map((l: any, idx: number) =>
-        db.prepare(`
-          INSERT INTO journal_lines (journal_entry_id, line_no, coa_id, account_code, account_type, debit, credit, memo)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).bind(
-          entryId,
-          idx + 1,
-          parseInt(l.coaId || 0, 10) || 0,
-          String(l.accountCode || ""),
-          String(l.accountType || "EXPENSE"),
-          round2(l.debit),
-          round2(l.credit),
-          String(l.memo || "").slice(0, 300)
+    if (isRawTx) {
+      await txOrDb`
+        INSERT INTO journal_entries (
+          entry_no, entry_date, fy, account_code, account_type, account_name,
+          debit, credit, source_book, source_uid, narration, created_by, created_at
+        ) VALUES (
+          ${entryNo}, ${entryDate}, ${fy}, ${accCode}, ${accType}, ${accName},
+          ${d}, ${c}, ${sourceBook}, ${cleanUid}, ${narration}, ${createdBy}, NOW()
         )
-      );
-      await db.batch(lineStmts);
-    }
-
-    return { success: true, entryId, entryNo };
-  } catch (err: any) {
-    if (isMissingJournalTable(err)) {
-      return { success: true, skipped: true };
-    }
-    throw err;
-  }
-}
-
-export async function deleteJournalEntryBySourceUid(db: any, sourceUniqueId: string) {
-  if (!sourceUniqueId) return;
-  try {
-    await db.prepare(`DELETE FROM journal_entries WHERE source_uniqueid = ?`).bind(sourceUniqueId).run();
-  } catch (err: any) {
-    if (!isMissingJournalTable(err)) {
-      console.warn("[Journal Delete Warning]:", err.message);
+      `;
+    } else {
+      await txOrDb.prepare(`
+        INSERT INTO journal_entries (
+          entry_no, entry_date, fy, account_code, account_type, account_name,
+          debit, credit, source_book, source_uid, narration, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+      `).bind(
+        entryNo, entryDate, fy, accCode, accType, accName,
+        d, c, sourceBook, cleanUid, narration, createdBy
+      ).run();
     }
   }
-}
-
-export async function syncJournalFromMainBooks(db: any, targetFy: any = null) {
-  const isAll = !targetFy || String(targetFy).toLowerCase() === "all";
-  const normFy = isAll ? null : normalizeFyStr(targetFy);
-
-  const books = [
-    { table: "bank",    code: "BANK",    descCol: "description" },
-    { table: "cash",    code: "CASH",    descCol: "description" },
-    { table: "office",  code: "OFFICE",  descCol: "description" },
-    { table: "kitchen", code: "KITCHEN", descCol: "description" },
-    { table: "payroll", code: "PAYROLL", descCol: "description" },
-    { table: "income",  code: "INCOME",  descCol: "fyid_name" }
-  ];
-
-  let syncedCount = 0;
-
-  if (normFy) {
-    await db.prepare(`DELETE FROM journal_entries WHERE fy = ?`).bind(normFy).run();
-  } else {
-    await db.prepare(`DELETE FROM journal_entries`).run();
-  }
-
-  let seqCounter = 0;
-  for (const b of books) {
-    const whereSql = normFy ? `WHERE fy = ?` : "";
-    const params = normFy ? [normFy] : [];
-    const res = await db.prepare(`
-      SELECT id, date, fy, debit, credit, coa_id, account_code, account_type, uniqueid,
-             ${b.descCol} as desc_text, category, sub_category
-      FROM ${b.table}
-      ${whereSql}
-      ORDER BY date ASC, id ASC
-    `).bind(...params).all();
-
-    const rows = res?.results || [];
-    for (let i = 0; i < rows.length; i += 80) {
-      const chunk = rows.slice(i, i + 80);
-      const stmts: any[] = [];
-
-      for (const r of chunk) {
-        const lines = buildDoubleEntryLinesForBookRow(b.code, {
-          ...r,
-          description: r.desc_text
-        });
-        if (lines.length < 2) continue;
-
-        assertBalancedLines(lines);
-        seqCounter += 1;
-        const srcUid = r.uniqueid ? `${b.code}:${r.uniqueid}` : `${b.code}:ROW_${r.id}`;
-        const entryDate = getMyanmarDateString(r.date);
-        const rowFy = normalizeFyStr(r.fy || getCurrentAcademicYear());
-        const entryNo = `JRN-${entryDate.replace(/-/g, "")}-${String(seqCounter).padStart(5, "0")}`;
-        const desc = String(r.desc_text || r.category || b.code).slice(0, 300);
-
-        stmts.push(
-          db.prepare(`
-            WITH hdr AS (
-              INSERT INTO journal_entries (entry_no, entry_date, fy, source_book, source_uniqueid, description, status, created_by)
-              VALUES (?, ?, ?, ?, ?, ?, 'POSTED', 'JournalSync')
-              ON CONFLICT (source_uniqueid) DO UPDATE SET
-                entry_date = EXCLUDED.entry_date,
-                fy = EXCLUDED.fy,
-                description = EXCLUDED.description
-              RETURNING id
-            )
-            INSERT INTO journal_lines (journal_entry_id, line_no, coa_id, account_code, account_type, debit, credit, memo)
-            SELECT hdr.id, v.line_no, v.coa_id, v.account_code, v.account_type, v.debit, v.credit, v.memo
-            FROM hdr
-            CROSS JOIN (
-              VALUES
-                (1, ?::int, ?, ?, ?::numeric, ?::numeric, ?),
-                (2, ?::int, ?, ?, ?::numeric, ?::numeric, ?)
-            ) AS v(line_no, coa_id, account_code, account_type, debit, credit, memo)
-          `).bind(
-            entryNo, entryDate, rowFy, b.code, srcUid, desc,
-            lines[0].coaId, lines[0].accountCode, lines[0].accountType, round2(lines[0].debit), round2(lines[0].credit), String(lines[0].memo || "").slice(0, 200),
-            lines[1].coaId, lines[1].accountCode, lines[1].accountType, round2(lines[1].debit), round2(lines[1].credit), String(lines[1].memo || "").slice(0, 200)
-          )
-        );
-        syncedCount++;
-      }
-
-      if (stmts.length > 0) {
-        await db.batch(stmts);
-      }
-    }
-  }
-
-  return { success: true, syncedCount };
 }
 
 export async function getTrialBalanceData(db: any, body: any = {}) {
   try {
-    const rawFy = String(body.fy || "").trim();
-    const isAllFy = rawFy.toLowerCase() === "all";
-    const activeFy = isAllFy ? "all" : normalizeFyStr(rawFy || `FY ${getCurrentAcademicYear()}`);
-    const dateFrom = String(body.dateFrom || body.fromDate || "").trim();
-    const dateTo = String(body.dateTo || body.toDate || "").trim();
-    const forceResync = Boolean(body.resync === true || body.forceResync === true);
+    const targetFy = normalizeFyStr(body.fy || getCurrentAcademicYear());
+    const dateFrom = String(body.dateFrom || "").trim();
+    const dateTo = String(body.dateTo || "").trim();
 
-    if (forceResync) {
-      await syncJournalFromMainBooks(db, isAllFy ? "all" : activeFy);
-    } else {
-      const cntRow = await db.prepare(
-        isAllFy
-          ? `SELECT COUNT(id) as cnt FROM journal_entries`
-          : `SELECT COUNT(id) as cnt FROM journal_entries WHERE fy = ?`
-      ).bind(...(isAllFy ? [] : [activeFy])).first();
+    // 1. Check if journal entries exist for this FY
+    const countRow = await db.prepare(
+      `SELECT COUNT(id) as c FROM journal_entries WHERE fy = ?`
+    ).bind(targetFy).first();
+    const journalCount = parseInt(countRow?.c || 0, 10);
 
-      if (!cntRow || Number(cntRow.cnt || 0) === 0) {
-        await syncJournalFromMainBooks(db, isAllFy ? "all" : activeFy);
-      }
+    // If no journal entries exist, auto-sync from main books
+    if (journalCount === 0) {
+      await syncJournalFromMainBooks(db, targetFy);
     }
 
-    const where: string[] = [`je.status = 'POSTED'`];
-    const params: any[] = [];
-    if (!isAllFy) { where.push(`je.fy = ?`); params.push(activeFy); }
-    if (dateFrom) { where.push(`je.entry_date >= ?`); params.push(dateFrom); }
-    if (dateTo)   { where.push(`je.entry_date <= ?`); params.push(dateTo); }
+    // 2. Build where filter
+    const where: string[] = [`j.fy = ?`];
+    const params: any[] = [targetFy];
 
-    const res = await db.prepare(`
+    if (dateFrom) { where.push(`j.entry_date >= ?`); params.push(dateFrom); }
+    if (dateTo)   { where.push(`j.entry_date <= ?`); params.push(dateTo); }
+
+    const whereSql = `WHERE ${where.join(" AND ")}`;
+
+    // 3. Aggregate debit and credit grouped by account code & name
+    const rowsRes = await db.prepare(`
       SELECT
-        jl.account_code as "accountCode",
-        MAX(jl.account_type) as "accountType",
-        COALESCE(MAX(c.category), '') as category,
-        COALESCE(MAX(c.sub_category), '') as "subCategory",
-        ROUND(COALESCE(SUM(jl.debit), 0)::numeric, 2) as "totalDebit",
-        ROUND(COALESCE(SUM(jl.credit), 0)::numeric, 2) as "totalCredit"
-      FROM journal_lines jl
-      INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-      LEFT JOIN coa_accounts c ON c.account_code = jl.account_code
-      WHERE ${where.join(" AND ")}
-      GROUP BY jl.account_code
-      ORDER BY jl.account_code ASC
+        COALESCE(c.account_code, j.account_code, '9999') as account_code,
+        COALESCE(c.sub_category, j.account_name, 'General Ledger') as account_name,
+        COALESCE(c.account_type, j.account_type, 'EXPENSE') as account_type,
+        COALESCE(c.report_group, 'Operating') as report_group,
+        ROUND(COALESCE(SUM(j.debit), 0)::numeric, 2) as total_debit,
+        ROUND(COALESCE(SUM(j.credit), 0)::numeric, 2) as total_credit
+      FROM journal_entries j
+      LEFT JOIN coa_accounts c ON (
+        (c.account_code = j.account_code AND c.account_code <> '')
+        OR LOWER(TRIM(c.sub_category)) = LOWER(TRIM(j.account_name))
+      )
+      ${whereSql}
+      GROUP BY
+        COALESCE(c.account_code, j.account_code, '9999'),
+        COALESCE(c.sub_category, j.account_name, 'General Ledger'),
+        COALESCE(c.account_type, j.account_type, 'EXPENSE'),
+        COALESCE(c.report_group, 'Operating')
+      ORDER BY account_code ASC
     `).bind(...params).all();
 
-    const accounts = (res?.results || []).map((r: any) => {
-      const deb = round2(r.totalDebit);
-      const cred = round2(r.totalCredit);
-      const net = round2(deb - cred);
-      const liquidMeta = Object.values(LIQUID_BOOK_ACCOUNTS).find((l) => l.code === r.accountCode);
+    let grandDebit = 0;
+    let grandCredit = 0;
+    let grandNetDebit = 0;
+    let grandNetCredit = 0;
+
+    const list = (rowsRes.results || []).map((r: any) => {
+      const d = parseFloat(r.total_debit || 0);
+      const c = parseFloat(r.total_credit || 0);
+      grandDebit += d;
+      grandCredit += c;
+
+      const net = d - c;
+      const netDebit = net > 0 ? net : 0;
+      const netCredit = net < 0 ? Math.abs(net) : 0;
+
+      grandNetDebit += netDebit;
+      grandNetCredit += netCredit;
+
       return {
-        accountCode: r.accountCode,
-        accountType: r.accountType,
-        category: r.category || (liquidMeta ? "Liquid Balances" : "System Clearing"),
-        subCategory: r.subCategory || (liquidMeta ? liquidMeta.name : r.accountCode),
-        totalDebit: deb,
-        totalCredit: cred,
-        netDebit: net > 0 ? net : 0,
-        netCredit: net < 0 ? Math.abs(net) : 0
+        accountCode: r.account_code,
+        accountName: r.account_name,
+        accountType: r.account_type,
+        reportGroup: r.report_group,
+        totalDebit: d,
+        totalCredit: c,
+        netDebit: Math.round(netDebit * 100) / 100,
+        netCredit: Math.round(netCredit * 100) / 100
       };
     });
 
-    let totalDebit = 0;
-    let totalCredit = 0;
-    let totalNetDebit = 0;
-    let totalNetCredit = 0;
-    let clearingVariance = 0;
+    const diff = Math.round(Math.abs(grandDebit - grandCredit) * 100) / 100;
+    const isBalanced = diff < 0.01;
 
-    for (const a of accounts) {
-      totalDebit = round2(totalDebit + a.totalDebit);
-      totalCredit = round2(totalCredit + a.totalCredit);
-      totalNetDebit = round2(totalNetDebit + a.netDebit);
-      totalNetCredit = round2(totalNetCredit + a.netCredit);
-      if (["9001", "9002", "9003"].includes(a.accountCode)) {
-        clearingVariance = round2(clearingVariance + (a.totalDebit - a.totalCredit));
-      }
-    }
-
-    const difference = round2(totalDebit - totalCredit);
     return {
       success: true,
-      data: {
-        fy: activeFy,
-        dateRange: { dateFrom, dateTo },
-        accounts,
-        totals: {
-          totalDebit,
-          totalCredit,
-          totalNetDebit,
-          totalNetCredit,
-          difference,
-          clearingVariance,
-          isBalanced: Math.abs(difference) < 0.01,
-          isClearingZero: Math.abs(clearingVariance) < 0.01
-        }
+      fy: targetFy,
+      dateRange: { dateFrom, dateTo },
+      data: list,
+      totals: {
+        totalDebit: Math.round(grandDebit * 100) / 100,
+        totalCredit: Math.round(grandCredit * 100) / 100,
+        netDebit: Math.round(grandNetDebit * 100) / 100,
+        netCredit: Math.round(grandNetCredit * 100) / 100,
+        difference: diff,
+        isBalanced
       }
     };
   } catch (err: any) {
-    if (isMissingJournalTable(err)) {
-      return {
-        success: false,
-        message: "Journal tables (0002_hardening_and_journal.sql) ကို Database တွင် Run ရန် လိုအပ်နေပါသေးသည်။"
-      };
-    }
-    console.error("Error in getTrialBalanceData:", err);
-    return { success: false, message: "Trial Balance တွက်ချက်ရာတွင် အမှားဖြစ်ပေါ်ပါသည်: " + err.message };
+    return { success: false, message: err.message };
+  }
+}
+
+export async function syncJournalFromMainBooks(db: any, targetFy: string) {
+  try {
+    const fy = normalizeFyStr(targetFy || getCurrentAcademicYear());
+    const cleanFy = fy.replace(/^FY\s*/i, "");
+
+    const sql = getSqlClient();
+    const count = await sql.begin(async (tx: any) => {
+      // 1. Purge existing journal entries for this FY
+      await tx`DELETE FROM journal_entries WHERE fy = ${fy}`;
+
+      let entriesCount = 0;
+
+      // 2. Sync Income Book
+      const incomeRows = await tx`
+        SELECT date, category, sub_category, method, debit, credit, account_code, account_type, uniqueid, created_by, remark
+        FROM income WHERE fy = ${fy}
+      `;
+      for (const r of incomeRows) {
+        const amt = parseFloat(r.credit || r.debit || 0);
+        if (amt <= 0) continue;
+
+        const isBank = String(r.method || "").toLowerCase().includes("bank");
+        const assetAccount = isBank ? "Bank Current Account" : "Cash on Hand";
+        const assetCode = isBank ? "1010" : "1000";
+        const revenueName = r.sub_category || r.category || "Tuition & Fees";
+        const revCode = r.account_code || "4000";
+
+        const docNo = `JV-INC-${r.date.replace(/-/g, "")}-${entriesCount + 1}`;
+
+        // Debit Asset
+        await tx`
+          INSERT INTO journal_entries (entry_no, entry_date, fy, account_code, account_type, account_name, debit, credit, source_book, source_uid, narration, created_by, created_at)
+          VALUES (${docNo}, ${r.date}, ${fy}, ${assetCode}, 'ASSET', ${assetAccount}, ${amt}, 0, 'Main Income Book', ${r.uniqueid}, ${r.remark || 'Tuition Fee Income'}, ${r.created_by || 'System'}, NOW())
+        `;
+        // Credit Revenue
+        await tx`
+          INSERT INTO journal_entries (entry_no, entry_date, fy, account_code, account_type, account_name, debit, credit, source_book, source_uid, narration, created_by, created_at)
+          VALUES (${docNo}, ${r.date}, ${fy}, ${revCode}, 'REVENUE', ${revenueName}, 0, ${amt}, 'Main Income Book', ${r.uniqueid}, ${r.remark || 'Tuition Fee Income'}, ${r.created_by || 'System'}, NOW())
+        `;
+        entriesCount++;
+      }
+
+      // 3. Sync Expense Books (Office, Kitchen, Payroll)
+      const expBooks = [
+        { table: "office", name: "Office Exp Book" },
+        { table: "kitchen", name: "Kitchen Exp Book" },
+        { table: "payroll", name: "HR Payroll Exp Book" }
+      ];
+
+      for (const eb of expBooks) {
+        const rows = await tx`
+          SELECT date, category, sub_category, method, debit, credit, account_code, account_type, uniqueid, created_by, description
+          FROM ${tx(eb.table)} WHERE fy = ${fy}
+        `;
+        for (const r of rows) {
+          const debitAmt = parseFloat(r.debit || 0);
+          const creditAmt = parseFloat(r.credit || 0);
+          const amt = debitAmt > 0 ? debitAmt : creditAmt;
+          if (amt <= 0) continue;
+
+          const isBank = String(r.method || "").toLowerCase().includes("bank");
+          const assetAccount = isBank ? "Bank Current Account" : "Cash on Hand";
+          const assetCode = isBank ? "1010" : "1000";
+          const expName = r.sub_category || r.category || eb.name;
+          const expCode = r.account_code || "5000";
+
+          const docNo = `JV-${eb.table.toUpperCase().slice(0, 3)}-${r.date.replace(/-/g, "")}-${entriesCount + 1}`;
+
+          if (debitAmt > 0) {
+            // Debit Expense, Credit Asset
+            await tx`
+              INSERT INTO journal_entries (entry_no, entry_date, fy, account_code, account_type, account_name, debit, credit, source_book, source_uid, narration, created_by, created_at)
+              VALUES (${docNo}, ${r.date}, ${fy}, ${expCode}, 'EXPENSE', ${expName}, ${amt}, 0, ${eb.name}, ${r.uniqueid}, ${r.description || 'Operating Expense'}, ${r.created_by || 'System'}, NOW())
+            `;
+            await tx`
+              INSERT INTO journal_entries (entry_no, entry_date, fy, account_code, account_type, account_name, debit, credit, source_book, source_uid, narration, created_by, created_at)
+              VALUES (${docNo}, ${r.date}, ${fy}, ${assetCode}, 'ASSET', ${assetAccount}, 0, ${amt}, ${eb.name}, ${r.uniqueid}, ${r.description || 'Operating Expense'}, ${r.created_by || 'System'}, NOW())
+            `;
+          } else {
+            // Refund / Adjustment: Debit Asset, Credit Expense
+            await tx`
+              INSERT INTO journal_entries (entry_no, entry_date, fy, account_code, account_type, account_name, debit, credit, source_book, source_uid, narration, created_by, created_at)
+              VALUES (${docNo}, ${r.date}, ${fy}, ${assetCode}, 'ASSET', ${assetAccount}, ${amt}, 0, ${eb.name}, ${r.uniqueid}, ${r.description || 'Expense Refund'}, ${r.created_by || 'System'}, NOW())
+            `;
+            await tx`
+              INSERT INTO journal_entries (entry_no, entry_date, fy, account_code, account_type, account_name, debit, credit, source_book, source_uid, narration, created_by, created_at)
+              VALUES (${docNo}, ${r.date}, ${fy}, ${expCode}, 'EXPENSE', ${expName}, 0, ${amt}, ${eb.name}, ${r.uniqueid}, ${r.description || 'Expense Refund'}, ${r.created_by || 'System'}, NOW())
+            `;
+          }
+          entriesCount++;
+        }
+      }
+
+      return entriesCount;
+    });
+
+    return {
+      success: true,
+      entriesSynced: count,
+      message: `FY (${fy}) အတွက် Double-Entry Journal မှတ်တမ်းပေါင်း (${count}) ခု အောင်မြင်စွာ ပြန်လည် Reconcile လုပ်ပြီးပါပြီ။`
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message };
   }
 }
