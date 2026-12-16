@@ -1,5 +1,3 @@
-**`supabase/functions/api/deno.json`:**
-```json
 {
   "imports": {
     "postgresjs": "https://deno.land/x/postgresjs@v3.4.4/mod.js"
