@@ -1,11 +1,12 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - MAIN INCOME BOOK MODULE (V2.2 QUOTA-SHIELD, COA & REPORTS)
+ * GOLDEN ERP SYSTEM - MAIN INCOME BOOK MODULE (V2.5 QUOTA-SHIELD, COA, REPORTS & SMART INVOICE)
  * File: js/modules/income.js (Location: frontend/js/modules/income.js)
  *
  * 💡 Architecture Parity:
- *   Direct frontend counterpart to Backend `src/modules/income.js` & `reports-matrix.ts`.
- *   Powers `views/income.html` (Ledger + Integrated Reports: Detail, Summary, Student).
+ *   Direct frontend counterpart to Backend `modules/income.ts` & `reports-matrix.ts`.
+ *   Powers `views/income.html` (Ledger + Integrated Reports: Detail, Summary, Student)
+ *   and Smart Executive Dual-A5 Receipt Printing (`#invoice-print-area`).
  * ==============================================================================
  */
 
@@ -191,9 +192,13 @@ function renderStatsIncome(stats = {}) {
   const elBal = document.getElementById('inc-balance');
   const elCount = document.getElementById('inc-entries-count');
 
-  if (elInc) elInc.textContent = window.Utils ? window.Utils.formatMoney(stats.totalIncome || 0) : Number(stats.totalIncome || 0).toLocaleString();
-  if (elExp) elExp.textContent = window.Utils ? window.Utils.formatMoney(stats.totalExpense || 0) : Number(stats.totalExpense || 0).toLocaleString();
-  if (elBal) elBal.textContent = window.Utils ? window.Utils.formatMoney(stats.balance || 0) : Number(stats.balance || 0).toLocaleString();
+  const incAmt = Number(stats.totalIncome || 0);
+  const expAmt = Number(stats.totalExpense ?? stats.totalRefund ?? 0);
+  const balAmt = Number(stats.balance ?? stats.netIncome ?? (incAmt - expAmt));
+
+  if (elInc) elInc.textContent = window.Utils ? window.Utils.formatMoney(incAmt) : incAmt.toLocaleString();
+  if (elExp) elExp.textContent = window.Utils ? window.Utils.formatMoney(expAmt) : expAmt.toLocaleString();
+  if (elBal) elBal.textContent = window.Utils ? window.Utils.formatMoney(balAmt) : balAmt.toLocaleString();
   if (elCount) elCount.textContent = (incomeTotalRows || incomeActiveData.length || 0).toLocaleString();
 
   setTimeout(adjustIncKpiFontSizes, 50);
@@ -250,6 +255,7 @@ function renderTableIncome() {
 
     const displayNo = (incomePage - 1) * incomeLimit + idx + 1;
     const subCatDisplay = row.subCategory || row.sub_category || row.accountName || row.account_name || '-';
+    const displayStuId = row.studentId || row.id || '-';
 
     return `
       <tr class="hover:bg-slate-800/30 text-slate-300 ${isPending ? 'bg-amber-500/5' : ''}">
@@ -257,7 +263,7 @@ function renderTableIncome() {
         <td class="font-mono text-xs py-3 px-2">${esc(row.effDate) || '-'}</td>
         <td class="font-mono text-xs py-3 px-2">${esc(row.date) || '-'}</td>
         <td class="font-mono font-bold text-indigo-300 py-3 px-2">${esc(row.fy) || '-'}</td>
-        <td class="font-mono font-bold py-3 px-2">${esc(row.id) || '-'}</td>
+        <td class="font-mono font-bold py-3 px-2">${esc(displayStuId)}</td>
         <td class="font-mono font-bold text-indigo-400 py-3 px-2">${esc(row.fyid) || '-'}</td>
         <td class="font-bold text-slate-100 py-3 px-2 whitespace-nowrap">${esc(row.fyidName) || '-'}</td>
         <td class="py-3 px-2">${esc(row.class) || '-'}</td>
@@ -1096,6 +1102,9 @@ async function openAddModalIncome() {
   const uidEl = document.getElementById('inc-uniqueId');
   if (uidEl) uidEl.value = '';
 
+  const splitChk = document.getElementById('inc-is-split');
+  if (splitChk) splitChk.checked = false;
+
   const today = window.Utils ? window.Utils.getMMTDateString() : new Date().toISOString().slice(0, 10);
   const dateEl = document.getElementById('inc-date');
   if (dateEl) dateEl.value = today;
@@ -1124,7 +1133,7 @@ async function saveIncomeForm(e) {
   if (isIncomeSubmitting) return;
   isIncomeSubmitting = true;
 
-  const isSplit = document.getElementById('inc-is-split')?.checked;
+  const isSplit = Boolean(document.getElementById('inc-is-split')?.checked);
   const fyidShowVal = document.getElementById('inc-fyid-show')?.value;
   const fyidNameVal = document.getElementById('inc-fyidname-show')?.value || '';
 
@@ -1141,20 +1150,41 @@ async function saveIncomeForm(e) {
     return;
   }
 
+  const cashAmount = parseFloat(document.getElementById('inc-cash-amount')?.value || 0);
+  const bankAmount = parseFloat(document.getElementById('inc-bank-amount')?.value || 0);
+  const debit = parseFloat(document.getElementById('inc-debit')?.value || 0);
+  const credit = parseFloat(document.getElementById('inc-credit')?.value || 0);
+
+  if (isSplit && cashAmount <= 0 && bankAmount <= 0) {
+    isIncomeSubmitting = false;
+    if (typeof window.showToast === 'function') {
+      window.showToast("ERROR", "ခွဲပေးချေမှုအတွက် Cash Amount သို့မဟုတ် Bank Amount ထည့်သွင်းပေးပါ။");
+    }
+    return;
+  }
+
+  if (!isSplit && debit <= 0 && credit <= 0) {
+    isIncomeSubmitting = false;
+    if (typeof window.showToast === 'function') {
+      window.showToast("ERROR", "ငွေပမာဏ (Credit သို့မဟုတ် Debit) အနည်းဆုံးတစ်ခု ထည့်သွင်းပေးပါ။");
+    }
+    return;
+  }
+
   const uniqueId = document.getElementById('inc-uniqueId')?.value || '';
   const subCatEl = document.getElementById('inc-sub-category') || document.getElementById('inc-account');
   const subCategory = subCatEl ? subCatEl.value : 'Registration';
   const category = document.getElementById('inc-category')?.value || 'Boarder';
   const coaId = parseInt(document.getElementById('inc-coa-id')?.value || '0', 10);
-  const accountCode = document.getElementById('inc-account-code')?.textContent?.trim() || '';
+  const rawCode = document.getElementById('inc-account-code')?.textContent?.trim() || '';
+  const accountCode = rawCode === 'AUTO' ? '' : rawCode;
   const accountType = document.getElementById('inc-account-type')?.textContent?.trim() || 'REVENUE';
-
-  const debit = parseFloat(document.getElementById('inc-debit')?.value || 0);
-  const credit = parseFloat(document.getElementById('inc-credit')?.value || 0);
+  const stuIdVal = parseInt(document.getElementById('inc-id-search')?.value, 10) || 0;
 
   const payload = {
     uniqueId,
-    id: parseInt(document.getElementById('inc-id-search')?.value, 10) || 0,
+    id: stuIdVal,
+    studentId: stuIdVal,
     date: document.getElementById('inc-date')?.value || '',
     effDate: document.getElementById('inc-effdate')?.value || '',
     fy: document.getElementById('inc-fy')?.value || (window.Utils ? window.Utils.getCurrentAcademicYear() : '2026-2027'),
@@ -1171,8 +1201,8 @@ async function saveIncomeForm(e) {
     method: document.getElementById('inc-method')?.value || 'Cash',
     debit,
     credit,
-    cashAmount: parseFloat(document.getElementById('inc-cash-amount')?.value || 0),
-    bankAmount: parseFloat(document.getElementById('inc-bank-amount')?.value || 0),
+    cashAmount,
+    bankAmount,
     coaId,
     accountCode,
     accountType
@@ -1186,7 +1216,7 @@ async function saveIncomeForm(e) {
     const res = await window.callApi(actionName, payload);
 
     if (res && res.success) {
-      if (typeof window.showToast === 'function') window.showToast("SUCCESS", "ဝင်ငွေစာရင်း သိမ်းဆည်းမှု အောင်မြင်ပါသည်။");
+      if (typeof window.showToast === 'function') window.showToast("SUCCESS", res.message || "ဝင်ငွေစာရင်း သိမ်းဆည်းမှု အောင်မြင်ပါသည်။");
       if (payload.fy) {
         incomeFyFilter = String(payload.fy).replace(/^FY\s*/i, '').trim();
         incomePage = 1;
@@ -1214,6 +1244,10 @@ async function editIncomeEntry(uniqueId) {
 
   document.getElementById('income-modal')?.classList.remove('hidden');
 
+  const splitChk = document.getElementById('inc-is-split');
+  if (splitChk) splitChk.checked = false;
+  toggleSplitPaymentIncome();
+
   const uidEl = document.getElementById('inc-uniqueId');
   if (uidEl) uidEl.value = row.uniqueId || '';
 
@@ -1230,9 +1264,10 @@ async function editIncomeEntry(uniqueId) {
   }
 
   const idSearchEl = document.getElementById('inc-id-search');
-  if (idSearchEl) idSearchEl.value = row.id || '';
+  if (idSearchEl) idSearchEl.value = row.studentId || row.id || '';
 
   await populateDropdownsIncome(row.category || '', row.subCategory || row.sub_category || row.accountName || '');
+  bindIncomeModalLiveEvents();
   await onStudentIdOrFYChangeIncome();
 
   const classEl = document.getElementById('inc-class');
@@ -1283,10 +1318,11 @@ async function deleteIncomeEntry(uniqueId) {
 }
 
 // ------------------------------------------------------------------------------
-// 🖨️ 5. UNIVERSAL A5 DUAL-COPY RECEIPT PRINTER
+// 🖨️ 5. SMART EXECUTIVE DUAL-A5 RECEIPT PRINTER
 // ------------------------------------------------------------------------------
 
 function printInvoice(uniqueId) {
+  const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
   let row = incomeActiveData.find(item => item.uniqueId === uniqueId || item.uniqueid === uniqueId);
 
   if (!row && window.OfflineSync) {
@@ -1304,17 +1340,22 @@ function printInvoice(uniqueId) {
     return;
   }
 
-  const rawFullName = String(row.fyidName || row.name || '').trim();
-  const studentName = rawFullName.replace(/^\[.*?\]\s*/, '').trim() || rawFullName || '-';
-
-  let displayAmount = Number(row.credit || 0);
-  let displayDesc = row.subCategory || row.sub_category || row.accountName || row.category || "Services";
-  const officialVrNo = row.vrNo || '-';
-
-  if (Number(row.debit || 0) > 0) {
-    displayAmount = -Number(row.debit);
-    displayDesc = `${displayDesc} (Refund)`;
+  // Group split-payment siblings (Cash + Bank) onto one clean receipt if present
+  const uidStr = String(row.uniqueId || row.uniqueid || '');
+  let receiptRows = [row];
+  if (/_(CASH|BANK)$/i.test(uidStr) && Array.isArray(incomeActiveData)) {
+    const baseUid = uidStr.replace(/_(CASH|BANK)$/i, '');
+    const siblings = incomeActiveData.filter(item => {
+      const u = String(item.uniqueId || item.uniqueid || '');
+      return u === `${baseUid}_CASH` || u === `${baseUid}_BANK`;
+    });
+    if (siblings.length > 1) {
+      receiptRows = siblings;
+    }
   }
+
+  const rawFullName = String(row.fyidName || row.name || '').trim();
+  const studentName = rawFullName.replace(/^(\[.*?\]|\d{4}-STU-\d+\s*-\s*)/i, '').trim() || rawFullName || '-';
 
   let displayMonth = String(row.my || '-').trim();
   if (/^[A-Za-z]{3}-\d{2}$/.test(displayMonth)) {
@@ -1322,51 +1363,67 @@ function printInvoice(uniqueId) {
     displayMonth = `${mParts[0]}-20${mParts[1]}`;
   }
 
-  const formattedAmount = `${Number(displayAmount).toLocaleString('en-US')} MMK`;
+  let formattedDate = row.date || row.effDate || '';
+  if (formattedDate && formattedDate.includes('-')) {
+    const p = formattedDate.split('-');
+    if (p.length === 3 && p[0].length === 4) formattedDate = `${p[2]}-${p[1]}-${p[0]}`;
+  }
+
+  const vrList = receiptRows.map(r => r.vrNo).filter(Boolean);
+  const officialVrNo = vrList.length > 0 ? Array.from(new Set(vrList)).join(' / ') : '-';
+
+  let netTotal = 0;
+  let hasRefund = false;
+  const lineRowsHtml = receiptRows.map((item) => {
+    const isRef = Number(item.debit || 0) > 0;
+    const amt = isRef ? -Number(item.debit || 0) : Number(item.credit || 0);
+    if (isRef) hasRefund = true;
+    netTotal += amt;
+    const baseDesc = item.subCategory || item.sub_category || item.accountName || item.category || 'Services';
+    const desc = isRef ? `${baseDesc} (Refund)` : baseDesc;
+    const amtStr = `${Number(amt).toLocaleString('en-US')} MMK`;
+    return `
+      <tr>
+        <td style="text-align: left !important; font-weight: 600 !important;">${esc(desc)}</td>
+        <td style="text-align: center !important;">${esc(displayMonth)}</td>
+        <td style="text-align: center !important;">${esc(item.method || '-')}</td>
+        <td style="text-align: right !important; font-family: ui-monospace, monospace !important; font-weight: 700 !important; white-space: nowrap !important;">${amtStr}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const formattedTotal = `${Number(netTotal).toLocaleString('en-US')} MMK`;
+  const cleanRemark = String(row.remark || '').replace(/^\[Split - (Cash|Bank)\]\s*/i, '').trim() || '-';
+  const printedAt = window.Utils?.getMMTFullDateTimeString ? window.Utils.getMMTFullDateTimeString() : new Date().toLocaleString();
+
   const copies = ['received', 'customer'];
-
   copies.forEach(copy => {
-    const nameEl = document.getElementById(`print-${copy}-name`);
-    if (nameEl) nameEl.textContent = studentName;
+    const setById = (suffix, text) => {
+      const el = document.getElementById(`print-${copy}-${suffix}`);
+      if (el) el.textContent = text;
+    };
 
-    const dateEl = document.getElementById(`print-${copy}-date`);
-    if (dateEl) {
-      let rawDate = row.date || row.effDate || '';
-      if (rawDate && rawDate.includes('-')) {
-        const p = rawDate.split('-');
-        if (p.length === 3 && p[0].length === 4) rawDate = `${p[2]}-${p[1]}-${p[0]}`;
-      }
-      dateEl.textContent = rawDate || '-';
+    setById('name', studentName);
+    setById('date', formattedDate || '-');
+    setById('fy', row.fy || '-');
+    setById('class', row.class || '-');
+    setById('category', row.category || '-');
+    setById('id', row.fyid || row.studentId || row.id || '-');
+    setById('vrno', officialVrNo);
+    setById('total', formattedTotal);
+    setById('remark', cleanRemark);
+    setById('printed-at', `Printed: ${printedAt}`);
+
+    const statusEl = document.getElementById(`print-${copy}-status`);
+    if (statusEl) {
+      statusEl.textContent = hasRefund && netTotal <= 0 ? 'REFUND' : 'PAID';
+      statusEl.classList.toggle('is-refund', hasRefund && netTotal <= 0);
     }
-
-    const classVal = row.class || '-';
-    const catVal = row.category || '';
-    const displayClassCat = catVal ? `${classVal} | ${catVal}` : classVal;
-
-    const classEl = document.getElementById(`print-${copy}-class`);
-    if (classEl) classEl.textContent = displayClassCat;
-
-    const idEl = document.getElementById(`print-${copy}-id`);
-    if (idEl) idEl.textContent = row.fyid || row.id || '-';
-
-    const vrEl = document.getElementById(`print-${copy}-vrno`);
-    if (vrEl) vrEl.textContent = officialVrNo;
 
     const bodyEl = document.getElementById(`print-${copy}-table-body`);
     if (bodyEl) {
-      const esc = window.Utils ? window.Utils.escapeHtml : (s => String(s || ''));
-      bodyEl.innerHTML = `
-        <tr style="border: none !important; background: transparent !important;">
-          <td style="padding: 8px 6px !important; text-align: left !important; color: #000000 !important; border: none !important; font-weight: 500 !important;">${esc(displayDesc)}</td>
-          <td style="padding: 8px 6px !important; text-align: center !important; color: #000000 !important; border: none !important; font-weight: 500 !important;">${esc(displayMonth)}</td>
-          <td style="padding: 8px 6px !important; text-align: center !important; color: #000000 !important; border: none !important; font-weight: 500 !important;">${esc(row.method || '-')}</td>
-          <td style="padding: 8px 6px !important; text-align: right !important; color: #000000 !important; border: none !important; font-weight: 500 !important; white-space: nowrap !important;">${formattedAmount}</td>
-        </tr>
-      `;
+      bodyEl.innerHTML = lineRowsHtml;
     }
-
-    const totEl = document.getElementById(`print-${copy}-total`);
-    if (totEl) totEl.textContent = formattedAmount;
   });
 
   document.body.classList.remove('print-mode-payslip');
@@ -1428,7 +1485,7 @@ async function exportToCSVIncome() {
         `${safe(r.effDate || '')},` +
         `${safe(r.date || '')},` +
         `${safe(r.fy || '')},` +
-        `${safe(r.id || '')},` +
+        `${safe(r.studentId || r.id || '')},` +
         `${safe(r.fyid || '')},` +
         `${safe(r.fyidName || '')},` +
         `${safe(r.class || '')},` +
