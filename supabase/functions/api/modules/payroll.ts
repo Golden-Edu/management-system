@@ -1,644 +1,626 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - HR PAYROLL & STAFF DIRECTORY MODULE (POSTGRESQL V2.2)
+ * GOLDEN ERP SYSTEM - HR PAYROLL & STAFF DIRECTORY MODULE (POSTGRESQL V2.3 HARDENED)
  * File: supabase/functions/api/modules/payroll.ts
  */
 
+import { getSqlClient } from "../core/pg-db.ts";
 import {
   getMyanmarDateString,
+  calculateAcademicFyFromDate,
   getMonthYearLabel,
   normalizeFyStr,
   parseAccountingNum,
-  autoDetectGender,
+  generateUniqueId,
   generateVoucherNo,
   generateFyNo,
-  allocateAtomicSeq,
   recalculateLedgerBalances,
-  generateUniqueId
+  getCurrentAcademicYear,
+  autoDetectGender
 } from "../core/utils.ts";
-import { verifyRecordMutationPolicy } from "../core/rbac.ts";
-import { resolveCoaForEntry } from "./coa.ts";
+import { verifyRecordMutationPolicy, can } from "../core/rbac.ts";
 
-function calculateFundDate(joinDateStr: string): string {
-  if (!joinDateStr) return "";
-  const d = new Date(joinDateStr);
-  if (isNaN(d.getTime())) return "";
-  d.setFullYear(d.getFullYear() + 3);
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
+class PayrollBusinessError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PayrollBusinessError";
+  }
 }
 
-export async function getStaffData(db: any, body: any, userSession: any) {
+function safeNum(val: any, fallback = 0): number {
+  const n = parseAccountingNum(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function normalizeGradeKey(gradeStr: any): string {
+  const s = String(gradeStr || "").trim().toUpperCase().replace(/[\s_-]/g, "");
+  if (!s || s === "NON") return "NONE";
+  const m = s.match(/^GRADE([A-L])$/);
+  return m ? `grade_${m[1].toLowerCase()}` : "NONE";
+}
+
+export async function getPayrollSettings(db: any, _body: any = {}) {
   try {
-    const normRole = String(userSession?.role || "Viewer").trim().toLowerCase().replace(/[\s_-]/g, "");
-    if (!["owner", "viewer", "admin", "finance", "hr", "hrstaff"].includes(normRole)) {
-      return { success: false, message: "Staff စာရင်း ကြည့်ရှုခွင့် မရှိပါ။" };
-    }
+    let row = await db.prepare(
+      `SELECT * FROM salary_grade_matrix WHERE id = 1 LIMIT 1`
+    ).first();
 
-    const isPartTime = String(body.category || "").toLowerCase().includes("part");
-    const table = isPartTime ? "staff_parttime" : "staff_fulltime";
-    const searchVal = String(body.searchVal || "").trim();
-    const fromJoinDate = String(body.fromDate || body.fromJoinDate || "").trim();
-    const toJoinDate = String(body.toDate || body.toJoinDate || "").trim();
-    const statusFilter = String(body.status || "").trim().toLowerCase();
-    const isExport = body.isExport === true || body.isExport === "true";
-    const forDropdown = body.forDropdown === true || body.forDropdown === "true";
-
-    const page = Math.max(1, parseInt(body.page || 1, 10) || 1);
-    const maxLimit = isExport ? 5000 : 1000;
-    const defaultLimit = (isExport || forDropdown) ? 1000 : 20;
-    const limit = Math.min(maxLimit, Math.max(1, parseInt(body.limit || defaultLimit, 10) || defaultLimit));
-    const offset = (page - 1) * limit;
-
-    const whereClauses: string[] = [];
-    const params: any[] = [];
-
-    if (searchVal) {
-      whereClauses.push(`(name ILIKE ? OR staff_idname ILIKE ? OR CAST(staff_id AS TEXT) ILIKE ? OR position ILIKE ?)`);
-      const p = `%${searchVal}%`;
-      params.push(p, p, p, p);
-    }
-    if (fromJoinDate) {
-      whereClauses.push(`join_date >= ?`);
-      params.push(fromJoinDate);
-    }
-    if (toJoinDate) {
-      whereClauses.push(`join_date <= ?`);
-      params.push(toJoinDate);
-    }
-    if (statusFilter === "active") {
-      whereClauses.push(`LOWER(COALESCE(status, 'Active')) = 'active' AND COALESCE(resigned_date, '') = ''`);
-    } else if (statusFilter === "inactive") {
-      whereClauses.push(`(LOWER(COALESCE(status, 'Active')) != 'active' OR COALESCE(resigned_date, '') != '')`);
-    }
-
-    const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
-    const netExpr = isPartTime ? `COALESCE(total_salary, 0)` : `COALESCE(total_net_amt, total_salary, 0)`;
-
-    const dataCols = isPartTime
-      ? `id, no, join_date, category, staff_id, name, staff_idname, education, position,
-         total_salary, total_net_amt, resigned_date, status, gender, nrc_no, bank_account, phone_no, email, uniqueid`
-      : `id, no, join_date, category, staff_id, name, staff_idname, education, position,
-         salary_grade, working_days, basic_amt, extra_amt, total_salary, bonus, fund, total_net_amt,
-         resigned_date, status, gender, nrc_no, bank_account, phone_no, email, fund_date, unpaid_bonus, unpaid_fund, uniqueid`;
-
-    const [kpiRow, rowsRes] = await db.batch([
-      db.prepare(`
-        SELECT
-          COUNT(id) as "totalRows",
-          COALESCE(SUM(CASE WHEN LOWER(COALESCE(status, 'Active')) = 'active' AND COALESCE(resigned_date, '') = '' THEN 1 ELSE 0 END), 0) as "activeCount",
-          COALESCE(SUM(CASE WHEN LOWER(COALESCE(status, 'Active')) = 'active' AND COALESCE(resigned_date, '') = '' THEN ${netExpr} ELSE 0 END), 0) as "totalNetAmt",
-          COALESCE(SUM(CASE
-            WHEN LOWER(COALESCE(status, 'Active')) = 'active' AND COALESCE(resigned_date, '') = ''
-             AND (LOWER(TRIM(COALESCE(gender, 'Male'))) IN ('male', 'm', 'ကျား') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'mal%')
-            THEN 1 ELSE 0 END), 0) as "maleCount",
-          COALESCE(SUM(CASE
-            WHEN LOWER(COALESCE(status, 'Active')) = 'active' AND COALESCE(resigned_date, '') = ''
-             AND (LOWER(TRIM(COALESCE(gender, ''))) IN ('female', 'f', 'မ') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%')
-            THEN 1 ELSE 0 END), 0) as "femaleCount"
-        FROM ${table}
-        ${whereSql}
-      `).bind(...params),
-
-      db.prepare(`
-        SELECT ${dataCols}
-        FROM ${table}
-        ${whereSql}
-        ORDER BY id DESC
-        LIMIT ? OFFSET ?
-      `).bind(...params, limit, offset)
-    ]);
-
-    const kpi = kpiRow?.results?.[0] || {};
-    const rawStaffList = rowsRes?.results || [];
-    const canSeeSensitive = ["owner", "admin", "finance", "hr", "hrstaff"].includes(normRole);
-
-    const staffList = rawStaffList.map((item: any) => {
-      const resignedDate = item.resigned_date || "";
-      const isInactive = String(item.status || "").toLowerCase() === "inactive" || Boolean(resignedDate);
-      const finalStatus = isInactive ? "Inactive" : "Active";
-
-      if (!canSeeSensitive) {
-        return {
-          id: item.id, no: item.no, joinDate: item.join_date || "", category: item.category || "",
-          staffId: item.staff_id || "", name: item.name || "", staffIdName: item.staff_idname || "",
-          education: item.education || "", position: item.position || "", status: finalStatus,
-          gender: item.gender || "Male", phoneNo: item.phone_no || "", email: item.email || "",
-          salaryGrade: "***", workingDays: 0, basicAmt: 0, extraAmt: 0, totalSalary: 0,
-          bonus: 0, fund: 0, totalNetAmt: 0, resignedDate, nrcNo: "***", bankAccount: "***",
-          fundDate: "", unpaidBonus: 0, unpaidFund: 0, uniqueId: "***"
-        };
-      }
-
-      return {
-        id: item.id,
-        no: item.no,
-        joinDate: item.join_date || "",
-        category: item.category || "",
-        staffId: item.staff_id || "",
-        name: item.name || "",
-        staffIdName: item.staff_idname || "",
-        education: item.education || "",
-        position: item.position || "",
-        salaryGrade: item.salary_grade || "",
-        workingDays: parseFloat(item.working_days !== undefined ? item.working_days : 26),
-        basicAmt: parseFloat(item.basic_amt || 0),
-        extraAmt: parseFloat(item.extra_amt || 0),
-        totalSalary: parseFloat(item.total_salary || 0),
-        bonus: parseFloat(item.bonus || 0),
-        fund: parseFloat(item.fund || 0),
-        totalNetAmt: parseFloat(item.total_net_amt || 0),
-        resignedDate,
-        status: finalStatus,
-        gender: item.gender || "Male",
-        nrcNo: item.nrc_no || "",
-        bankAccount: item.bank_account || "",
-        phoneNo: item.phone_no || "",
-        email: item.email || "",
-        fundDate: item.fund_date || "",
-        unpaidBonus: parseFloat(item.unpaid_bonus || 0),
-        unpaidFund: parseFloat(item.unpaid_fund || 0),
-        uniqueId: item.uniqueid || `STF_${item.id}`
+    if (!row) {
+      row = {
+        id: 1,
+        grade_a: 500000, grade_b: 450000, grade_c: 400000, grade_d: 350000,
+        grade_e: 300000, grade_f: 280000, grade_g: 260000, grade_h: 240000,
+        grade_i: 220000, grade_j: 200000, grade_k: 180000, grade_l: 160000,
+        bonus_rate: 5, fund_rate: 5, updated_at: new Date().toISOString()
       };
-    });
-
-    return {
-      success: true,
-      data: staffList,
-      totalRows: parseInt(kpi.totalRows || 0, 10),
-      page,
-      limit,
-      stats: {
-        activeCount: parseInt(kpi.activeCount || 0, 10),
-        totalNetAmt: canSeeSensitive ? parseFloat(kpi.totalNetAmt || 0) : 0,
-        maleCount: parseInt(kpi.maleCount || 0, 10),
-        femaleCount: parseInt(kpi.femaleCount || 0, 10)
-      }
-    };
-  } catch (err: any) {
-    console.error("Error in getStaffData:", err);
-    return { success: false, message: "Staff စာရင်း ရယူရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
-  }
-}
-
-export async function saveStaffEntry(db: any, userSession: any, body: any) {
-  try {
-    const isPartTime = String(body.category || "").toLowerCase().includes("part");
-    const table = isPartTime ? "staff_parttime" : "staff_fulltime";
-    const prefix = isPartTime ? "PID" : "FID";
-
-    const isPrivilegedAdmin = ["Owner", "Admin"].includes(userSession?.role || "");
-    const isMigration = isPrivilegedAdmin && Boolean(body.isMigration || body.directImport);
-
-    const uniqueid = body.uniqueId ? String(body.uniqueId).trim() : generateUniqueId("STF");
-
-    const existingCheck = await db.prepare(`SELECT id, staff_id FROM ${table} WHERE uniqueid = ?`).bind(uniqueid).first();
-    if (existingCheck && !body.isUpdate && !isMigration) {
-      return {
-        success: true,
-        message: "ဤဝန်ထမ်းမှတ်တမ်းသည် Database ထဲတွင် ရှိနှင့်ပြီးသား ဖြစ်ပါသည်။ (Duplicate Prevented)",
-        staffId: existingCheck.staff_id,
-        uniqueId: uniqueid
-      };
-    }
-
-    let staffIdNum = parseInt(body.staffId || body.id, 10);
-    if (!staffIdNum || isNaN(staffIdNum)) {
-      staffIdNum = await allocateAtomicSeq(db, `staff_id:${table}`, async () => {
-        const maxRow = await db.prepare(`SELECT MAX(staff_id::INTEGER) as max_id FROM ${table}`).first();
-        return maxRow && maxRow.max_id ? parseInt(maxRow.max_id, 10) : 0;
-      });
-    }
-
-    const paddedId = String(staffIdNum).padStart(3, "0");
-    const staffName = String(body.name || "").trim();
-    const staffIdName = `${prefix} ${paddedId} ${staffName}`;
-
-    const joinDateVal = getMyanmarDateString(body.joinDate);
-    const computedFundDate = body.fundDate || calculateFundDate(joinDateVal);
-
-    const resignedDateVal = String(body.resignedDate || body.resigned_date || "").trim();
-    const computedStatus = resignedDateVal ? "Inactive" : (body.status || "Active");
-    const genderVal = body.gender || autoDetectGender(staffName);
-
-    const assignedNo = (isMigration && body.no) ? parseInt(body.no, 10) : staffIdNum;
-
-    if (isPartTime) {
-      await db.prepare(`
-        INSERT INTO staff_parttime (
-          no, join_date, category, staff_id, name, staff_idname, education, position,
-          total_salary, total_net_amt, resigned_date, status, gender, nrc_no,
-          bank_account, phone_no, email, created_by, created_at, uniqueid
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)
-        ON CONFLICT (uniqueid) DO UPDATE SET
-          join_date = EXCLUDED.join_date, name = EXCLUDED.name, staff_idname = EXCLUDED.staff_idname,
-          education = EXCLUDED.education, position = EXCLUDED.position,
-          total_salary = EXCLUDED.total_salary, total_net_amt = EXCLUDED.total_net_amt,
-          resigned_date = EXCLUDED.resigned_date, status = EXCLUDED.status,
-          gender = EXCLUDED.gender, nrc_no = EXCLUDED.nrc_no, bank_account = EXCLUDED.bank_account,
-          phone_no = EXCLUDED.phone_no, email = EXCLUDED.email
-      `).bind(
-        assignedNo, joinDateVal, "Part Time", staffIdNum, staffName, staffIdName,
-        body.education || "", body.position || "",
-        parseAccountingNum(body.totalSalary), parseAccountingNum(body.totalNetAmt),
-        resignedDateVal, computedStatus, genderVal, body.nrcNo || "", body.bankAccount || "",
-        body.phoneNo || "", body.email || "", userSession?.name || "Admin", uniqueid
-      ).run();
-    } else {
-      await db.prepare(`
-        INSERT INTO staff_fulltime (
-          no, join_date, category, staff_id, name, staff_idname, education, position,
-          salary_grade, working_days, basic_amt, extra_amt, total_salary, bonus, fund,
-          total_net_amt, resigned_date, status, gender, nrc_no, bank_account, phone_no,
-          email, fund_date, unpaid_bonus, unpaid_fund, created_by, created_at, uniqueid
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)
-        ON CONFLICT (uniqueid) DO UPDATE SET
-          join_date = EXCLUDED.join_date, name = EXCLUDED.name, staff_idname = EXCLUDED.staff_idname,
-          education = EXCLUDED.education, position = EXCLUDED.position,
-          salary_grade = EXCLUDED.salary_grade, working_days = EXCLUDED.working_days,
-          basic_amt = EXCLUDED.basic_amt, extra_amt = EXCLUDED.extra_amt,
-          total_salary = EXCLUDED.total_salary, bonus = EXCLUDED.bonus, fund = EXCLUDED.fund,
-          total_net_amt = EXCLUDED.total_net_amt, resigned_date = EXCLUDED.resigned_date,
-          status = EXCLUDED.status, gender = EXCLUDED.gender, nrc_no = EXCLUDED.nrc_no,
-          bank_account = EXCLUDED.bank_account, phone_no = EXCLUDED.phone_no, email = EXCLUDED.email,
-          fund_date = EXCLUDED.fund_date, unpaid_bonus = EXCLUDED.unpaid_bonus, unpaid_fund = EXCLUDED.unpaid_fund
-      `).bind(
-        assignedNo, joinDateVal, "Full Time", staffIdNum, staffName, staffIdName,
-        body.education || "", body.position || "", body.salaryGrade || "",
-        parseFloat(body.workingDays || 26),
-        parseAccountingNum(body.basicAmt), parseAccountingNum(body.extraAmt),
-        parseAccountingNum(body.totalSalary), parseAccountingNum(body.bonus),
-        parseAccountingNum(body.fund), parseAccountingNum(body.totalNetAmt),
-        resignedDateVal, computedStatus, genderVal, body.nrcNo || "", body.bankAccount || "",
-        body.phoneNo || "", body.email || "", computedFundDate,
-        parseAccountingNum(body.unpaidBonus), parseAccountingNum(body.unpaidFund),
-        userSession?.name || "Admin", uniqueid
-      ).run();
-    }
-
-    return {
-      success: true,
-      message: "ဝန်ထမ်း မှတ်တမ်းသစ် အောင်မြင်စွာ သိမ်းဆည်းပြီးပါပြီ။",
-      staffId: staffIdNum,
-      staffIdName,
-      uniqueId: uniqueid
-    };
-  } catch (err: any) {
-    console.error("Error in saveStaffEntry:", err);
-    return { success: false, message: "ဝန်ထမ်း မှတ်တမ်း သိမ်းဆည်းရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
-  }
-}
-
-export async function updateStaffEntry(db: any, userSession: any, body: any) {
-  try {
-    const normRole = String(userSession?.role || "Viewer").trim().toLowerCase().replace(/[\s_-]/g, "");
-    if (!["admin", "finance", "hr", "hrstaff"].includes(normRole)) {
-      return { success: false, message: "ဝန်ထမ်းမှတ်တမ်း ပြင်ဆင်ခွင့် မရှိပါ။" };
-    }
-
-    const uniqueid = body.uniqueId || body.uniqueid;
-    if (!uniqueid) return { success: false, message: "Unique ID မပါဝင်ပါ။" };
-
-    const isPartTime = String(body.category || "").toLowerCase().includes("part");
-    const table = isPartTime ? "staff_parttime" : "staff_fulltime";
-    const prefix = isPartTime ? "PID" : "FID";
-
-    const existing = isPartTime
-      ? await db.prepare(`SELECT id, staff_id, join_date, created_at FROM staff_parttime WHERE uniqueid = ?`).bind(uniqueid).first()
-      : await db.prepare(`SELECT id, staff_id, bonus, fund, unpaid_bonus, unpaid_fund, join_date, created_at FROM staff_fulltime WHERE uniqueid = ?`).bind(uniqueid).first();
-
-    if (!existing) return { success: false, message: "ပြင်ဆင်မည့် ဝန်ထမ်းမှတ်တမ်း ရှာမတွေ့ပါ။" };
-
-    const recordDate = existing.created_at ? String(existing.created_at).slice(0, 10) : (existing.join_date || null);
-    const policy = verifyRecordMutationPolicy(userSession, recordDate, true);
-    if (!policy.allowed) return { success: false, message: policy.message };
-
-    const staffIdNum = parseInt(body.staffId || body.id, 10) || existing.staff_id || 1;
-    const paddedId = String(staffIdNum).padStart(3, "0");
-    const staffName = String(body.name || "").trim();
-    const staffIdName = `${prefix} ${paddedId} ${staffName}`;
-
-    const joinDateVal = getMyanmarDateString(body.joinDate || existing.join_date);
-    const computedFundDate = body.fundDate || calculateFundDate(joinDateVal);
-
-    const resignedDateVal = String(body.resignedDate || body.resigned_date || "").trim();
-    const computedStatus = resignedDateVal ? "Inactive" : (body.status || "Active");
-    const genderVal = body.gender || autoDetectGender(staffName);
-
-    if (isPartTime) {
-      await db.prepare(`UPDATE staff_parttime SET
-        join_date = ?, category = ?, staff_id = ?, name = ?, staff_idname = ?,
-        education = ?, position = ?, total_salary = ?, total_net_amt = ?,
-        resigned_date = ?, status = ?, gender = ?, nrc_no = ?, bank_account = ?,
-        phone_no = ?, email = ?
-        WHERE uniqueid = ?`).bind(
-        joinDateVal, "Part Time", staffIdNum, staffName, staffIdName,
-        body.education || "", body.position || "",
-        parseAccountingNum(body.totalSalary), parseAccountingNum(body.totalNetAmt),
-        resignedDateVal, computedStatus, genderVal, body.nrcNo || "", body.bankAccount || "",
-        body.phoneNo || "", body.email || "", uniqueid
-      ).run();
-    } else {
-      const finalUnpaidBonus = parseFloat(existing.unpaid_bonus || 0);
-      const finalUnpaidFund = parseFloat(existing.unpaid_fund || 0);
-
-      let finalBonus = parseAccountingNum(body.bonus);
-      if (finalBonus === 0 && parseFloat(existing.bonus || 0) > 0 && !resignedDateVal) {
-        finalBonus = parseFloat(existing.bonus || 0);
-      }
-
-      let finalFund = parseAccountingNum(body.fund);
-      if (finalFund === 0 && parseFloat(existing.fund || 0) > 0 && !resignedDateVal) {
-        finalFund = parseFloat(existing.fund || 0);
-      }
-
-      await db.prepare(`UPDATE staff_fulltime SET
-        join_date = ?, category = ?, staff_id = ?, name = ?, staff_idname = ?,
-        education = ?, position = ?, salary_grade = ?, working_days = ?,
-        basic_amt = ?, extra_amt = ?, total_salary = ?, bonus = ?, fund = ?,
-        total_net_amt = ?, resigned_date = ?, status = ?, gender = ?, nrc_no = ?,
-        bank_account = ?, phone_no = ?, email = ?, fund_date = ?, unpaid_bonus = ?, unpaid_fund = ?
-        WHERE uniqueid = ?`).bind(
-        joinDateVal, "Full Time", staffIdNum, staffName, staffIdName,
-        body.education || "", body.position || "", body.salaryGrade || "",
-        parseFloat(body.workingDays || 26),
-        parseAccountingNum(body.basicAmt), parseAccountingNum(body.extraAmt),
-        parseAccountingNum(body.totalSalary), finalBonus, finalFund,
-        parseAccountingNum(body.totalNetAmt), resignedDateVal, computedStatus, genderVal,
-        body.nrcNo || "", body.bankAccount || "", body.phoneNo || "", body.email || "",
-        computedFundDate, finalUnpaidBonus, finalUnpaidFund, uniqueid
-      ).run();
-    }
-
-    return { success: true, message: "ဝန်ထမ်း မှတ်တမ်း အောင်မြင်စွာ ပြင်ဆင်ပြီးပါပြီ။" };
-  } catch (err: any) {
-    console.error("Error in updateStaffEntry:", err);
-    return { success: false, message: "ဝန်ထမ်း မှတ်တမ်း ပြင်ဆင်ရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
-  }
-}
-
-export async function deleteStaffEntry(db: any, userSession: any, body: any) {
-  try {
-    const normRole = String(userSession?.role || "Viewer").trim().toLowerCase().replace(/[\s_-]/g, "");
-    if (!["admin", "finance", "hr", "hrstaff"].includes(normRole)) {
-      return { success: false, message: "ဝန်ထမ်းမှတ်တမ်း ဖျက်သိမ်းခွင့် မရှိပါ။" };
-    }
-
-    const uniqueid = body.uniqueId || body.uniqueid;
-    if (!uniqueid) return { success: false, message: "Unique ID မပါဝင်ပါ။" };
-
-    const isPartTime = String(body.category || "").toLowerCase().includes("part");
-    const table = isPartTime ? "staff_parttime" : "staff_fulltime";
-
-    const existing = await db.prepare(
-      `SELECT id, join_date, created_at FROM ${table} WHERE uniqueid = ?`
-    ).bind(uniqueid).first();
-
-    if (!existing) return { success: false, message: "ဖျက်သိမ်းမည့် ဝန်ထမ်းမှတ်တမ်း ရှာမတွေ့ပါ။" };
-
-    const recordDate = existing.created_at ? String(existing.created_at).slice(0, 10) : existing.join_date;
-    const policy = verifyRecordMutationPolicy(userSession, recordDate, true);
-    if (!policy.allowed) return { success: false, message: policy.message };
-
-    await db.prepare(`DELETE FROM ${table} WHERE uniqueid = ?`).bind(uniqueid).run();
-    return { success: true, message: "ဝန်ထမ်း မှတ်တမ်း အောင်မြင်စွာ ဖျက်သိမ်းပြီးပါပြီ။" };
-  } catch (err: any) {
-    console.error("Error in deleteStaffEntry:", err);
-    return { success: false, message: "ဝန်ထမ်း မှတ်တမ်း ဖျက်သိမ်းရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
-  }
-}
-
-export async function saveHrPayrollForm(db: any, userSession: any, body: any) {
-  try {
-    const isPrivilegedAdmin = ["Owner", "Admin"].includes(userSession?.role || "");
-    const isMigration = isPrivilegedAdmin && Boolean(body.isMigration || body.directImport);
-
-    const uniqueid = body.uniqueId ? String(body.uniqueId).trim() : generateUniqueId("SAL");
-
-    const existingCheck = await db.prepare("SELECT id, vr_no FROM payroll WHERE uniqueid = ?").bind(uniqueid).first();
-    if (existingCheck && !body.isUpdate && !isMigration) {
-      return {
-        success: true,
-        message: "ဤ HR Payroll စာရင်းသည် Database ထဲတွင် ရှိနှင့်ပြီးသား ဖြစ်ပါသည်။ (Duplicate Prevented)",
-        uniqueId: uniqueid,
-        vrNo: existingCheck.vr_no || body.vrNo || ""
-      };
-    }
-
-    const dateStr = getMyanmarDateString(body.date);
-    const myVal = getMonthYearLabel(dateStr);
-    const fy = normalizeFyStr(body.fy, dateStr);
-
-    const debitVal = parseAccountingNum(body.debit);
-    const creditVal = parseAccountingNum(body.credit);
-
-    const coa = await resolveCoaForEntry(db, {
-      coaId: body.coaId ?? body.coa_id,
-      accountCode: body.accountCode ?? body.account_code,
-      accountType: body.accountType ?? body.account_type,
-      category: body.category || "Full Time Salary",
-      subCategory: body.subCategory ?? body.sub_category ?? "",
-      bookScope: "PAYROLL",
-      uniqueId: uniqueid,
-      debit: debitVal,
-      credit: creditVal
-    });
-
-    const category = coa.category || "Full Time Salary";
-    const rawStaffId = String(body.staffId || "").trim();
-    const isNonStaffCategory = ["Bank Interest", "Other", "Opening", "Closing", "Transfer"].includes(category);
-
-    let dbStaffId = "Normal";
-    let targetStaffId: number | null = null;
-
-    if (!isNonStaffCategory && rawStaffId && rawStaffId.toLowerCase() !== "normal") {
-      const numMatch = rawStaffId.match(/\d+/);
-      targetStaffId = numMatch ? parseInt(numMatch[0], 10) : null;
-      const isPartTime = category.toLowerCase().includes("part time");
-      const prefix = isPartTime ? "PID" : "FID";
-      dbStaffId = targetStaffId ? `${prefix} ${String(targetStaffId).padStart(3, "0")}` : rawStaffId;
-    }
-
-    const isTempVr = !body.vrNo || body.isOfflineTempVr || String(body.vrNo).startsWith("TEMP-") || String(body.vrNo).startsWith("OFF-");
-    const vrNoVal = (!isTempVr && body.vrNo)
-      ? body.vrNo
-      : await generateVoucherNo(db, "payroll", "SAL", dateStr);
-
-    const newNo = (isMigration && body.no) ? parseInt(body.no, 10) : await generateFyNo(db, "payroll", fy);
-
-    const catLower = String(category || "").toLowerCase();
-    const isPartTimeCat = catLower.includes("part time");
-    const isFullTimeCat = catLower.includes("full time") && !isPartTimeCat;
-
-    let dbUnpaidBonus = 0;
-    let dbUnpaidFund = 0;
-    let staffRow: any = null;
-
-    if (!isMigration && isFullTimeCat && !isNonStaffCategory && targetStaffId) {
-      staffRow = await db.prepare(
-        "SELECT id, unpaid_bonus, unpaid_fund, bonus, fund FROM staff_fulltime WHERE staff_id = ? LIMIT 1"
-      ).bind(targetStaffId).first();
-    }
-
-    if (isFullTimeCat && !isNonStaffCategory) {
-      if (catLower.includes("salary")) {
-        const reqBonus = body.unpaidBonus !== undefined
-          ? Math.abs(parseAccountingNum(body.unpaidBonus))
-          : parseFloat(staffRow?.bonus || 0);
-        const reqFund = body.unpaidFund !== undefined
-          ? Math.abs(parseAccountingNum(body.unpaidFund))
-          : parseFloat(staffRow?.fund || 0);
-        dbUnpaidBonus = reqBonus;
-        dbUnpaidFund = reqFund;
-      } else if (catLower.includes("bonus")) {
-        if (!isMigration && staffRow && creditVal > parseFloat(staffRow.unpaid_bonus || 0)) {
-          return {
-            success: false,
-            message: `ဝန်ထမ်းတွင် ထုတ်ယူနိုင်သော Unpaid Bonus လက်ကျန် (${parseFloat(staffRow.unpaid_bonus || 0).toLocaleString("en-US")} MMK) သာ ရှိပါသည်။`
-          };
-        }
-        dbUnpaidBonus = creditVal > 0 ? -Math.abs(creditVal) : 0;
-      } else if (catLower.includes("fund")) {
-        if (!isMigration && staffRow && creditVal > parseFloat(staffRow.unpaid_fund || 0)) {
-          return {
-            success: false,
-            message: `ဝန်ထမ်းတွင် ထုတ်ယူနိုင်သော Unpaid Fund လက်ကျန် (${parseFloat(staffRow.unpaid_fund || 0).toLocaleString("en-US")} MMK) သာ ရှိပါသည်။`
-          };
-        }
-        dbUnpaidFund = creditVal > 0 ? -Math.abs(creditVal) : 0;
-      }
-    }
-
-    const upsertClause = isMigration
-      ? `ON CONFLICT (uniqueid) DO UPDATE SET
-          date = EXCLUDED.date, category = EXCLUDED.category, sub_category = EXCLUDED.sub_category,
-          staff_id = EXCLUDED.staff_id, description = EXCLUDED.description, method = EXCLUDED.method,
-          debit = EXCLUDED.debit, credit = EXCLUDED.credit, unpaid_bonus = EXCLUDED.unpaid_bonus,
-          unpaid_fund = EXCLUDED.unpaid_fund, transfer = EXCLUDED.transfer, vr_no = EXCLUDED.vr_no,
-          my = EXCLUDED.my, fy = EXCLUDED.fy, coa_id = EXCLUDED.coa_id,
-          account_code = EXCLUDED.account_code, account_type = EXCLUDED.account_type`
-      : "";
-
-    const expenseStmt = db.prepare(`
-      INSERT INTO payroll (
-        no, date, category, sub_category, staff_id, description, method, debit, credit, balances,
-        unpaid_bonus, unpaid_fund, transfer, vr_no, my, fy, book_name,
-        created_by, created_at, uniqueid, coa_id, account_code, account_type
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)
-      ${upsertClause}
-    `).bind(
-      newNo, dateStr, category, coa.subCategory, dbStaffId, body.description || "",
-      body.method || "Cash", debitVal, creditVal, dbUnpaidBonus, dbUnpaidFund,
-      body.transfer || "", vrNoVal, myVal, fy, "HR Payroll Exp Book",
-      userSession?.name || "Admin", uniqueid,
-      coa.coaId, coa.accountCode, coa.accountType
-    );
-
-    const batchStatements = [expenseStmt];
-
-    if (!isMigration && staffRow && (dbUnpaidBonus !== 0 || dbUnpaidFund !== 0)) {
-      batchStatements.push(
-        db.prepare(`
-          UPDATE staff_fulltime
-          SET unpaid_bonus = GREATEST(0, COALESCE(unpaid_bonus, 0) + ?),
-              unpaid_fund = GREATEST(0, COALESCE(unpaid_fund, 0) + ?)
-          WHERE id = ?
-        `).bind(dbUnpaidBonus, dbUnpaidFund, staffRow.id)
-      );
-    }
-
-    await db.batch(batchStatements);
-    await recalculateLedgerBalances(db, "payroll", fy, dateStr, { fromNo: newNo });
-
-    return {
-      success: true,
-      message: "HR Payroll စာရင်းသစ် အောင်မြင်စွာ သိမ်းဆည်းပြီး ဝန်ထမ်း Balance အား Update ပြုလုပ်ပြီးပါပြီ။",
-      uniqueId: uniqueid,
-      vrNo: vrNoVal,
-      accountCode: coa.accountCode
-    };
-  } catch (err: any) {
-    console.error("Error in saveHrPayrollForm:", err);
-    return { success: false, message: "HR Payroll သိမ်းဆည်းရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
-  }
-}
-
-export async function getPayrollSettings(db: any, _body: any) {
-  try {
-    let matrix = await db.prepare(`
-      SELECT id, grade_a, grade_b, grade_c, grade_d, grade_e, grade_f, grade_g,
-             grade_h, grade_i, grade_j, grade_k, grade_l, bonus_rate, fund_rate
-      FROM salary_grade_matrix WHERE id = 1
-    `).first();
-
-    if (!matrix) {
-      await db.prepare(`
-        INSERT INTO salary_grade_matrix (
-          id, grade_a, grade_b, grade_c, grade_d, grade_e, grade_f, grade_g, grade_h,
-          grade_i, grade_j, grade_k, grade_l, bonus_rate, fund_rate, updated_at
-        ) VALUES (1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.05, NOW())
-        ON CONFLICT (id) DO NOTHING
-      `).run();
-
-      matrix = await db.prepare(`
-        SELECT id, grade_a, grade_b, grade_c, grade_d, grade_e, grade_f, grade_g,
-               grade_h, grade_i, grade_j, grade_k, grade_l, bonus_rate, fund_rate
-        FROM salary_grade_matrix WHERE id = 1
-      `).first();
-    }
-
-    return { success: true, data: matrix || {} };
-  } catch (err: any) {
-    console.error("Error in getPayrollSettings:", err);
-    return { success: false, message: "Salary Grade Matrix ရယူ၍ မရပါ: " + err.message };
-  }
-}
-
-export async function updatePayrollSettings(db: any, _userSession: any, body: any) {
-  try {
-    const existing = await db.prepare("SELECT id FROM salary_grade_matrix WHERE id = 1").first();
-    const vals = [
-      parseAccountingNum(body.gradeA ?? body["grade-A"]),
-      parseAccountingNum(body.gradeB ?? body["grade-B"]),
-      parseAccountingNum(body.gradeC ?? body["grade-C"]),
-      parseAccountingNum(body.gradeD ?? body["grade-D"]),
-      parseAccountingNum(body.gradeE ?? body["grade-E"]),
-      parseAccountingNum(body.gradeF ?? body["grade-F"]),
-      parseAccountingNum(body.gradeG ?? body["grade-G"]),
-      parseAccountingNum(body.gradeH ?? body["grade-H"]),
-      parseAccountingNum(body.gradeI ?? body["grade-I"]),
-      parseAccountingNum(body.gradeJ ?? body["grade-J"]),
-      parseAccountingNum(body.gradeK ?? body["grade-K"]),
-      parseAccountingNum(body.gradeL ?? body["grade-L"]),
-      parseFloat(body.bonusRate ?? body.bonus ?? 0) || 0,
-      parseFloat(body.fundRate ?? body.fund ?? 0.05) || 0.05
-    ];
-
-    if (existing) {
-      await db.prepare(`
-        UPDATE salary_grade_matrix SET
-          grade_a = ?, grade_b = ?, grade_c = ?, grade_d = ?, grade_e = ?, grade_f = ?,
-          grade_g = ?, grade_h = ?, grade_i = ?, grade_j = ?, grade_k = ?, grade_l = ?,
-          bonus_rate = ?, fund_rate = ?, updated_at = NOW()
-        WHERE id = 1
-      `).bind(...vals).run();
-    } else {
       await db.prepare(`
         INSERT INTO salary_grade_matrix (
           id, grade_a, grade_b, grade_c, grade_d, grade_e, grade_f, grade_g,
           grade_h, grade_i, grade_j, grade_k, grade_l, bonus_rate, fund_rate, updated_at
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-      `).bind(...vals).run();
+        ) VALUES (1, 500000, 450000, 400000, 350000, 300000, 280000, 260000, 240000, 220000, 200000, 180000, 160000, 5, 5, NOW())
+        ON CONFLICT (id) DO NOTHING
+      `).run();
     }
 
     return {
       success: true,
-      message: "Salary Grade Matrix နှုန်းထားများကို Supabase Database ထဲသို့ အောင်မြင်စွာ သိမ်းဆည်းပြီးပါပြီ။"
+      data: {
+        id: row.id,
+        gradeA: parseFloat(row.grade_a || 0),
+        gradeB: parseFloat(row.grade_b || 0),
+        gradeC: parseFloat(row.grade_c || 0),
+        gradeD: parseFloat(row.grade_d || 0),
+        gradeE: parseFloat(row.grade_e || 0),
+        gradeF: parseFloat(row.grade_f || 0),
+        gradeG: parseFloat(row.grade_g || 0),
+        gradeH: parseFloat(row.grade_h || 0),
+        gradeI: parseFloat(row.grade_i || 0),
+        gradeJ: parseFloat(row.grade_j || 0),
+        gradeK: parseFloat(row.grade_k || 0),
+        gradeL: parseFloat(row.grade_l || 0),
+        bonusRate: parseFloat(row.bonus_rate || 5),
+        fundRate: parseFloat(row.fund_rate || 5),
+        updatedAt: row.updated_at || ""
+      }
     };
   } catch (err: any) {
-    console.error("Error in updatePayrollSettings:", err);
-    return { success: false, message: "Salary Grade Matrix သိမ်းဆည်းရာတွင် အမှားအယွင်း ဖြစ်ပေါ်ပါသည်: " + err.message };
+    return { success: false, message: err.message };
+  }
+}
+
+export async function updatePayrollSettings(db: any, _session: any, body: any = {}) {
+  try {
+    const gradeA = Math.max(0, safeNum(body.gradeA));
+    const gradeB = Math.max(0, safeNum(body.gradeB));
+    const gradeC = Math.max(0, safeNum(body.gradeC));
+    const gradeD = Math.max(0, safeNum(body.gradeD));
+    const gradeE = Math.max(0, safeNum(body.gradeE));
+    const gradeF = Math.max(0, safeNum(body.gradeF));
+    const gradeG = Math.max(0, safeNum(body.gradeG));
+    const gradeH = Math.max(0, safeNum(body.gradeH));
+    const gradeI = Math.max(0, safeNum(body.gradeI));
+    const gradeJ = Math.max(0, safeNum(body.gradeJ));
+    const gradeK = Math.max(0, safeNum(body.gradeK));
+    const gradeL = Math.max(0, safeNum(body.gradeL));
+    const bonusRate = Math.max(0, Math.min(100, safeNum(body.bonusRate, 5)));
+    const fundRate = Math.max(0, Math.min(100, safeNum(body.fundRate, 5)));
+
+    await db.prepare(`
+      INSERT INTO salary_grade_matrix (
+        id, grade_a, grade_b, grade_c, grade_d, grade_e, grade_f, grade_g,
+        grade_h, grade_i, grade_j, grade_k, grade_l, bonus_rate, fund_rate, updated_at
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+      ON CONFLICT (id) DO UPDATE SET
+        grade_a = EXCLUDED.grade_a,
+        grade_b = EXCLUDED.grade_b,
+        grade_c = EXCLUDED.grade_c,
+        grade_d = EXCLUDED.grade_d,
+        grade_e = EXCLUDED.grade_e,
+        grade_f = EXCLUDED.grade_f,
+        grade_g = EXCLUDED.grade_g,
+        grade_h = EXCLUDED.grade_h,
+        grade_i = EXCLUDED.grade_i,
+        grade_j = EXCLUDED.grade_j,
+        grade_k = EXCLUDED.grade_k,
+        grade_l = EXCLUDED.grade_l,
+        bonus_rate = EXCLUDED.bonus_rate,
+        fund_rate = EXCLUDED.fund_rate,
+        updated_at = NOW()
+    `).bind(
+      gradeA, gradeB, gradeC, gradeD, gradeE, gradeF,
+      gradeG, gradeH, gradeI, gradeJ, gradeK, gradeL,
+      bonusRate, fundRate
+    ).run();
+
+    return {
+      success: true,
+      message: "Salary Grade Matrix နှုန်းထားများကို အောင်မြင်စွာ သိမ်းဆည်းပြီးပါပြီ။"
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message };
+  }
+}
+
+export async function getStaffData(db: any, body: any = {}, session: any = null) {
+  try {
+    const isFullTime = String(body.category || "Full Time").toLowerCase().includes("full");
+    const tableName = isFullTime ? "staff_fulltime" : "staff_parttime";
+
+    const forDropdown = body.forDropdown === true || body.forDropdown === "true";
+    if (forDropdown) {
+      const res = await db.prepare(`
+        SELECT staff_id, name, staff_idname, position, category, status
+        FROM ${tableName}
+        WHERE status = 'Active' OR status IS NULL
+        ORDER BY staff_id ASC
+      `).all();
+
+      const compact = (res.results || []).map((r: any) => ({
+        staffId: parseInt(r.staff_id, 10),
+        id: parseInt(r.staff_id, 10),
+        name: r.name || "",
+        staffIdName: r.staff_idname || `[${isFullTime ? "FID" : "PID"}-${String(r.staff_id).padStart(3, "0")}] ${r.name}`,
+        position: r.position || "",
+        category: r.category || (isFullTime ? "Full Time" : "Part Time")
+      }));
+      return { success: true, data: compact };
+    }
+
+    const isExport = body.isExport === true || body.isExport === "true";
+    const page = Math.max(1, parseInt(body.page || 1, 10));
+    const limit = isExport
+      ? 5000
+      : Math.min(200, Math.max(1, parseInt(body.limit || 20, 10)));
+    const offset = (page - 1) * limit;
+
+    const searchVal = String(body.searchVal || "").trim();
+    const statusFilter = String(body.status || "ALL").trim();
+
+    const whereClauses: string[] = [];
+    const params: any[] = [];
+
+    if (statusFilter && statusFilter.toUpperCase() !== "ALL") {
+      whereClauses.push(`status = ?`);
+      params.push(statusFilter);
+    }
+
+    if (searchVal) {
+      const numMatch = searchVal.match(/^\s*(?:[FP]ID\s*[-:\s]*)?(\d+)\s*$/i);
+      if (numMatch) {
+        whereClauses.push(`(staff_id = ? OR name ILIKE ? OR staff_idname ILIKE ?)`);
+        const sid = parseInt(numMatch[1], 10);
+        const pad3 = String(sid).padStart(3, "0");
+        params.push(sid, `%${pad3}%`, `%${pad3}%`);
+      } else {
+        const p = `%${searchVal}%`;
+        whereClauses.push(`(name ILIKE ? OR staff_idname ILIKE ? OR position ILIKE ? OR phone_no ILIKE ?)`);
+        params.push(p, p, p, p);
+      }
+    }
+
+    const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+
+    const [rowsRes, countRes] = await Promise.all([
+      db.prepare(`
+        SELECT * FROM ${tableName}
+        ${whereSql}
+        ORDER BY staff_id ASC
+        LIMIT ? OFFSET ?
+      `).bind(...params, limit, offset).all(),
+      db.prepare(`SELECT COUNT(id) as c FROM ${tableName} ${whereSql}`).bind(...params).first()
+    ]);
+
+    const rows = (rowsRes.results || []).map((r: any) => {
+      const prefix = isFullTime ? "FID" : "PID";
+      const sid = parseInt(r.staff_id, 10);
+      const padId = `${prefix}-${String(sid).padStart(3, "0")}`;
+      const baseObj = {
+        id: sid,
+        staffId: sid,
+        staffIdFormatted: padId,
+        joinDate: r.join_date || "",
+        category: r.category || (isFullTime ? "Full Time" : "Part Time"),
+        name: r.name || "",
+        staffIdName: r.staff_idname || `[${padId}] ${r.name}`,
+        education: r.education || "-",
+        position: r.position || "-",
+        totalSalary: parseFloat(r.total_salary || 0),
+        totalNetAmt: parseFloat(r.total_net_amt || 0),
+        resignedDate: r.resigned_date || "-",
+        status: r.status || "Active",
+        gender: r.gender || "Male",
+        nrcNo: r.nrc_no || "-",
+        bankAccount: r.bank_account || "-",
+        phoneNo: r.phone_no || "-",
+        email: r.email || "-",
+        uniqueId: r.uniqueid
+      };
+
+      if (isFullTime) {
+        return {
+          ...baseObj,
+          salaryGrade: r.salary_grade || "-",
+          workingDays: parseFloat(r.working_days || 0),
+          basicAmt: parseFloat(r.basic_amt || 0),
+          extraAmt: parseFloat(r.extra_amt || 0),
+          bonus: parseFloat(r.bonus || 0),
+          fund: parseFloat(r.fund || 0),
+          fundDate: r.fund_date || "-",
+          unpaidBonus: parseFloat(r.unpaid_bonus || 0),
+          unpaidFund: parseFloat(r.unpaid_fund || 0)
+        };
+      }
+      return baseObj;
+    });
+
+    const totalRows = parseInt(countRes?.c || rows.length, 10);
+    return {
+      success: true,
+      category: isFullTime ? "Full Time" : "Part Time",
+      data: rows,
+      totalRows,
+      page,
+      limit
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message };
+  }
+}
+
+export async function saveStaffEntry(db: any, session: any, body: any = {}) {
+  try {
+    const isFullTime = String(body.category || "Full Time").toLowerCase().includes("full");
+    const tableName = isFullTime ? "staff_fulltime" : "staff_parttime";
+    const prefix = isFullTime ? "FID" : "PID";
+
+    const name = String(body.name || "").trim();
+    if (!name) return { success: false, message: "ဝန်ထမ်းအမည် ထည့်သွင်းပေးပါ။" };
+
+    const joinDate = getMyanmarDateString(body.joinDate);
+    const position = String(body.position || "General").trim();
+    const education = String(body.education || "Degree").trim();
+    const gender = body.gender || autoDetectGender(name);
+    const status = body.status || "Active";
+    const uniqueId = body.uniqueId || generateUniqueId(prefix);
+
+    let calculatedTotalSalary = 0;
+    let calculatedTotalNet = 0;
+    let basicAmt = 0;
+    let extraAmt = 0;
+    let bonus = 0;
+    let fund = 0;
+    let salaryGrade = "Non";
+    let workingDays = 30;
+
+    if (isFullTime) {
+      salaryGrade = String(body.salaryGrade || "Non").trim();
+      const settings = (await getPayrollSettings(db)).data || {};
+      const gradeKey = normalizeGradeKey(salaryGrade);
+
+      let gradeDefaultBasic = 0;
+      if (gradeKey !== "NONE" && settings[gradeKey] !== undefined) {
+        gradeDefaultBasic = parseFloat(settings[gradeKey] || 0);
+      }
+
+      basicAmt = body.basicAmt !== undefined ? safeNum(body.basicAmt) : gradeDefaultBasic;
+      extraAmt = safeNum(body.extraAmt, 0);
+      workingDays = safeNum(body.workingDays, 30);
+      calculatedTotalSalary = basicAmt + extraAmt;
+
+      const bonusRate = parseFloat(settings.bonusRate ?? 5) / 100;
+      const fundRate = parseFloat(settings.fundRate ?? 5) / 100;
+      bonus = Math.round(calculatedTotalSalary * bonusRate);
+      fund = Math.round(calculatedTotalSalary * fundRate);
+      calculatedTotalNet = calculatedTotalSalary - fund;
+    } else {
+      calculatedTotalSalary = safeNum(body.totalSalary, 0);
+      calculatedTotalNet = safeNum(body.totalNetAmt, calculatedTotalSalary);
+    }
+
+    const sql = getSqlClient();
+    const result = await sql.begin(async (tx: any) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${`seq:staff:${tableName}`}))`;
+
+      let staffId = parseInt(body.staffId, 10);
+      if (!staffId || isNaN(staffId)) {
+        const lastRow = await tx`
+          SELECT staff_id FROM ${tx(tableName)} ORDER BY staff_id DESC LIMIT 1
+        `;
+        staffId = lastRow[0]?.staff_id ? parseInt(lastRow[0].staff_id, 10) + 1 : 1;
+      }
+
+      const formattedId = `${prefix}-${String(staffId).padStart(3, "0")}`;
+      const staffIdName = `[${formattedId}] ${name}`;
+      const createdByName = session?.name || "HR Admin";
+
+      if (isFullTime) {
+        await tx`
+          INSERT INTO staff_fulltime (
+            join_date, category, staff_id, name, staff_idname, education, position,
+            salary_grade, working_days, basic_amt, extra_amt, total_salary, bonus,
+            fund, total_net_amt, resigned_date, status, gender, nrc_no, bank_account,
+            phone_no, email, fund_date, unpaid_bonus, unpaid_fund, created_by, uniqueid
+          ) VALUES (
+            ${joinDate}, 'Full Time', ${staffId}, ${name}, ${staffIdName}, ${education}, ${position},
+            ${salaryGrade}, ${workingDays}, ${basicAmt}, ${extraAmt}, ${calculatedTotalSalary}, ${bonus},
+            ${fund}, ${calculatedTotalNet}, ${body.resignedDate || "-"}, ${status}, ${gender},
+            ${body.nrcNo || "-"}, ${body.bankAccount || "-"}, ${body.phoneNo || "-"}, ${body.email || "-"},
+            ${body.fundDate || "-"}, ${safeNum(body.unpaidBonus, 0)}, ${safeNum(body.unpaidFund, 0)},
+            ${createdByName}, ${uniqueId}
+          )
+        `;
+      } else {
+        await tx`
+          INSERT INTO staff_parttime (
+            join_date, category, staff_id, name, staff_idname, education, position,
+            total_salary, total_net_amt, resigned_date, status, gender, nrc_no,
+            bank_account, phone_no, email, created_by, uniqueid
+          ) VALUES (
+            ${joinDate}, 'Part Time', ${staffId}, ${name}, ${staffIdName}, ${education}, ${position},
+            ${calculatedTotalSalary}, ${calculatedTotalNet}, ${body.resignedDate || "-"}, ${status}, ${gender},
+            ${body.nrcNo || "-"}, ${body.bankAccount || "-"}, ${body.phoneNo || "-"}, ${body.email || "-"},
+            ${createdByName}, ${uniqueId}
+          )
+        `;
+      }
+
+      return { staffId, formattedId };
+    });
+
+    return {
+      success: true,
+      staffId: result.staffId,
+      staffIdFormatted: result.formattedId,
+      message: `${name} ၏ အချက်အလက်များ သိမ်းဆည်းပြီးပါပြီ။`
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message };
+  }
+}
+
+export async function updateStaffEntry(db: any, session: any, body: any = {}) {
+  try {
+    const isFullTime = String(body.category || "Full Time").toLowerCase().includes("full");
+    const tableName = isFullTime ? "staff_fulltime" : "staff_parttime";
+    const prefix = isFullTime ? "FID" : "PID";
+
+    const staffId = parseInt(body.staffId, 10);
+    if (!staffId || isNaN(staffId)) return { success: false, message: "Staff ID လိုအပ်ပါသည်။" };
+
+    const name = String(body.name || "").trim();
+    if (!name) return { success: false, message: "ဝန်ထမ်းအမည် ထည့်သွင်းပေးပါ။" };
+
+    const existing = await db.prepare(
+      `SELECT * FROM ${tableName} WHERE staff_id = ? LIMIT 1`
+    ).bind(staffId).first();
+    if (!existing) return { success: false, message: "ပြင်ဆင်မည့် ဝန်ထမ်း ရှာမတွေ့ပါ။" };
+
+    const joinDate = getMyanmarDateString(body.joinDate || existing.join_date);
+    const position = String(body.position || existing.position || "General").trim();
+    const education = String(body.education || existing.education || "Degree").trim();
+    const gender = body.gender || existing.gender || autoDetectGender(name);
+    const status = body.status || existing.status || "Active";
+    const formattedId = `${prefix}-${String(staffId).padStart(3, "0")}`;
+    const staffIdName = `[${formattedId}] ${name}`;
+
+    let calculatedTotalSalary = 0;
+    let calculatedTotalNet = 0;
+    let basicAmt = 0;
+    let extraAmt = 0;
+    let bonus = 0;
+    let fund = 0;
+    let salaryGrade = "Non";
+    let workingDays = 30;
+
+    if (isFullTime) {
+      salaryGrade = String(body.salaryGrade || existing.salary_grade || "Non").trim();
+      const settings = (await getPayrollSettings(db)).data || {};
+      const gradeKey = normalizeGradeKey(salaryGrade);
+
+      let gradeDefaultBasic = parseFloat(existing.basic_amt || 0);
+      if (gradeKey !== "NONE" && settings[gradeKey] !== undefined) {
+        gradeDefaultBasic = parseFloat(settings[gradeKey] || 0);
+      }
+
+      basicAmt = body.basicAmt !== undefined ? safeNum(body.basicAmt) : gradeDefaultBasic;
+      extraAmt = body.extraAmt !== undefined ? safeNum(body.extraAmt) : parseFloat(existing.extra_amt || 0);
+      workingDays = body.workingDays !== undefined ? safeNum(body.workingDays) : parseFloat(existing.working_days || 30);
+      calculatedTotalSalary = basicAmt + extraAmt;
+
+      const bonusRate = parseFloat(settings.bonusRate ?? 5) / 100;
+      const fundRate = parseFloat(settings.fundRate ?? 5) / 100;
+      bonus = Math.round(calculatedTotalSalary * bonusRate);
+      fund = Math.round(calculatedTotalSalary * fundRate);
+      calculatedTotalNet = calculatedTotalSalary - fund;
+
+      await db.prepare(`
+        UPDATE staff_fulltime
+        SET join_date = ?, name = ?, staff_idname = ?, education = ?, position = ?,
+            salary_grade = ?, working_days = ?, basic_amt = ?, extra_amt = ?,
+            total_salary = ?, bonus = ?, fund = ?, total_net_amt = ?, resigned_date = ?,
+            status = ?, gender = ?, nrc_no = ?, bank_account = ?, phone_no = ?, email = ?,
+            fund_date = ?, unpaid_bonus = ?, unpaid_fund = ?
+        WHERE staff_id = ?
+      `).bind(
+        joinDate, name, staffIdName, education, position,
+        salaryGrade, workingDays, basicAmt, extraAmt,
+        calculatedTotalSalary, bonus, fund, calculatedTotalNet, body.resignedDate || existing.resigned_date || "-",
+        status, gender, body.nrcNo || existing.nrc_no || "-", body.bankAccount || existing.bank_account || "-",
+        body.phoneNo || existing.phone_no || "-", body.email || existing.email || "-",
+        body.fundDate || existing.fund_date || "-",
+        body.unpaidBonus !== undefined ? safeNum(body.unpaidBonus) : parseFloat(existing.unpaid_bonus || 0),
+        body.unpaidFund !== undefined ? safeNum(body.unpaidFund) : parseFloat(existing.unpaid_fund || 0),
+        staffId
+      ).run();
+    } else {
+      calculatedTotalSalary = body.totalSalary !== undefined ? safeNum(body.totalSalary) : parseFloat(existing.total_salary || 0);
+      calculatedTotalNet = body.totalNetAmt !== undefined ? safeNum(body.totalNetAmt) : calculatedTotalSalary;
+
+      await db.prepare(`
+        UPDATE staff_parttime
+        SET join_date = ?, name = ?, staff_idname = ?, education = ?, position = ?,
+            total_salary = ?, total_net_amt = ?, resigned_date = ?, status = ?,
+            gender = ?, nrc_no = ?, bank_account = ?, phone_no = ?, email = ?
+        WHERE staff_id = ?
+      `).bind(
+        joinDate, name, staffIdName, education, position,
+        calculatedTotalSalary, calculatedTotalNet, body.resignedDate || existing.resigned_date || "-",
+        status, gender, body.nrcNo || existing.nrc_no || "-", body.bankAccount || existing.bank_account || "-",
+        body.phoneNo || existing.phone_no || "-", body.email || existing.email || "-",
+        staffId
+      ).run();
+    }
+
+    return {
+      success: true,
+      staffId,
+      message: `${name} ၏ အချက်အလက်များ အောင်မြင်စွာ ပြင်ဆင်ပြီးပါပြီ။`
+    };
+  } catch (err: any) {
+    return { success: false, message: err.message };
+  }
+}
+
+export async function deleteStaffEntry(db: any, _session: any, body: any = {}) {
+  try {
+    const isFullTime = String(body.category || "Full Time").toLowerCase().includes("full");
+    const tableName = isFullTime ? "staff_fulltime" : "staff_parttime";
+
+    const staffId = parseInt(body.staffId || body.id, 10);
+    if (!staffId || isNaN(staffId)) return { success: false, message: "Staff ID လိုအပ်ပါသည်။" };
+
+    const hasPayrollRows = await db.prepare(
+      `SELECT 1 as ok FROM payroll WHERE staff_id = ? LIMIT 1`
+    ).bind(staffId).first();
+
+    if (hasPayrollRows) {
+      return {
+        success: false,
+        message: "ဖျက်သိမ်းခွင့် မရှိပါ! ဤဝန်ထမ်းအမည်ဖြင့် လစာစာရင်း (Payroll) များ ရှိနေသောကြောင့် စာရင်းမပျက်စေရန် အခြေအနေကို 'Resigned' (အလုပ်ထွက်) သို့သာ ပြောင်းလဲပေးပါ။"
+      };
+    }
+
+    await db.prepare(`DELETE FROM ${tableName} WHERE staff_id = ?`).bind(staffId).run();
+    return { success: true, message: "ဝန်ထမ်းမှတ်တမ်းအား ဖျက်သိမ်းပြီးပါပြီ။" };
+  } catch (err: any) {
+    return { success: false, message: err.message };
+  }
+}
+
+export async function saveHrPayrollForm(db: any, session: any, body: any = {}) {
+  try {
+    const entryDate = getMyanmarDateString(body.date);
+    const my = getMonthYearLabel(entryDate);
+    const fy = normalizeFyStr(body.fy || calculateAcademicFyFromDate(entryDate));
+
+    const category = String(body.category || "Full Time Salary").trim();
+    const subCategory = String(body.subCategory || "General Salary").trim();
+    const staffId = parseInt(body.staffId, 10) || null;
+    const method = String(body.method || "Bank").trim() || "Bank";
+    const debit = safeNum(body.debit, 0);
+    const credit = safeNum(body.credit, 0);
+    const transfer = String(body.transfer || "-").trim();
+    const uniqueId = body.uniqueId ? String(body.uniqueId).trim() : generateUniqueId("SAL");
+
+    if (debit <= 0 && credit <= 0) {
+      return { success: false, message: "Debit သို့မဟုတ် Credit ပမာဏ အနည်းဆုံးတစ်ခု ထည့်သွင်းပေးပါ။" };
+    }
+
+    const isBonusPayout = category === "Full Time Bonus";
+    const isFundPayout = category === "Full Time Fund";
+
+    const sql = getSqlClient();
+    const txResult = await sql.begin(async (tx: any) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${`payroll:${fy}`}))`;
+
+      if (staffId && (isBonusPayout || isFundPayout)) {
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${`staff_accrual:${staffId}`}))`;
+
+        const staffRows = await tx`
+          SELECT staff_id, name, unpaid_bonus, unpaid_fund
+          FROM staff_fulltime
+          WHERE staff_id = ${staffId}
+          FOR UPDATE
+        `;
+        const staff = staffRows[0];
+        if (!staff) {
+          throw new PayrollBusinessError(`Full Time Staff ID (${staffId}) ရှာမတွေ့ပါ။`);
+        }
+
+        const payoutAmt = credit > 0 ? credit : debit;
+        if (isBonusPayout) {
+          const curUnpaidBonus = parseFloat(staff.unpaid_bonus || 0);
+          if (payoutAmt > curUnpaidBonus) {
+            throw new PayrollBusinessError(
+              `ထုတ်ပေးငွေ ကျော်လွန်နေပါသည်! ဝန်ထမ်း ${staff.name} တွင် ရရှိရန်ကျန် အပိုဆုကြေး (${curUnpaidBonus.toLocaleString("en-US")} MMK) သာ ရှိသဖြင့် (${payoutAmt.toLocaleString("en-US")} MMK) ထုတ်ပေး၍ မရပါ။`
+            );
+          }
+          await tx`
+            UPDATE staff_fulltime
+            SET unpaid_bonus = ROUND(GREATEST(0, (unpaid_bonus - ${payoutAmt}))::numeric, 2)
+            WHERE staff_id = ${staffId}
+          `;
+        } else if (isFundPayout) {
+          const curUnpaidFund = parseFloat(staff.unpaid_fund || 0);
+          if (payoutAmt > curUnpaidFund) {
+            throw new PayrollBusinessError(
+              `ထုတ်ပေးငွေ ကျော်လွန်နေပါသည်! ဝန်ထမ်း ${staff.name} တွင် စုဆောင်းငွေ လက်ကျန် (${curUnpaidFund.toLocaleString("en-US")} MMK) သာ ရှိသဖြင့် (${payoutAmt.toLocaleString("en-US")} MMK) ထုတ်ပေး၍ မရပါ။`
+            );
+          }
+          await tx`
+            UPDATE staff_fulltime
+            SET unpaid_fund = ROUND(GREATEST(0, (unpaid_fund - ${payoutAmt}))::numeric, 2)
+            WHERE staff_id = ${staffId}
+          `;
+        }
+      }
+
+      const existingRows = await tx`
+        SELECT id, no, vr_no FROM payroll WHERE uniqueid = ${uniqueId} LIMIT 1
+      `;
+      let noSal: number;
+      let vrSal: string;
+
+      if (existingRows[0]) {
+        noSal = existingRows[0].no;
+        vrSal = existingRows[0].vr_no || body.vrNo || await generateVoucherNo(db, "payroll", "SAL", entryDate);
+        await tx`DELETE FROM payroll WHERE uniqueid = ${uniqueId}`;
+      } else {
+        noSal = await generateFyNo(db, "payroll", fy);
+        vrSal = body.vrNo || await generateVoucherNo(db, "payroll", "SAL", entryDate);
+      }
+
+      const createdByName = session?.name || "HR Admin";
+      const desc = body.description || `${category} Payout - Staff ID: ${staffId || "-"}`;
+
+      await tx`
+        INSERT INTO payroll (
+          no, date, category, sub_category, staff_id, description, method,
+          debit, credit, balances, unpaid_bonus, unpaid_fund, transfer,
+          vr_no, my, fy, book_name, account_code, account_type, created_by, uniqueid
+        ) VALUES (
+          ${noSal}, ${entryDate}, ${category}, ${subCategory}, ${staffId}, ${desc}, ${method},
+          ${debit}, ${credit}, 0, ${safeNum(body.unpaidBonus, 0)}, ${safeNum(body.unpaidFund, 0)}, ${transfer},
+          ${vrSal}, ${my}, ${fy}, 'HR Payroll Exp Book', ${body.accountCode || ""},
+          ${body.accountType || "EXPENSE"}, ${createdByName}, ${uniqueId}
+        )
+      `;
+
+      return { noSal, vrSal };
+    });
+
+    await recalculateLedgerBalances(db, "payroll", fy, entryDate, { fromNo: txResult.noSal });
+
+    return {
+      success: true,
+      uniqueId,
+      vrNo: txResult.vrSal,
+      message: "HR Payroll စာရင်း အောင်မြင်စွာ သိမ်းဆည်းပြီးပါပြီ။"
+    };
+  } catch (err: any) {
+    if (err?.name === "PayrollBusinessError") {
+      return { success: false, message: err.message };
+    }
+    return { success: false, message: err.message };
   }
 }
