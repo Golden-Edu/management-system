@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.3 HARDENED)
+ * GOLDEN ERP SYSTEM - SUPABASE EDGE FUNCTION ROUTER & DISPATCHER (V2.4 PRO)
  * File: supabase/functions/api/index.ts
  */
 
@@ -82,8 +82,19 @@ function buildCorsHeaders(request: Request): { headers: Record<string, string>; 
   return { headers, originAllowed };
 }
 
+function safeJsonStringify(data: any): string {
+  return JSON.stringify(data, (_key, val) => {
+    if (typeof val === "bigint") {
+      return val <= BigInt(Number.MAX_SAFE_INTEGER) && val >= BigInt(Number.MIN_SAFE_INTEGER)
+        ? Number(val)
+        : val.toString();
+    }
+    return val;
+  });
+}
+
 function jsonResponse(data: any, status = 200, corsHeaders: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(data), {
+  return new Response(safeJsonStringify(data), {
     status,
     headers: {
       "Content-Type": "application/json",
@@ -134,7 +145,7 @@ Deno.serve(async (request: Request) => {
           success: true,
           service: "Golden ERP Supabase API",
           status: "healthy",
-          version: "2.3-hardened"
+          version: "2.4-pro"
         }, 200, corsHeaders);
       }
     } else {
@@ -145,7 +156,7 @@ Deno.serve(async (request: Request) => {
           body = { ...body.action, ...body, action: innerAction };
         }
         action = typeof body.action === "string" ? body.action.trim() : "";
-      } catch (e) {
+      } catch (_e) {
         body = {};
       }
     }
@@ -199,7 +210,8 @@ Deno.serve(async (request: Request) => {
     const expiryHours = parseInt(Deno.env.get("JWT_EXPIRY_HOURS") || "8", 10) || 8;
     const envObj = {
       RESEND_API_KEY: Deno.env.get("RESEND_API_KEY") || "",
-      BACKUP_EMAIL: Deno.env.get("BACKUP_EMAIL") || "goldeneduprivateschool@gmail.com"
+      BACKUP_EMAIL: Deno.env.get("BACKUP_EMAIL") || "goldeneduprivateschool@gmail.com",
+      RESEND_FROM_EMAIL: Deno.env.get("RESEND_FROM_EMAIL") || ""
     };
 
     switch (action) {
@@ -253,12 +265,12 @@ Deno.serve(async (request: Request) => {
                   await db.prepare(
                     "UPDATE users SET password_hash = ?, must_change_password = ?, updated_at = NOW() WHERE username = ?"
                   ).bind(newHash, mustChange, user.username).run();
-                } catch (e2) {
+                } catch (_e2) {
                   await db.prepare(
                     "UPDATE users SET password_hash = ?, updated_at = NOW() WHERE username = ?"
                   ).bind(newHash, user.username).run();
                 }
-              } catch (e) { }
+              } catch (_e) { }
             }
             await resetLoginAttempts(db, user.username.toLowerCase(), clientIp);
             dispatchAuditLog(db, user, "loginSuccess", { username: user.username, role: user.role });
@@ -917,11 +929,14 @@ Deno.serve(async (request: Request) => {
         if (!can(userSession, "backup_dispatch")) return forbidden(corsHeaders);
         result = await SettingsHandlers.exportGroupDataByFy(db, body, userSession);
         break;
+
+      case "sendPackageEmail":
       case "sendEmailBackupByFy":
       case "sendGroupEmailBackupByFy":
         if (!can(userSession, "backup_dispatch")) return forbidden(corsHeaders);
         result = await SettingsHandlers.sendGroupEmailBackupByFy(db, userSession, body, envObj);
         break;
+
       case "recalculateAllBalances":
       case "recalculateLedgerBalances":
         if (!can(userSession, "settings_write")) return forbidden(corsHeaders, "Admin တစ်ဦးတည်းသာ Recalculate လုပ်ပိုင်ခွင့် ရှိပါသည်။");
