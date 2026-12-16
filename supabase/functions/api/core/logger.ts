@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - STANDALONE NON-BLOCKING AUDIT LOGGER & PII REDACTOR (V2.3)
+ * GOLDEN ERP SYSTEM - STANDALONE NON-BLOCKING AUDIT LOGGER & PII REDACTOR (V2.4 PRO)
  * File: supabase/functions/api/core/logger.ts
  */
 
@@ -20,7 +20,9 @@ const SENSITIVE_KEYS = new Set([
 ]);
 
 export function sanitizeDetailsForAudit(obj: any): any {
-  if (!obj || typeof obj !== "object") return obj;
+  if (!obj || typeof obj !== "object") {
+    return typeof obj === "bigint" ? obj.toString() : obj;
+  }
 
   if (Array.isArray(obj)) {
     return obj.map((item) => sanitizeDetailsForAudit(item));
@@ -31,6 +33,8 @@ export function sanitizeDetailsForAudit(obj: any): any {
     const lowerKey = key.toLowerCase();
     if (SENSITIVE_KEYS.has(lowerKey) || Array.from(SENSITIVE_KEYS).some((k) => lowerKey.includes(k))) {
       clean[key] = "***";
+    } else if (typeof clean[key] === "bigint") {
+      clean[key] = clean[key].toString();
     } else if (typeof clean[key] === "object" && clean[key] !== null) {
       clean[key] = sanitizeDetailsForAudit(clean[key]);
     }
@@ -45,7 +49,7 @@ export function extractRecordId(payload: any, explicitId: any = null): string | 
   }
 
   if (payload && typeof payload === "object") {
-    return payload.uniqueId ||
+    const raw = payload.uniqueId ||
       payload.uniqueid ||
       payload.invoiceNo ||
       payload.purchaseNo ||
@@ -58,6 +62,7 @@ export function extractRecordId(payload: any, explicitId: any = null): string | 
       payload.accountCode ||
       payload.username ||
       (payload.id ? String(payload.id) : null);
+    return raw !== null && raw !== undefined ? String(raw) : null;
   }
 
   return null;
@@ -83,9 +88,9 @@ export async function writeAuditLog(db: any, sessionOrUser: any, actionType: str
     let detailsJson = "{}";
     try {
       detailsJson = (typeof safeDetails === "object" && safeDetails !== null)
-        ? JSON.stringify(safeDetails)
+        ? JSON.stringify(safeDetails, (_k, v) => (typeof v === "bigint" ? v.toString() : v))
         : String(safeDetails || "{}");
-    } catch (jsonErr) {
+    } catch (_jsonErr) {
       detailsJson = "{}";
     }
 
@@ -122,7 +127,7 @@ export async function purgeOldAuditLogs(db: any, retentionDays = 180) {
   const days = Math.max(30, Math.abs(parseInt(String(retentionDays), 10) || 180));
   try {
     await db.prepare(`SELECT public.fn_cleanup_security_logs(?::int)`).bind(days).first();
-  } catch (fnErr: any) {
+  } catch (_fnErr: any) {
     try {
       await db.prepare(`
         DELETE FROM audit_logs
@@ -136,4 +141,34 @@ export async function purgeOldAuditLogs(db: any, retentionDays = 180) {
       console.warn("[AuditLog Purge Warning]:", err.message);
     }
   }
+}
+```
+
+---
+
+#### ၃။ `supabase/functions/api/index.ts`
+*(Global `safeJsonStringify` BigInt Replacer နှင့် `sendPackageEmail` route alias ထည့်သွင်းထားပါသည်)*
+
+`index.ts` ထဲမှာ အောက်ပါအပိုင်း ၂ နေရာကို ပြင်ဆင်ပါ (သို့မဟုတ် အပြည့်အစုံ အစားထိုးနိုင်ရန် အောက်မှာ ပြပေးထားပါတယ်):
+1. **`jsonResponse` function** (Lines 78-86):
+```ts
+function safeJsonStringify(data: any): string {
+  return JSON.stringify(data, (_key, val) => {
+    if (typeof val === "bigint") {
+      return val <= BigInt(Number.MAX_SAFE_INTEGER) && val >= BigInt(Number.MIN_SAFE_INTEGER)
+        ? Number(val)
+        : val.toString();
+    }
+    return val;
+  });
+}
+
+function jsonResponse(data: any, status = 200, corsHeaders: Record<string, string> = {}): Response {
+  return new Response(safeJsonStringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      ...corsHeaders
+    }
+  });
 }
