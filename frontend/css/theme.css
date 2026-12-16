@@ -41,9 +41,18 @@ html.is-authed #erp-workspace { display: flex; }
 html.not-authed #login-overlay { display: flex; }
 html.not-authed #erp-workspace { display: none; }
 
+html, body {
+  height: 100vh !important;
+  overflow: hidden !important;
+}
+
 #main-content {
   scrollbar-gutter: stable !important;
   overflow-y: auto !important;
+}
+
+#view-container {
+  min-height: calc(100vh - 96px) !important;
 }
 
 html.role-readonly button[onclick*="openAddModal"],
@@ -113,13 +122,14 @@ div#erp-workspace header {
 }
 
 .nav-btn {
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   font-size: 0.8125rem !important;
   font-weight: 600 !important;
   color: #94a3b8 !important;
+  border-left: 4px solid transparent !important;
+  white-space: nowrap !important;
 }
 .nav-btn:hover {
-  padding-left: 1.25rem;
   background-color: rgba(30, 41, 59, 0.5) !important;
   color: #f1f5f9 !important;
 }
@@ -127,7 +137,17 @@ div#erp-workspace header {
   background-color: #1e293b !important;
   color: #f8fafc !important;
   font-weight: 700 !important;
-  border-left: 4px solid #6366f1;
+  border-left: 4px solid #6366f1 !important;
+}
+
+#page-title {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+#sidebar-nav {
+  scrollbar-gutter: stable !important;
 }
 
 #sidebar-nav p {
@@ -139,10 +159,11 @@ div#erp-workspace header {
   margin-bottom: 0.5rem !important;
 }
 
-/* Unified Page Wrapper across all Operational Modules (Excludes Modals, Fixed & Settings) */
-#view-container > div:not(.hidden):not(.fixed):not([id$="-modal"]):not(:has(#panel-settings-balances, #panel-settings-mindfulness)) {
+/* Unified Page Wrapper across ALL Modules (Standard 1920px & Consistent Gap) */
+#view-container > div:not(.hidden):not(.fixed):not([id$="-modal"]) {
   width: 100% !important;
   max-width: var(--page-max-width) !important;
+  padding: 0 !important;
   margin-left: auto !important;
   margin-right: auto !important;
   display: flex !important;
