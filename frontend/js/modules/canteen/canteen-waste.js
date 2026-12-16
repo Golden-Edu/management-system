@@ -1,761 +1,345 @@
 /**
  * ==============================================================================
- * GOLDEN ERP - CANTEEN WASTAGE & SURPLUS AUDITOR
- * File: js/canteen/canteen-waste.js (Enterprise V9.1 Full Production Edition)
- * 💡 Features:
- *   1. 🕒 Strict MMT (UTC+06:30) Timezone Universal Support
- *   2. ⚠️ Wastage & Loss Management with Cost-Basis Loss Tracking
- *   3. 📦 Stock Surplus Ledger (Capital Invariance Synchronization)
- *   4. 🔄 Atomic Admin-Only Rollback Engine for Waste & Surplus Deletion
- *   5. 🌐 Resilient Barcode Search with IndexedDB Offline Fallback
- *   6. 🛡️ Defensive Null-Safe DOM Updaters (Zero-Crash Execution)
- *   7. 🛡️ Scope-Safe Helper (Zero 'esc' SyntaxError Guarantee)
+ * GOLDEN ERP CANTEEN - WASTE & SURPLUS INVENTORY CONTROLLER (V2.3)
+ * File: frontend/js/modules/canteen/canteen-waste.js
  * ==============================================================================
  */
 
-// 🕒 Pure Non-Recursive MMT Date Helper (UTC+06:30)
-function getMMTDateString(dInput) {
-  if (dInput && typeof dInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dInput.trim())) {
-    return dInput.trim();
-  }
-  const d = dInput ? new Date(dInput) : new Date();
-  const targetMs = isNaN(d.getTime()) ? Date.now() : d.getTime();
-  const mmt = new Date(targetMs + (6.5 * 60 * 60 * 1000));
-  return mmt.toISOString().slice(0, 10);
-}
+(function (window) {
+  'use strict';
 
-// 🛡️ Standalone Role Normalizer (Loop-Free Guaranteed)
-function getNormalizedRole() {
-  const raw = String(gSession?.role || localStorage.getItem('golden_user_role') || 'Cashier').trim();
-  return raw.toLowerCase().replace(/[\s_-]/g, '');
-}
+  const Utils = window.Utils || {};
+  const esc = (s) => (typeof Utils.escapeHtml === 'function' ? Utils.escapeHtml(s) : String(s || ''));
+  const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+  const fmt = (v) => (typeof Utils.formatMoney === 'function' ? Utils.formatMoney(num(v), 0) : num(v).toLocaleString('en-US'));
+  const getTodayMMT = () => (typeof Utils.getMMTDateString === 'function' ? Utils.getMMTDateString() : new Date().toISOString().slice(0, 10));
 
-// 🛡️ Scope-Safe Variable Declarations (Prevents Identifier SyntaxError)
-var esc = window.esc || (s => s ? String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])) : '');
-var escAttr = window.escAttr || (s => s ? String(s).replace(/'/g, "\\'") : '');
+  let activeSubTab = 'waste'; // 'waste' | 'surplus'
+  let wastePage = 1;
+  let surplusPage = 1;
+  const pageLimit = 20;
 
-// ==============================================================================
-// ⚠️ 1. WASTAGE & LOSS MANAGEMENT
-// ==============================================================================
-function openWasteModal() {
-  const bInput = document.getElementById('waste-barcode-input');
-  if (bInput) bInput.value = '';
+  // ==============================================================================
+  // 1. VIEW INITIALIZER & TAB SWITCHER
+  // ==============================================================================
 
-  const rInput = document.getElementById('m-waste-remark');
-  if (rInput) rInput.value = '';
+  async function loadWasteView(subTab = null) {
+    if (subTab) activeSubTab = subTab;
+    const container = document.getElementById('view-waste');
+    if (!container) return;
 
-  const dInput = document.getElementById('m-waste-date');
-  if (dInput) dInput.value = getMMTDateString(); // 🕒 Strict MMT Today
+    const isWaste = activeSubTab === 'waste';
 
-  const reInput = document.getElementById('m-waste-reason');
-  if (reInput) reInput.value = 'ပျက်စီးကွဲရှ';
+    container.innerHTML = `
+      <div class="space-y-4">
+        <!-- Sub-Tabs Header & Action Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-3 p-4 bg-[#0c1424] border border-slate-800 rounded-2xl shadow-xl">
+          <div class="flex items-center gap-2 bg-[#060c18] p-1 border border-slate-800 rounded-xl">
+            <button type="button" onclick="switchWasteSubTab('waste')"
+              class="px-4 py-2 rounded-lg text-xs font-black transition flex items-center gap-2 cursor-pointer ${
+                isWaste
+                  ? 'bg-rose-600 text-white shadow-lg shadow-rose-900/30'
+                  : 'text-slate-400 hover:text-white'
+              }">
+              <i class="fa-solid fa-dumpster-fire text-[11px]"></i>
+              <span>Waste / Expired (အပျက်စာရင်း)</span>
+            </button>
 
-  gWasteCart = [];
-  renderWasteCart();
-  document.getElementById('pos-waste-modal')?.classList.remove('hidden');
-}
-
-function handleWasteBarcodeInput(e) {
-  const val = e.target.value.trim();
-  const dropdown = document.getElementById('waste-search-dropdown');
-
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    searchAndAddWasteItem(val);
-    return;
-  }
-
-  if (val.length >= 2) {
-    const matches = gItemsCache.filter(it => 
-      String(it.itemName || '').toLowerCase().includes(val.toLowerCase()) || 
-      String(it.barcode || '').toLowerCase().includes(val.toLowerCase())
-    );
-
-    if (matches.length > 0 && dropdown) {
-      dropdown.innerHTML = matches.map(m => `
-        <div onclick="selectDropdownWasteItem('${escAttr(m.barcode)}')" class="p-2.5 hover:bg-slate-500/10 cursor-pointer border-b border-[var(--border-color)] flex items-center justify-between text-xs transition">
-          <div>
-            <span class="font-bold">${esc(m.itemName)}</span>
-            <span class="text-[10px] font-mono text-slate-400 block">${esc(m.barcode)}</span>
+            <button type="button" onclick="switchWasteSubTab('surplus')"
+              class="px-4 py-2 rounded-lg text-xs font-black transition flex items-center gap-2 cursor-pointer ${
+                !isWaste
+                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-900/30'
+                  : 'text-slate-400 hover:text-white'
+              }">
+              <i class="fa-solid fa-boxes-packing text-[11px]"></i>
+              <span>Stock Surplus (အပိုစာရင်း)</span>
+            </button>
           </div>
-          <span class="font-mono text-slate-400">Cost: ${Number(m.costPrice || 0).toLocaleString()} MMK</span>
-        </div>
-      `).join('');
-      dropdown.classList.remove('hidden');
-    } else if (dropdown) {
-      dropdown.classList.add('hidden');
-    }
-  } else if (dropdown) {
-    dropdown.classList.add('hidden');
-  }
-}
 
-function selectDropdownWasteItem(barcode) {
-  const dropdown = document.getElementById('waste-search-dropdown');
-  if (dropdown) dropdown.classList.add('hidden');
-  searchAndAddWasteItem(barcode);
-}
-
-async function searchAndAddWasteItem(targetCode) {
-  const input = document.getElementById('waste-barcode-input');
-  const code = (targetCode || input?.value || '').trim();
-  if (!code) return;
-
-  // အဆင့် ၁။ Memory Cache အလွတ်ဖြစ်နေပါက IndexedDB မှ ဆွဲတင်ခြင်း
-  if (!gItemsCache || gItemsCache.length === 0) {
-    if (typeof dbGetAllItems === 'function') {
-      gItemsCache = await dbGetAllItems();
-    }
-    if ((!gItemsCache || gItemsCache.length === 0) && typeof loadItemsCatalog === 'function') {
-      await loadItemsCatalog(false);
-    }
-  }
-
-  const codeLower = code.toLowerCase();
-  let item = gItemsCache.find(it => 
-    String(it.barcode || '').trim().toLowerCase() === codeLower || 
-    String(it.itemName || '').trim().toLowerCase() === codeLower
-  );
-
-  // အဆင့် ၂။ IndexedDB Direct Fallback
-  if (!item && typeof dbGetItem === 'function') {
-    const dbItem = await dbGetItem(code);
-    if (dbItem) {
-      item = dbItem;
-      gItemsCache.push(item);
-    }
-  }
-
-  if (!item) return showToast("ERROR", `ပစ္စည်း ရှာမတွေ့ပါ: ${code}`);
-
-  const existing = gWasteCart.find(wi => wi.barcode === item.barcode);
-  if (existing) {
-    existing.qty += 1;
-  } else {
-    gWasteCart.push({
-      barcode: item.barcode,
-      name: item.itemName,
-      costPrice: Number(item.costPrice || 0),
-      currentStock: Number(item.currentStock || 0),
-      qty: 1
-    });
-  }
-
-  if (input) input.value = '';
-  const dropdown = document.getElementById('waste-search-dropdown');
-  if (dropdown) dropdown.classList.add('hidden');
-
-  renderWasteCart();
-}
-
-function renderWasteCart() {
-  const list = document.getElementById('waste-items-list');
-  const emptyBox = document.getElementById('waste-items-empty');
-  const badge = document.getElementById('waste-cart-badge');
-
-  if (!list) return;
-
-  if (gWasteCart.length === 0) {
-    list.innerHTML = '';
-    if (emptyBox) list.appendChild(emptyBox);
-    if (badge) badge.textContent = "0 items";
-    const elTotQty = document.getElementById('waste-modal-total-qty');
-    if (elTotQty) elTotQty.textContent = "0 ခု";
-    const elTotCost = document.getElementById('waste-modal-total-cost');
-    if (elTotCost) elTotCost.textContent = "0 MMK";
-    return;
-  }
-
-  list.innerHTML = '';
-  let totalQty = 0;
-  let totalCost = 0;
-
-  gWasteCart.forEach((item, idx) => {
-    const subtotal = item.qty * item.costPrice;
-    totalQty += item.qty;
-    totalCost += subtotal;
-
-    list.innerHTML += `
-      <div class="p-2.5 bg-[var(--bg-card-inner)] border border-[var(--border-color)] rounded-xl flex items-center justify-between gap-3 text-xs transition shadow-sm">
-        <div class="min-w-0 flex-1">
-          <h5 class="font-bold truncate text-slate-800 dark:text-white">${esc(item.name)}</h5>
-          <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400">ဝယ်ရင်းဈေး: ${Number(item.costPrice).toLocaleString()} MMK</span>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="exportWasteOrSurplusCsv()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition">
+              <i class="fa-solid fa-file-csv mr-1.5 text-emerald-400"></i>Export CSV
+            </button>
+            <button type="button" onclick="openAddWasteOrSurplusModal()" class="px-4 py-2 rounded-xl ${
+              isWaste ? 'bg-rose-600 hover:bg-rose-500' : 'bg-indigo-600 hover:bg-indigo-500'
+            } text-white text-xs font-black shadow-lg transition flex items-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-plus text-xs"></i>
+              <span>${isWaste ? 'အပျက်စာရင်း အသစ်သွင်းမည်' : 'အပိုစာရင်း အသစ်သွင်းမည်'}</span>
+            </button>
+          </div>
         </div>
 
-        <div class="flex items-center gap-1 shrink-0 bg-slate-100 dark:bg-black/40 border border-[var(--border-color)] rounded-lg p-0.5">
-          <button type="button" onclick="changeWasteCartQty(${idx}, -1)" class="w-6 h-6 rounded bg-white dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold text-xs shadow-sm transition active:scale-95">-</button>
-          <input type="number" value="${item.qty}" min="1" onchange="setWasteCartQty(${idx}, this.value)" class="w-8 bg-transparent text-center font-mono font-bold text-slate-800 dark:text-white text-xs outline-none">
-          <button type="button" onclick="changeWasteCartQty(${idx}, 1)" class="w-6 h-6 rounded bg-white dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold text-xs shadow-sm transition active:scale-95">+</button>
-        </div>
-
-        <div class="text-right shrink-0 min-w-[75px]">
-          <strong class="font-mono text-rose-500 font-bold block">${Number(subtotal).toLocaleString()}</strong>
-          <button type="button" onclick="removeWasteCartItem(${idx})" class="text-[10px] text-slate-400 hover:text-rose-500 p-0.5 transition" title="ဖယ်ရှားမည်"><i class="fa-solid fa-trash-can"></i></button>
+        <!-- Table Container -->
+        <div class="bg-[#0c1424] border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr class="bg-[#080d18] text-slate-400 border-b border-slate-800 font-bold">
+                  <th class="p-3 text-center w-12">NO</th>
+                  <th class="p-3">DATE</th>
+                  <th class="p-3">VOUCHER NO</th>
+                  <th class="p-3">PRODUCT NAME</th>
+                  <th class="p-3 text-right">QTY</th>
+                  <th class="p-3 text-right">UNIT COST</th>
+                  <th class="p-3 text-right">TOTAL COST</th>
+                  <th class="p-3">REASON / NOTE</th>
+                  <th class="p-3 text-center w-20">ACTION</th>
+                </tr>
+              </thead>
+              <tbody id="waste-table-body" class="divide-y divide-slate-800 text-slate-300">
+                <tr><td colspan="9" class="text-center py-8 text-slate-500">ဒေတာများကို ဆွဲယူနေပါသည်...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="waste-pagination" class="p-3 bg-[#080d18] border-t border-slate-800 flex justify-between items-center text-xs text-slate-400 font-mono"></div>
         </div>
       </div>
     `;
-  });
 
-  if (badge) badge.textContent = `${gWasteCart.length} items`;
-  const elTotQty = document.getElementById('waste-modal-total-qty');
-  if (elTotQty) elTotQty.textContent = `${totalQty} ခု`;
-  const elTotCost = document.getElementById('waste-modal-total-cost');
-  if (elTotCost) elTotCost.textContent = `${Number(totalCost).toLocaleString()} MMK`;
-}
+    if (isWaste) {
+      await fetchWasteHistory();
+    } else {
+      await fetchSurplusHistory();
+    }
+  }
 
-function changeWasteCartQty(idx, delta) {
-  if (!gWasteCart[idx]) return;
-  const target = gWasteCart[idx].qty + delta;
-  if (target <= 0) return removeWasteCartItem(idx);
-  gWasteCart[idx].qty = target;
-  renderWasteCart();
-}
+  function switchWasteSubTab(subTab) {
+    activeSubTab = subTab;
+    loadWasteView(subTab);
+  }
 
-function setWasteCartQty(idx, val) {
-  const q = parseInt(val, 10) || 1;
-  if (q <= 0) return removeWasteCartItem(idx);
-  gWasteCart[idx].qty = q;
-  renderWasteCart();
-}
+  // ==============================================================================
+  // 2. WASTE RECORDS CONTROLLER
+  // ==============================================================================
 
-function removeWasteCartItem(idx) {
-  gWasteCart.splice(idx, 1);
-  renderWasteCart();
-}
+  async function fetchWasteHistory() {
+    const tbody = document.getElementById('waste-table-body');
+    if (!tbody) return;
 
-async function submitPosWaste() {
-  if (gWasteCart.length === 0) return showToast("ERROR", "အပျက်စာရင်းသွင်းမည့် ပစ္စည်း အနည်းဆုံး ၁ ခု ရွေးချယ်ပါ။");
+    try {
+      const res = await window.callApi('getPosWasteHistory', { page: wastePage, limit: pageLimit });
+      if (!res || !res.success) throw new Error(res?.message || 'အပျက်စာရင်း ဆွဲယူ၍ မရပါ။');
 
-  const todayStr = getMMTDateString();
-  const payload = {
-    date: document.getElementById('m-waste-date')?.value || todayStr,
-    reason: document.getElementById('m-waste-reason')?.value || 'ပျက်စီးကွဲရှ',
-    remark: document.getElementById('m-waste-remark')?.value.trim() || '',
-    items: gWasteCart,
-    uniqueId: 'WST_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7)
-  };
+      const rows = res.data || [];
+      const totalRows = res.totalRows || rows.length;
 
-  try {
-    const res = await callApi('savePosWasteEntry', payload);
-    if (res && res.success) {
-      showToast("SUCCESS", res.message || "အပျက်/အပျောက်စာရင်း အောင်မြင်စွာ မှတ်တမ်းတင်ပြီးပါပြီ။");
-      closeModal('pos-waste-modal');
-
-      // 🎯 Capital Invariance Safe stock deduction
-      for (const wi of gWasteCart) {
-        const item = gItemsCache.find(it => it.barcode === wi.barcode);
-        if (item) {
-          item.currentStock = Math.max(0, Number(item.currentStock || 0) - wi.qty);
-          if (item.surplusStock) {
-            item.surplusStock = Math.max(0, Number(item.surplusStock || 0) - wi.qty);
-          }
-        }
-      }
-      if (typeof dbSaveItems === 'function') {
-        await dbSaveItems(gItemsCache);
+      if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center py-8 text-slate-500">အပျက်စာရင်း မှတ်တမ်း မရှိသေးပါ။</td></tr>';
+        return;
       }
 
-      gWasteCart = [];
-      await Promise.all([loadWasteHistory(1), loadStockInventory(gStockPage), loadCanteenDashboard()]);
-    } else {
-      showToast("ERROR", res?.message || "မအောင်မြင်ပါ။");
-    }
-  } catch (err) {
-    showToast("ERROR", err.message);
-  }
-}
-
-async function deletePosWasteEntry(id, wasteNo) {
-  const role = getNormalizedRole();
-  if (role === 'canteencashier' || role === 'cashier') {
-    return showToast("ERROR", "ငွေကိုင် (Cashier) အနေဖြင့် အပျက်စာရင်း ဖျက်သိမ်းခွင့် မရှိပါ။ Admin ထံ တင်ပြပါ။");
-  }
-
-  if (!confirm(`အပျက်စာရင်း (${wasteNo}) အား ဖျက်သိမ်းမည်မှာ သေချာပါသလား?\n\nနုတ်ယူထားသော ပစ္စည်းအရေအတွက်ကို စတော့ထဲသို့ အလိုအလျောက် ပြန်လည်ပေါင်းထည့်ပေးပါမည်။`)) {
-    return;
-  }
-
-  try {
-    const res = await callApi('deletePosWasteEntry', { id, wasteNo });
-    if (res && res.success) {
-      showToast("SUCCESS", res.message || "အပျက်စာရင်း ဖျက်သိမ်းပြီးပါပြီ။");
-      if (typeof loadItemsCatalog === 'function') await loadItemsCatalog(false);
-      await Promise.all([loadWasteHistory(gWastePage), loadStockInventory(gStockPage), loadCanteenDashboard()]);
-    } else {
-      showToast("ERROR", res?.message || "ဖျက်သိမ်းမှု မအောင်မြင်ပါ။");
-    }
-  } catch (err) {
-    showToast("ERROR", err.message);
-  }
-}
-
-function onSearchWasteDebounced() {
-  clearTimeout(gWasteSearchTimeout);
-  gWasteSearchTimeout = setTimeout(() => { loadWasteHistory(1); }, 250);
-}
-
-function clearWasteFilter() {
-  const sInput = document.getElementById('waste-search');
-  if (sInput) sInput.value = '';
-
-  const rFilter = document.getElementById('waste-reason-filter');
-  if (rFilter) rFilter.value = '';
-
-  const dFrom = document.getElementById('waste-date-from');
-  if (dFrom) dFrom.value = '';
-
-  const dTo = document.getElementById('waste-date-to');
-  if (dTo) dTo.value = '';
-
-  loadWasteHistory(1);
-}
-
-function changeWastePage(delta) {
-  loadWasteHistory(gWastePage + delta);
-}
-
-async function loadWasteHistory(page = 1) {
-  gWastePage = Math.max(1, page);
-  const searchVal = document.getElementById('waste-search')?.value.trim() || '';
-  const reason = document.getElementById('waste-reason-filter')?.value || '';
-  const dateFrom = document.getElementById('waste-date-from')?.value || '';
-  const dateTo = document.getElementById('waste-date-to')?.value || '';
-
-  try {
-    const res = await callApi('getPosWasteHistory', { searchVal, reason, dateFrom, dateTo, page: gWastePage, limit: gWasteLimit, _t: Date.now() }, 'POST');
-    if (res && res.success) {
-      const records = res.data || [];
-      gWasteData = records;
-      gWasteTotalRows = res.totalRows || 0;
-
-      const totalLossBadge = document.getElementById('waste-total-loss-badge');
-      if (totalLossBadge) totalLossBadge.textContent = `${Number(res.totalLossAmount || 0).toLocaleString()} MMK`;
-
-      const tbody = document.getElementById('waste-table-body');
-      if (!tbody) return;
-      tbody.innerHTML = '';
-
-      if (records.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="10" class="text-center py-8 text-slate-400 font-bold">အပျက်/အပျောက်စာရင်း မရှိပါ။</td></tr>`;
-      } else {
-        const role = getNormalizedRole();
-        const canManage = role.includes('admin') || role.includes('owner');
-
-        records.forEach((r, idx) => {
-          const displayNo = gWasteTotalRows - ((gWastePage - 1) * gWasteLimit + idx);
-          const actionHtml = canManage ? `
-            <button onclick="deletePosWasteEntry(${r.id}, '${escAttr(r.wasteNo)}')" class="p-1 text-rose-500 hover:bg-rose-500/10 rounded transition" title="ဖျက်မည်">
+      const offset = (wastePage - 1) * pageLimit;
+      tbody.innerHTML = rows.map((r, i) => `
+        <tr class="hover:bg-slate-800/40 transition">
+          <td class="p-3 text-center text-slate-500 font-mono">${offset + i + 1}</td>
+          <td class="p-3 font-mono">${esc(r.date)}</td>
+          <td class="p-3 font-mono font-bold text-rose-300">${esc(r.wasteNo || r.waste_no)}</td>
+          <td class="p-3 font-bold text-slate-100">${esc(r.itemName || r.item_name)}</td>
+          <td class="p-3 text-right font-mono font-bold text-rose-400">${fmt(r.qty)}</td>
+          <td class="p-3 text-right font-mono">${fmt(r.costPrice || r.cost_price)}</td>
+          <td class="p-3 text-right font-mono font-bold text-slate-200">${fmt(r.totalCost || r.total_cost)} MMK</td>
+          <td class="p-3 text-slate-400">${esc(r.reason || '-')}</td>
+          <td class="p-3 text-center">
+            <button type="button" onclick="deleteWasteRecord('${esc(r.uniqueId || r.uniqueid)}', '${esc(r.wasteNo || r.waste_no)}')"
+              class="px-2 py-1 rounded bg-rose-500/10 text-rose-400 border border-rose-500/30 hover:bg-rose-500/20 text-[11px] font-bold transition cursor-pointer" title="Delete & Revert Stock">
               <i class="fa-solid fa-trash-can"></i>
             </button>
-          ` : '<span class="text-slate-400">-</span>';
+          </td>
+        </tr>
+      `).join('');
 
-          tbody.innerHTML += `
-            <tr class="hover:bg-slate-500/10 text-xs border-b border-[var(--border-color)]">
-              <td class="text-center font-mono py-2.5 px-3 text-slate-400">${displayNo}</td>
-              <td class="font-mono text-slate-400 py-2.5 px-3">${esc(r.date)}</td>
-              <td class="font-mono font-bold text-rose-500 py-2.5 px-3">${esc(r.wasteNo)}</td>
-              <td class="text-center py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-500 border border-rose-500/30">${esc(r.reason)}</span></td>
-              <td class="py-2.5 px-3 font-bold">${esc(r.itemsSummary)}</td>
-              <td class="text-center font-mono font-black py-2.5 px-3">${r.totalItemsQty}</td>
-              <td class="text-right font-mono font-bold text-rose-500 py-2.5 px-3">${Number(r.totalLossCost || 0).toLocaleString()} MMK</td>
-              <td class="py-2.5 px-3 text-slate-400">${esc(r.reportedBy)}</td>
-              <td class="py-2.5 px-3 text-slate-400 truncate max-w-xs">${esc(r.remark || '-')}</td>
-              <td class="text-center py-2.5 px-3 right-0 sticky bg-[var(--table-header)] border-l border-[var(--border-color)]">${actionHtml}</td>
-            </tr>
-          `;
-        });
+      renderPagination('waste-pagination', totalRows, wastePage, (newPage) => {
+        wastePage = newPage;
+        fetchWasteHistory();
+      });
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="9" class="text-center py-6 text-rose-400">Error: ${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  // ==============================================================================
+  // 3. SURPLUS RECORDS CONTROLLER
+  // ==============================================================================
+
+  async function fetchSurplusHistory() {
+    const tbody = document.getElementById('waste-table-body');
+    if (!tbody) return;
+
+    try {
+      const res = await window.callApi('getPosSurplusHistory', { page: surplusPage, limit: pageLimit });
+      if (!res || !res.success) throw new Error(res?.message || 'အပိုစာရင်း ဆွဲယူ၍ မရပါ။');
+
+      const rows = res.data || [];
+      const totalRows = res.totalRows || rows.length;
+
+      if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center py-8 text-slate-500">အပိုစာရင်း မှတ်တမ်း မရှိသေးပါ။</td></tr>';
+        return;
       }
 
-      const start = (gWastePage - 1) * gWasteLimit + 1;
-      const end = Math.min(start + gWasteLimit - 1, gWasteTotalRows);
-      const info = document.getElementById('waste-pagination-info');
-      if (info) info.textContent = gWasteTotalRows === 0 ? "Showing 0 entries" : `Showing ${start} to ${end} of ${gWasteTotalRows} entries`;
-
-      const prevBtn = document.getElementById('waste-btn-prev');
-      const nextBtn = document.getElementById('waste-btn-next');
-      if (prevBtn) prevBtn.disabled = (gWastePage <= 1);
-      if (nextBtn) nextBtn.disabled = (end >= gWasteTotalRows);
-    }
-  } catch (err) {
-    console.error("[CanteenWaste] Waste History Load Error:", err);
-  }
-}
-
-// ==============================================================================
-// 📦 2. STOCK SURPLUS & OVERAGE MANAGEMENT (CAPITAL INVARIANCE)
-// ==============================================================================
-function openSurplusModal() {
-  const bInput = document.getElementById('surplus-barcode-input');
-  if (bInput) bInput.value = '';
-
-  const rInput = document.getElementById('m-surplus-remark');
-  if (rInput) rInput.value = '';
-
-  const dInput = document.getElementById('m-surplus-date');
-  if (dInput) dInput.value = getMMTDateString(); // 🕒 Strict MMT Today
-
-  const reInput = document.getElementById('m-surplus-reason');
-  if (reInput) reInput.value = 'ရေတွက်မှုအပို';
-
-  gSurplusCart = [];
-  renderSurplusCart();
-  document.getElementById('pos-surplus-modal')?.classList.remove('hidden');
-}
-
-function handleSurplusBarcodeInput(e) {
-  const val = e.target.value.trim();
-  const dropdown = document.getElementById('surplus-search-dropdown');
-
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    searchAndAddSurplusItem(val);
-    return;
-  }
-
-  if (val.length >= 2) {
-    const matches = gItemsCache.filter(it => 
-      String(it.itemName || '').toLowerCase().includes(val.toLowerCase()) || 
-      String(it.barcode || '').toLowerCase().includes(val.toLowerCase())
-    );
-
-    if (matches.length > 0 && dropdown) {
-      dropdown.innerHTML = matches.map(m => `
-        <div onclick="selectDropdownSurplusItem('${escAttr(m.barcode)}')" class="p-2.5 hover:bg-slate-500/10 cursor-pointer border-b border-[var(--border-color)] flex items-center justify-between text-xs transition">
-          <div>
-            <span class="font-bold">${esc(m.itemName)}</span>
-            <span class="text-[10px] font-mono text-slate-400 block">${esc(m.barcode)}</span>
-          </div>
-          <span class="font-mono text-slate-400">Cost: ${Number(m.costPrice || 0).toLocaleString()} MMK</span>
-        </div>
+      const offset = (surplusPage - 1) * pageLimit;
+      tbody.innerHTML = rows.map((r, i) => `
+        <tr class="hover:bg-slate-800/40 transition">
+          <td class="p-3 text-center text-slate-500 font-mono">${offset + i + 1}</td>
+          <td class="p-3 font-mono">${esc(r.date)}</td>
+          <td class="p-3 font-mono font-bold text-indigo-300">${esc(r.surplusNo || r.surplus_no)}</td>
+          <td class="p-3 font-bold text-slate-100">${esc(r.itemName || r.item_name)}</td>
+          <td class="p-3 text-right font-mono font-bold text-emerald-400">+${fmt(r.qty)}</td>
+          <td class="p-3 text-right font-mono">${fmt(r.costPrice || r.cost_price)}</td>
+          <td class="p-3 text-right font-mono font-bold text-slate-200">${fmt(r.totalCost || r.total_cost)} MMK</td>
+          <td class="p-3 text-slate-400">${esc(r.reason || '-')}</td>
+          <td class="p-3 text-center">
+            <button type="button" onclick="deleteSurplusRecord('${esc(r.uniqueId || r.uniqueid)}', '${esc(r.surplusNo || r.surplus_no)}')"
+              class="px-2 py-1 rounded bg-rose-500/10 text-rose-400 border border-rose-500/30 hover:bg-rose-500/20 text-[11px] font-bold transition cursor-pointer" title="Delete & Deduct Stock">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </td>
+        </tr>
       `).join('');
-      dropdown.classList.remove('hidden');
-    } else if (dropdown) {
-      dropdown.classList.add('hidden');
-    }
-  } else if (dropdown) {
-    dropdown.classList.add('hidden');
-  }
-}
 
-function selectDropdownSurplusItem(barcode) {
-  const dropdown = document.getElementById('surplus-search-dropdown');
-  if (dropdown) dropdown.classList.add('hidden');
-  searchAndAddSurplusItem(barcode);
-}
-
-async function searchAndAddSurplusItem(targetCode) {
-  const input = document.getElementById('surplus-barcode-input');
-  const code = (targetCode || input?.value || '').trim();
-  if (!code) return;
-
-  // အဆင့် ၁။ Memory Cache အလွတ်ဖြစ်နေပါက IndexedDB မှ ဆွဲတင်ခြင်း
-  if (!gItemsCache || gItemsCache.length === 0) {
-    if (typeof dbGetAllItems === 'function') {
-      gItemsCache = await dbGetAllItems();
-    }
-    if ((!gItemsCache || gItemsCache.length === 0) && typeof loadItemsCatalog === 'function') {
-      await loadItemsCatalog(false);
+      renderPagination('waste-pagination', totalRows, surplusPage, (newPage) => {
+        surplusPage = newPage;
+        fetchSurplusHistory();
+      });
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="9" class="text-center py-6 text-rose-400">Error: ${esc(err.message)}</td></tr>`;
     }
   }
 
-  const codeLower = code.toLowerCase();
-  let item = gItemsCache.find(it => 
-    String(it.barcode || '').trim().toLowerCase() === codeLower || 
-    String(it.itemName || '').trim().toLowerCase() === codeLower
-  );
+  // ==============================================================================
+  // 4. MODALS & SUBMISSIONS
+  // ==============================================================================
 
-  // အဆင့် ၂။ IndexedDB Direct Fallback
-  if (!item && typeof dbGetItem === 'function') {
-    const dbItem = await dbGetItem(code);
-    if (dbItem) {
-      item = dbItem;
-      gItemsCache.push(item);
+  async function populateProductSelect(selectId) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+
+    let items = window.gItemsCache || [];
+    if (items.length === 0 && typeof window.dbGetAllItems === 'function') {
+      items = await window.dbGetAllItems();
+    }
+    if (items.length === 0) {
+      const res = await window.callApi('getPosItems', { limit: 500 });
+      if (res && res.success) items = res.data || [];
+    }
+
+    sel.innerHTML = '<option value="">-- ပစ္စည်း ရွေးချယ်ပါ --</option>' +
+      items.map(it => `<option value="${esc(it.barcode)}">[${esc(it.barcode)}] ${esc(it.itemName)} (လက်ကျန်: ${it.currentStock})</option>`).join('');
+  }
+
+  async function openAddWasteOrSurplusModal() {
+    if (activeSubTab === 'waste') {
+      const modal = document.getElementById('canteen-waste-modal');
+      const dateInp = document.getElementById('m-waste-date');
+      if (dateInp) dateInp.value = getTodayMMT();
+      await populateProductSelect('m-waste-barcode');
+      if (modal) modal.classList.remove('hidden');
+    } else {
+      // Surplus modal reuse or dynamically open
+      let modal = document.getElementById('canteen-waste-modal');
+      const dateInp = document.getElementById('m-waste-date');
+      if (dateInp) dateInp.value = getTodayMMT();
+      await populateProductSelect('m-waste-barcode');
+      if (modal) modal.classList.remove('hidden');
     }
   }
 
-  if (!item) return showToast("ERROR", `ပစ္စည်း ရှာမတွေ့ပါ: ${code}`);
+  async function saveCanteenWasteForm(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const barcode = document.getElementById('m-waste-barcode')?.value;
+    const qty = parseInt(document.getElementById('m-waste-qty')?.value, 10) || 1;
+    const date = document.getElementById('m-waste-date')?.value || getTodayMMT();
+    const reason = document.getElementById('m-waste-reason')?.value || 'Expired / Damaged';
 
-  const existing = gSurplusCart.find(si => si.barcode === item.barcode);
-  if (existing) {
-    existing.qty += 1;
-  } else {
-    gSurplusCart.push({
-      barcode: item.barcode,
-      name: item.itemName,
-      costPrice: Number(item.costPrice || 0),
-      currentStock: Number(item.currentStock || 0),
-      qty: 1
-    });
+    if (!barcode) {
+      if (typeof window.showToast === 'function') window.showToast('ERROR', 'ပစ္စည်း ရွေးချယ်ပေးပါ။');
+      return;
+    }
+
+    const isSurplus = activeSubTab === 'surplus';
+    const action = isSurplus ? 'savePosSurplusEntry' : 'savePosWasteEntry';
+    const payload = { barcode, qty, date, reason };
+
+    if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
+
+    try {
+      const res = await window.callApi(action, payload);
+      if (res && res.success) {
+        if (typeof window.showToast === 'function') window.showToast('SUCCESS', res.message || 'စာရင်းသွင်းပြီးပါပြီ။');
+        document.getElementById('canteen-waste-modal')?.classList.add('hidden');
+        if (isSurplus) await fetchSurplusHistory();
+        else await fetchWasteHistory();
+      } else {
+        throw new Error(res?.message || 'စာရင်းသွင်း၍ မရပါ။');
+      }
+    } catch (err) {
+      if (typeof window.showToast === 'function') window.showToast('ERROR', err.message);
+    } finally {
+      if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
+    }
   }
 
-  if (input) input.value = '';
-  const dropdown = document.getElementById('surplus-search-dropdown');
-  if (dropdown) dropdown.classList.add('hidden');
+  async function deleteWasteRecord(uniqueId, wasteNo) {
+    if (!confirm(`အပျက်စာရင်း (${wasteNo}) အား ဖျက်သိမ်းပြီး စတော့ ပြန်လည်ဖြည့်သွင်းမည်မှာ သေချာပါသလား?`)) return;
 
-  renderSurplusCart();
-}
-
-function renderSurplusCart() {
-  const list = document.getElementById('surplus-items-list');
-  const emptyBox = document.getElementById('surplus-items-empty');
-  const badge = document.getElementById('surplus-cart-badge');
-
-  if (!list) return;
-
-  if (gSurplusCart.length === 0) {
-    list.innerHTML = '';
-    if (emptyBox) list.appendChild(emptyBox);
-    if (badge) badge.textContent = "0 items";
-    const elTotQty = document.getElementById('surplus-modal-total-qty');
-    if (elTotQty) elTotQty.textContent = "0 ခု";
-    const elTotCost = document.getElementById('surplus-modal-total-cost');
-    if (elTotCost) elTotCost.textContent = "0 MMK";
-    return;
+    try {
+      if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
+      const res = await window.callApi('deletePosWasteEntry', { uniqueId });
+      if (res && res.success) {
+        if (typeof window.showToast === 'function') window.showToast('SUCCESS', res.message || 'ဖျက်သိမ်းပြီးပါပြီ။');
+        await fetchWasteHistory();
+      } else {
+        throw new Error(res?.message || 'ဖျက်သိမ်း၍ မရပါ။');
+      }
+    } catch (err) {
+      if (typeof window.showToast === 'function') window.showToast('ERROR', err.message);
+    } finally {
+      if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
+    }
   }
 
-  list.innerHTML = '';
-  let totalQty = 0;
-  let totalCost = 0;
+  async function deleteSurplusRecord(uniqueId, surplusNo) {
+    if (!confirm(`အပိုစာရင်း (${surplusNo}) အား ဖျက်သိမ်းပြီး စတော့ ပြန်လည်နုတ်ယူမည်မှာ သေချာပါသလား?`)) return;
 
-  gSurplusCart.forEach((item, idx) => {
-    const subtotal = item.qty * item.costPrice;
-    totalQty += item.qty;
-    totalCost += subtotal;
+    try {
+      if (typeof window.toggleLoading === 'function') window.toggleLoading(true);
+      const res = await window.callApi('deletePosSurplusEntry', { uniqueId });
+      if (res && res.success) {
+        if (typeof window.showToast === 'function') window.showToast('SUCCESS', res.message || 'ဖျက်သိမ်းပြီးပါပြီ။');
+        await fetchSurplusHistory();
+      } else {
+        throw new Error(res?.message || 'ဖျက်သိမ်း၍ မရပါ။');
+      }
+    } catch (err) {
+      if (typeof window.showToast === 'function') window.showToast('ERROR', err.message);
+    } finally {
+      if (typeof window.toggleLoading === 'function') window.toggleLoading(false);
+    }
+  }
 
-    list.innerHTML += `
-      <div class="p-2.5 bg-[var(--bg-card-inner)] border border-[var(--border-color)] rounded-xl flex items-center justify-between gap-3 text-xs transition shadow-sm">
-        <div class="min-w-0 flex-1">
-          <h5 class="font-bold truncate text-slate-800 dark:text-white">${esc(item.name)}</h5>
-          <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400">ဝယ်ရင်းဈေး: ${Number(item.costPrice).toLocaleString()} MMK</span>
-        </div>
+  function renderPagination(containerId, totalRows, currentPage, onPageChange) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
 
-        <div class="flex items-center gap-1 shrink-0 bg-slate-100 dark:bg-black/40 border border-[var(--border-color)] rounded-lg p-0.5">
-          <button type="button" onclick="changeSurplusCartQty(${idx}, -1)" class="w-6 h-6 rounded bg-white dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold text-xs shadow-sm transition active:scale-95">-</button>
-          <input type="number" value="${item.qty}" min="1" onchange="setSurplusCartQty(${idx}, this.value)" class="w-8 bg-transparent text-center font-mono font-bold text-slate-800 dark:text-white text-xs outline-none">
-          <button type="button" onclick="changeSurplusCartQty(${idx}, 1)" class="w-6 h-6 rounded bg-white dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold text-xs shadow-sm transition active:scale-95">+</button>
-        </div>
-
-        <div class="text-right shrink-0 min-w-[75px]">
-          <strong class="font-mono text-emerald-500 font-bold block">${Number(subtotal).toLocaleString()}</strong>
-          <button type="button" onclick="removeSurplusCartItem(${idx})" class="text-[10px] text-slate-400 hover:text-rose-500 p-0.5 transition" title="ဖယ်ရှားမည်"><i class="fa-solid fa-trash-can"></i></button>
-        </div>
+    const totalPages = Math.ceil(totalRows / pageLimit) || 1;
+    el.innerHTML = `
+      <span>Total: <strong class="text-white">${totalRows}</strong> (Page ${currentPage} of ${totalPages})</span>
+      <div class="flex items-center gap-1">
+        <button type="button" ${currentPage <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-white transition" id="pg-prev-btn">Prev</button>
+        <button type="button" ${currentPage >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs text-white transition" id="pg-next-btn">Next</button>
       </div>
     `;
-  });
 
-  if (badge) badge.textContent = `${gSurplusCart.length} items`;
-  const elTotQty = document.getElementById('surplus-modal-total-qty');
-  if (elTotQty) elTotQty.textContent = `${totalQty} ခု`;
-  const elTotCost = document.getElementById('surplus-modal-total-cost');
-  if (elTotCost) elTotCost.textContent = `${Number(totalCost).toLocaleString()} MMK`;
-}
-
-function changeSurplusCartQty(idx, delta) {
-  if (!gSurplusCart[idx]) return;
-  const target = gSurplusCart[idx].qty + delta;
-  if (target <= 0) return removeSurplusCartItem(idx);
-  gSurplusCart[idx].qty = target;
-  renderSurplusCart();
-}
-
-function setSurplusCartQty(idx, val) {
-  const q = parseInt(val, 10) || 1;
-  if (q <= 0) return removeSurplusCartItem(idx);
-  gSurplusCart[idx].qty = q;
-  renderSurplusCart();
-}
-
-function removeSurplusCartItem(idx) {
-  gSurplusCart.splice(idx, 1);
-  renderSurplusCart();
-}
-
-async function submitPosSurplus() {
-  if (gSurplusCart.length === 0) return showToast("ERROR", "အပိုစာရင်းသွင်းမည့် ပစ္စည်း အနည်းဆုံး ၁ ခု ရွေးချယ်ပါ။");
-
-  const todayStr = getMMTDateString(); // 🕒 Strict MMT Today
-  const payload = {
-    date: document.getElementById('m-surplus-date')?.value || todayStr,
-    reason: document.getElementById('m-surplus-reason')?.value || 'ရေတွက်မှုအပို',
-    remark: document.getElementById('m-surplus-remark')?.value.trim() || '',
-    items: gSurplusCart,
-    uniqueId: 'SUR_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7)
-  };
-
-  try {
-    const res = await callApi('savePosSurplusEntry', payload);
-    if (res && res.success) {
-      showToast("SUCCESS", res.message || "အပိုစာရင်း အောင်မြင်စွာ မှတ်တမ်းတင်ပြီး စတော့လက်ကျန် တိုးမြှင့်ပြီးပါပြီ။");
-      closeModal('pos-surplus-modal');
-
-      // 🎯 Update Memory Cache and IndexedDB with Capital Invariance Guard
-      for (const si of gSurplusCart) {
-        const item = gItemsCache.find(it => it.barcode === si.barcode);
-        if (item) {
-          item.currentStock = Number(item.currentStock || 0) + si.qty;
-          item.surplusStock = Number(item.surplusStock || 0) + si.qty;
-        }
-      }
-      if (typeof dbSaveItems === 'function') {
-        await dbSaveItems(gItemsCache);
-      }
-
-      gSurplusCart = [];
-      await Promise.all([loadSurplusHistory(1), loadStockInventory(gStockPage), loadCanteenDashboard()]);
-    } else {
-      showToast("ERROR", res?.message || "မအောင်မြင်ပါ။");
-    }
-  } catch (err) {
-    showToast("ERROR", err.message);
-  }
-}
-
-// 🎯 Delete Surplus Entry (Admin Only Rollback)
-async function deletePosSurplusEntry(id, surplusNo) {
-  const role = getNormalizedRole();
-  if (role === 'canteencashier' || role === 'cashier') {
-    return showToast("ERROR", "ငွေကိုင် (Cashier) အနေဖြင့် အပိုစာရင်း ဖျက်သိမ်းခွင့် မရှိပါ။ Admin ထံ တင်ပြပါ။");
+    document.getElementById('pg-prev-btn')?.addEventListener('click', () => onPageChange(currentPage - 1));
+    document.getElementById('pg-next-btn')?.addEventListener('click', () => onPageChange(currentPage + 1));
   }
 
-  if (!confirm(`အပိုစာရင်း (${surplusNo}) အား ဖျက်သိမ်းမည်မှာ သေချာပါသလား?\n\nတိုးမြှင့်ထားသော ပစ္စည်းအရေအတွက်ကို စတော့ထဲမှ အလိုအလျောက် ပြန်လည်နုတ်ယူပါမည်။`)) {
-    return;
-  }
+  // Global Exports
+  window.loadWasteView = loadWasteView;
+  window.switchWasteSubTab = switchWasteSubTab;
+  window.openAddWasteOrSurplusModal = openAddWasteOrSurplusModal;
+  window.saveCanteenWasteForm = saveCanteenWasteForm;
+  window.deleteWasteRecord = deleteWasteRecord;
+  window.deleteSurplusRecord = deleteSurplusRecord;
 
-  try {
-    const res = await callApi('deletePosSurplusEntry', { id, surplusNo });
-    if (res && res.success) {
-      showToast("SUCCESS", res.message || "အပိုစာရင်း ဖျက်သိမ်းပြီးပါပြီ။");
-      if (typeof loadItemsCatalog === 'function') await loadItemsCatalog(false);
-      await Promise.all([loadSurplusHistory(gSurplusPage), loadStockInventory(gStockPage), loadCanteenDashboard()]);
-    } else {
-      showToast("ERROR", res?.message || "ဖျက်သိမ်းမှု မအောင်မြင်ပါ။");
-    }
-  } catch (err) {
-    showToast("ERROR", err.message);
-  }
-}
-
-function onSearchSurplusDebounced() {
-  clearTimeout(gSurplusSearchTimeout);
-  gSurplusSearchTimeout = setTimeout(() => { loadSurplusHistory(1); }, 250);
-}
-
-function clearSurplusFilter() {
-  const sInput = document.getElementById('surplus-search');
-  if (sInput) sInput.value = '';
-
-  const rFilter = document.getElementById('surplus-reason-filter');
-  if (rFilter) rFilter.value = '';
-
-  const dFrom = document.getElementById('surplus-date-from');
-  if (dFrom) dFrom.value = '';
-
-  const dTo = document.getElementById('surplus-date-to');
-  if (dTo) dTo.value = '';
-
-  loadSurplusHistory(1);
-}
-
-function changeSurplusPage(delta) {
-  loadSurplusHistory(gSurplusPage + delta);
-}
-
-async function loadSurplusHistory(page = 1) {
-  gSurplusPage = Math.max(1, page);
-  const searchVal = document.getElementById('surplus-search')?.value.trim() || '';
-  const reason = document.getElementById('surplus-reason-filter')?.value || '';
-  const dateFrom = document.getElementById('surplus-date-from')?.value || '';
-  const dateTo = document.getElementById('surplus-date-to')?.value || '';
-
-  try {
-    const res = await callApi('getPosSurplusHistory', { searchVal, reason, dateFrom, dateTo, page: gSurplusPage, limit: gSurplusLimit, _t: Date.now() }, 'POST');
-    if (res && res.success) {
-      const records = res.data || [];
-      gSurplusData = records;
-      gSurplusTotalRows = res.totalRows || 0;
-
-      const totalSurplusBadge = document.getElementById('surplus-total-value-badge');
-      if (totalSurplusBadge) totalSurplusBadge.textContent = `${Number(res.totalSurplusAmount || 0).toLocaleString()} MMK`;
-
-      const tbody = document.getElementById('surplus-table-body');
-      if (!tbody) return;
-      tbody.innerHTML = '';
-
-      if (records.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="10" class="text-center py-8 text-slate-400 font-bold">အပိုပစ္စည်းစာရင်း မရှိပါ။</td></tr>`;
-      } else {
-        const role = getNormalizedRole();
-        const canManage = role.includes('admin') || role.includes('owner');
-
-        records.forEach((r, idx) => {
-          const displayNo = gSurplusTotalRows - ((gSurplusPage - 1) * gSurplusLimit + idx);
-          const actionHtml = canManage ? `
-            <button onclick="deletePosSurplusEntry(${r.id}, '${escAttr(r.surplusNo)}')" class="p-1 text-rose-500 hover:bg-rose-500/10 rounded transition" title="ဖျက်မည်">
-              <i class="fa-solid fa-trash-can"></i>
-            </button>
-          ` : '<span class="text-slate-400">-</span>';
-
-          tbody.innerHTML += `
-            <tr class="hover:bg-slate-500/10 text-xs border-b border-[var(--border-color)]">
-              <td class="text-center font-mono py-2.5 px-3 text-slate-400">${displayNo}</td>
-              <td class="font-mono text-slate-400 py-2.5 px-3">${esc(r.date)}</td>
-              <td class="font-mono font-bold text-emerald-500 py-2.5 px-3">${esc(r.surplusNo)}</td>
-              <td class="text-center py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-500 border border-emerald-500/30">${esc(r.reason)}</span></td>
-              <td class="py-2.5 px-3 font-bold">${esc(r.itemsSummary)}</td>
-              <td class="text-center font-mono font-black py-2.5 px-3">${r.totalItemsQty}</td>
-              <td class="text-right font-mono font-bold text-emerald-500 py-2.5 px-3">${Number(r.totalSurplusValue || 0).toLocaleString()} MMK</td>
-              <td class="py-2.5 px-3 text-slate-400">${esc(r.reportedBy)}</td>
-              <td class="py-2.5 px-3 text-slate-400 truncate max-w-xs">${esc(r.remark || '-')}</td>
-              <td class="text-center py-2.5 px-3 right-0 sticky bg-[var(--table-header)] border-l border-[var(--border-color)]">${actionHtml}</td>
-            </tr>
-          `;
-        });
-      }
-
-      const start = (gSurplusPage - 1) * gSurplusLimit + 1;
-      const end = Math.min(start + gSurplusLimit - 1, gSurplusTotalRows);
-      const info = document.getElementById('surplus-pagination-info');
-      if (info) info.textContent = gSurplusTotalRows === 0 ? "Showing 0 entries" : `Showing ${start} to ${end} of ${gSurplusTotalRows} entries`;
-
-      const prevBtn = document.getElementById('surplus-btn-prev');
-      const nextBtn = document.getElementById('surplus-btn-next');
-      if (prevBtn) prevBtn.disabled = (gSurplusPage <= 1);
-      if (nextBtn) nextBtn.disabled = (end >= gSurplusTotalRows);
-    }
-  } catch (err) {
-    console.error("[CanteenWaste] Surplus History Load Error:", err);
-  }
-}
-
-// ------------------------------------------------------------------------------
-// 🌐 3. WINDOW GLOBAL EXPORTS
-// ------------------------------------------------------------------------------
-window.openWasteModal = openWasteModal;
-window.handleWasteBarcodeInput = handleWasteBarcodeInput;
-window.selectDropdownWasteItem = selectDropdownWasteItem;
-window.searchAndAddWasteItem = searchAndAddWasteItem;
-window.renderWasteCart = renderWasteCart;
-window.changeWasteCartQty = changeWasteCartQty;
-window.setWasteCartQty = setWasteCartQty;
-window.removeWasteCartItem = removeWasteCartItem;
-window.submitPosWaste = submitPosWaste;
-window.deletePosWasteEntry = deletePosWasteEntry;
-window.loadWasteHistory = loadWasteHistory;
-window.onSearchWasteDebounced = onSearchWasteDebounced;
-window.clearWasteFilter = clearWasteFilter;
-window.changeWastePage = changeWastePage;
-
-window.openSurplusModal = openSurplusModal;
-window.handleSurplusBarcodeInput = handleSurplusBarcodeInput;
-window.selectDropdownSurplusItem = selectDropdownSurplusItem;
-window.searchAndAddSurplusItem = searchAndAddSurplusItem;
-window.renderSurplusCart = renderSurplusCart;
-window.changeSurplusCartQty = changeSurplusCartQty;
-window.setSurplusCartQty = setSurplusCartQty;
-window.removeSurplusCartItem = removeSurplusCartItem;
-window.submitPosSurplus = submitPosSurplus;
-window.deletePosSurplusEntry = deletePosSurplusEntry;
-window.loadSurplusHistory = loadSurplusHistory;
-window.onSearchSurplusDebounced = onSearchSurplusDebounced;
-window.clearSurplusFilter = clearSurplusFilter;
-window.changeSurplusPage = changeSurplusPage;
+})(window);
