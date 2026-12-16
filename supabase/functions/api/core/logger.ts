@@ -20,9 +20,8 @@ const SENSITIVE_KEYS = new Set([
 ]);
 
 export function sanitizeDetailsForAudit(obj: any): any {
-  if (!obj || typeof obj !== "object") {
-    return typeof obj === "bigint" ? obj.toString() : obj;
-  }
+  if (typeof obj === "bigint") return obj.toString();
+  if (!obj || typeof obj !== "object") return obj;
 
   if (Array.isArray(obj)) {
     return obj.map((item) => sanitizeDetailsForAudit(item));
@@ -141,34 +140,4 @@ export async function purgeOldAuditLogs(db: any, retentionDays = 180) {
       console.warn("[AuditLog Purge Warning]:", err.message);
     }
   }
-}
-```
-
----
-
-#### ၃။ `supabase/functions/api/index.ts`
-*(Global `safeJsonStringify` BigInt Replacer နှင့် `sendPackageEmail` route alias ထည့်သွင်းထားပါသည်)*
-
-`index.ts` ထဲမှာ အောက်ပါအပိုင်း ၂ နေရာကို ပြင်ဆင်ပါ (သို့မဟုတ် အပြည့်အစုံ အစားထိုးနိုင်ရန် အောက်မှာ ပြပေးထားပါတယ်):
-1. **`jsonResponse` function** (Lines 78-86):
-```ts
-function safeJsonStringify(data: any): string {
-  return JSON.stringify(data, (_key, val) => {
-    if (typeof val === "bigint") {
-      return val <= BigInt(Number.MAX_SAFE_INTEGER) && val >= BigInt(Number.MIN_SAFE_INTEGER)
-        ? Number(val)
-        : val.toString();
-    }
-    return val;
-  });
-}
-
-function jsonResponse(data: any, status = 200, corsHeaders: Record<string, string> = {}): Response {
-  return new Response(safeJsonStringify(data), {
-    status,
-    headers: {
-      "Content-Type": "application/json",
-      ...corsHeaders
-    }
-  });
 }
