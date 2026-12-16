@@ -14,17 +14,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check Token Secret
-        env:
-          TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::error::SUPABASE_ACCESS_TOKEN is EMPTY! Check GitHub Secrets."
-            exit 1
-          else
-            echo "Token is found (${#TOKEN} characters long)."
-          fi
-
       - uses: supabase/setup-cli@v3
         with:
           version: latest
@@ -32,4 +21,4 @@ jobs:
       - name: Deploy api function
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase functions deploy api --project-ref uapgzjzjbrjupfwnrrnq --no-verify-jwt --use-api --debug
+        run: supabase functions deploy api --project-ref uapgzjzjbrjupfwnrrnq --no-verify-jwt --use-api --yes
