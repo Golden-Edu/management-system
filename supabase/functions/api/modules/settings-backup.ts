@@ -285,6 +285,10 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
     const fyCleanWhere = isAllFy ? "" : "WHERE fy IN (?, ?)";
     const fyCleanParams = isAllFy ? [] : [cleanFy, prefixedFy];
 
+    const startYr = cleanFy ? (parseInt(cleanFy.split("-")[0], 10) || 2026) : 2026;
+    const dateRangeWhere = isAllFy ? "" : "WHERE date >= ? AND date <= ?";
+    const dateRangeParams = isAllFy ? [] : [`${startYr}-03-01`, `${startYr + 1}-02-29`];
+
     const sheets: any[] = [];
     let packageTitle = "Finance, Lists, COA & Reports";
 
@@ -293,16 +297,16 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
 
       // 1. Dashboard Summary
       const dashRes = await getDashboardData(db, { fy: isAllFy ? "all" : reportFy });
-      const dashDaily = dashRes?.dailyBalances || [];
-      const dashStats = dashRes?.stats || {};
+      const dashDaily = dashRes?.dailyBalances || dashRes?.data?.dailyBalances || [];
+      const dashStats = dashRes?.stats || dashRes?.data?.financials || {};
       sheets.push({
         sheetName: "Dashboard Summary",
         title: "EXECUTIVE FINANCIAL DASHBOARD SUMMARY",
         headers: ["SECTION / BOOK", "ACCOUNT BALANCE", "CASHIER BALANCE", "DIFFERENCE"],
         rows: [
           ...dashDaily.map((d: any) => [d.label, n(d.account), n(d.cashier), n(d.diff)]),
-          ["Total Revenue", n(dashStats.totalRevenue), "", ""],
-          ["Total Expenses", n(dashStats.totalExpenses), "", ""],
+          ["Total Revenue", n(dashStats.totalRevenue ?? dashStats.totalIncome), "", ""],
+          ["Total Expenses", n(dashStats.totalExpenses ?? dashStats.totalExpense), "", ""],
           ["Net Surplus / (Deficit)", n(dashStats.netProfit), "", ""]
         ],
         numericCols: [1, 2, 3]
@@ -444,12 +448,12 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
       (pl.revenueBooks || []).forEach((b: any) => {
         (b.items || []).forEach((it: any) => plRows.push(["REVENUE", b.bookName, it.category, n(it.amount)]));
       });
-      plRows.push(["Total Revenue", "", "", n(finRes?.totalRevenue)]);
+      plRows.push(["Total Revenue", "", "", n(finRes?.totalRevenue ?? finRes?.data?.kpis?.totalRevenue)]);
       (pl.expenseBooks || []).forEach((b: any) => {
         (b.items || []).forEach((it: any) => plRows.push(["EXPENSE", b.bookName, it.category, n(it.amount)]));
       });
-      plRows.push(["Total Expenses", "", "", n(finRes?.totalExpenses)]);
-      plRows.push(["Net Surplus / (Profit)", "", "", n(finRes?.netProfit)]);
+      plRows.push(["Total Expenses", "", "", n(finRes?.totalExpenses ?? finRes?.data?.kpis?.totalExpense)]);
+      plRows.push(["Net Surplus / (Profit)", "", "", n(finRes?.netProfit ?? finRes?.data?.kpis?.netSurplus)]);
       sheets.push({
         sheetName: "P&L Statement",
         title: "PROFIT & LOSS STATEMENT",
@@ -458,12 +462,14 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: [3]
       });
 
+      const flatAssets = finRes?.assets || [];
+      const flatLiab = finRes?.liabilities || [];
       const bsRows: any[] = [
-        ...(finRes?.assets || []).map((a: any) => ["ASSET", a.name, n(a.amount)]),
-        ["Total Assets", "", n(finRes?.totalAssets)],
-        ...(finRes?.liabilities || []).map((l: any) => ["LIABILITY", l.name, n(l.amount)]),
-        ["Total Liabilities", "", n(finRes?.totalLiabilities)],
-        ["EQUITY", "Total Equity (incl. Current Net Profit)", n(finRes?.totalEquity)]
+        ...flatAssets.map((a: any) => ["ASSET", a.name, n(a.amount)]),
+        ["Total Assets", "", n(finRes?.totalAssets ?? finRes?.data?.kpis?.totalAssets)],
+        ...flatLiab.map((l: any) => ["LIABILITY", l.name, n(l.amount)]),
+        ["Total Liabilities", "", n(finRes?.totalLiabilities ?? finRes?.data?.kpis?.totalLiabilities)],
+        ["EQUITY", "Total Equity (incl. Current Net Profit)", n(finRes?.totalEquity ?? finRes?.data?.kpis?.totalEquity)]
       ];
       sheets.push({
         sheetName: "Balance Sheet",
@@ -573,7 +579,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
       sheets.push(await buildLedgerSheet(db, { sheetName: "Canteen Book", title: "CANTEEN CLEARING BOOK", table: "canteen_book", fyWhere: fyPrefWhere, fyParams: fyPrefParams }));
 
       // 9. Evening Settlements
-      const setRes = await db.prepare(`SELECT * FROM canteen_settlements ORDER BY id ASC LIMIT 5000`).all();
+      const setRes = await db.prepare(`SELECT * FROM canteen_settlements ${dateRangeWhere} ORDER BY id ASC LIMIT 5000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "Evening Settlement",
         title: "CANTEEN EVENING SETTLEMENTS",
@@ -605,7 +611,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
       });
 
       // 3. POS Purchases
-      const purRes = await db.prepare(`SELECT * FROM pos_purchases ORDER BY id ASC LIMIT 10000`).all();
+      const purRes = await db.prepare(`SELECT * FROM pos_purchases ${dateRangeWhere} ORDER BY id ASC LIMIT 10000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "POS Purchases",
         title: "POS STOCK PURCHASES",
@@ -618,7 +624,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
       });
 
       // 4. POS Sales Orders
-      const ordRes = await db.prepare(`SELECT * FROM pos_sales_orders ORDER BY id ASC LIMIT 10000`).all();
+      const ordRes = await db.prepare(`SELECT * FROM pos_sales_orders ${dateRangeWhere} ORDER BY id ASC LIMIT 10000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "POS Sales Orders",
         title: "POS SALES ORDERS",
@@ -631,7 +637,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
       });
 
       // 5. Waste Records
-      const wstRes = await db.prepare(`SELECT * FROM pos_waste_records ORDER BY id ASC LIMIT 5000`).all();
+      const wstRes = await db.prepare(`SELECT * FROM pos_waste_records ${dateRangeWhere} ORDER BY id ASC LIMIT 5000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "Waste Records",
         title: "POS WASTE & DAMAGED RECORDS",
@@ -644,7 +650,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
       });
 
       // 6. Surplus Records
-      const surRes = await db.prepare(`SELECT * FROM pos_surplus_records ORDER BY id ASC LIMIT 5000`).all();
+      const surRes = await db.prepare(`SELECT * FROM pos_surplus_records ${dateRangeWhere} ORDER BY id ASC LIMIT 5000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "Surplus Records",
         title: "POS AUDIT SURPLUS RECORDS",
@@ -670,7 +676,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
       });
 
       // 8. Day Closures
-      const clsRes = await db.prepare(`SELECT * FROM canteen_day_closures ORDER BY date DESC LIMIT 2000`).all();
+      const clsRes = await db.prepare(`SELECT * FROM canteen_day_closures ${dateRangeWhere} ORDER BY date DESC LIMIT 2000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "Day Closures",
         title: "CANTEEN DAILY CLOSURES",
@@ -709,7 +715,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
 export async function exportGroupDataByFy(db: any, body: any = {}, _session: any = null) {
   try {
     const rawFy = String(body.fy || "").trim();
-    const isAllFy = rawFy.toLowerCase() === "all";
+    const isAllFy = !rawFy || rawFy.toLowerCase() === "all";
     const fy = isAllFy ? "ALL" : normalizeFyStr(rawFy || getCurrentAcademicYear());
     const group = String(body.packageKey || body.group || "main").toLowerCase();
 
@@ -755,7 +761,7 @@ export async function sendGroupEmailBackupByFy(db: any, session: any, body: any 
 
     const emailTo = envObj.BACKUP_EMAIL || Deno.env.get("BACKUP_EMAIL") || "goldeneduprivateschool@gmail.com";
     const apiKey = envObj.RESEND_API_KEY || Deno.env.get("RESEND_API_KEY") || "";
-    const fromAddr = Deno.env.get("RESEND_FROM_EMAIL") || "Golden ERP Backup <onboarding@resend.dev>";
+    const fromAddr = envObj.RESEND_FROM_EMAIL || Deno.env.get("RESEND_FROM_EMAIL") || "Golden ERP Backup <onboarding@resend.dev>";
 
     if (!apiKey) {
       return {
@@ -832,8 +838,12 @@ export async function restoreSystemBackup(db: any, _session: any, body: any = {}
     const sql = getSqlClient();
     let totalRestoredRecords = 0;
 
-    // Ordered dependency-safe table list
-    const orderedTables = SYSTEM_ALL_TABLES.filter(
+    // Exclude derived summary/journal tables on merge-restore so FK/summary triggers rebuild cleanly
+    const RESTORE_SAFE_TABLES = SYSTEM_ALL_TABLES.filter(
+      (t) => !["journal_entries", "journal_lines", "student_wallet_balances", "ledger_meta_stats", "daily_coa_summary"].includes(t)
+    );
+
+    const orderedTables = RESTORE_SAFE_TABLES.filter(
       (t) => Array.isArray(tablesData[t]) && tablesData[t].length > 0
     );
 
@@ -854,6 +864,10 @@ export async function restoreSystemBackup(db: any, _session: any, body: any = {}
           const clean: Record<string, any> = {};
           for (const [k, v] of Object.entries(item)) {
             if (k === "id" && TABLES_WITH_ID_SET.has(tableName) && tableName !== "salary_grade_matrix") {
+              continue;
+            }
+            if (tableName === "pos_purchases" && k === "supplier_id") {
+              clean[k] = null;
               continue;
             }
             clean[k] = v === undefined ? null : v;
