@@ -1,12 +1,13 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - AUTHENTICATION, JWT & BRUTE-FORCE DEFENSE ENGINE (V2.2)
+ * GOLDEN ERP SYSTEM - AUTHENTICATION, JWT & BRUTE-FORCE DEFENSE ENGINE (V2.3 HARDENED)
  * File: supabase/functions/api/core/auth.ts
  */
 
 const PBKDF2_ITERATIONS = 100000;
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_MINUTES = 15;
+const DUMMY_PBKDF2_HASH = "pbkdf2$100000$00112233445566778899aabbccddeeff$0000000000000000000000000000000000000000000000000000000000000000";
 
 function base64UrlEncode(bytesOrStr: Uint8Array | string): string {
   const bytes = typeof bytesOrStr === "string" ? new TextEncoder().encode(bytesOrStr) : bytesOrStr;
@@ -35,7 +36,8 @@ function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function hexToBytes(hex: string): Uint8Array {
+function hexToBytes(hex: string): Uint8Array | null {
+  if (!hex || hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) return null;
   const bytes = new Uint8Array(hex.length / 2);
   for (let i = 0; i < bytes.length; i++) {
     bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
@@ -88,6 +90,7 @@ export async function verifyPassword(password: string, storedHash: string): Prom
     const iterations = parseInt(parts[1], 10) || PBKDF2_ITERATIONS;
     const salt = hexToBytes(parts[2]);
     const targetHashHex = parts[3];
+    if (!salt || !targetHashHex) return { ok: false, needsRehash: false };
 
     const keyMaterial = await crypto.subtle.importKey(
       "raw",
@@ -117,6 +120,12 @@ export async function verifyPassword(password: string, storedHash: string): Prom
   return { ok, needsRehash: ok };
 }
 
+export async function burnDummyPasswordVerify(password: string) {
+  try {
+    await verifyPassword(password || "dummy-check", DUMMY_PBKDF2_HASH);
+  } catch (e) { }
+}
+
 async function getHmacKey(secret: string) {
   return crypto.subtle.importKey(
     "raw",
@@ -132,11 +141,15 @@ export async function createJwtToken(payload: any, secret: string, expiryHours =
 
   const header = { alg: "HS256", typ: "JWT" };
   const encodedHeader = base64UrlEncode(JSON.stringify(header));
-  const expTimestamp = Math.floor(Date.now() / 1000) + expiryHours * 3600;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expTimestamp = nowSec + expiryHours * 3600;
 
   const fullPayload = {
-    ...payload,
-    iat: Math.floor(Date.now() / 1000),
+    username: payload.username,
+    role: payload.role,
+    name: payload.name || payload.username,
+    tv: Number(payload.tv ?? payload.token_version ?? 1),
+    iat: nowSec,
     exp: expTimestamp
   };
   const encodedPayload = base64UrlEncode(JSON.stringify(fullPayload));
@@ -173,11 +186,52 @@ export async function verifyJwtToken(token: string, secret: string): Promise<any
 
     const payload = JSON.parse(base64UrlDecodeToString(encodedPayload));
     const nowSec = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < nowSec) {
+    if (!payload.exp || payload.exp < nowSec) {
       return null;
     }
 
     return payload;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Verifies against PostgreSQL that the account is still active and `token_version`
+ * matches the JWT `tv` claim (instant revocation on disable/password reset).
+ */
+export async function verifySessionFromDb(db: any, payload: any): Promise<any> {
+  if (!db || !payload?.username) return null;
+  try {
+    let row: any = null;
+    try {
+      row = await db.prepare(
+        `SELECT username, role, name, is_active, token_version FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1`
+      ).bind(payload.username).first();
+    } catch (colErr: any) {
+      if (String(colErr?.message || "").includes("token_version")) {
+        row = await db.prepare(
+          `SELECT username, role, name, is_active FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1`
+        ).bind(payload.username).first();
+      } else {
+        throw colErr;
+      }
+    }
+
+    if (!row || Number(row.is_active) === 0) return null;
+
+    if (row.token_version !== undefined && payload.tv !== undefined) {
+      if (Number(row.token_version) !== Number(payload.tv)) {
+        return null;
+      }
+    }
+
+    return {
+      ...payload,
+      username: row.username,
+      role: row.role,
+      name: row.name || row.username
+    };
   } catch (e) {
     return null;
   }
@@ -256,7 +310,6 @@ export async function recordLoginFailure(db: any, username: string, clientIp = "
     if (existing?.locked_until) {
       const prevLockedMs = parseUtcTimestampMs(existing.locked_until);
       if (!isNaN(prevLockedMs) && prevLockedMs <= Date.now()) {
-        // Lockout window already expired; grant a fresh attempt window
         prevCount = 0;
       }
     }
