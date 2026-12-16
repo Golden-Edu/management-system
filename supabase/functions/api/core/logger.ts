@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - STANDALONE NON-BLOCKING AUDIT LOGGER & PII REDACTOR
+ * GOLDEN ERP SYSTEM - STANDALONE NON-BLOCKING AUDIT LOGGER & PII REDACTOR (V2.3)
  * File: supabase/functions/api/core/logger.ts
  */
 
@@ -13,6 +13,8 @@ const SENSITIVE_KEYS = new Set([
   "authtoken",
   "authsecret",
   "secret",
+  "apikey",
+  "authorization",
   "excelbase64",
   "excel_base64"
 ]);
@@ -117,13 +119,21 @@ export function dispatchAuditLog(db: any, sessionOrUser: any, actionType: string
 
 export async function purgeOldAuditLogs(db: any, retentionDays = 180) {
   if (!db || typeof db.prepare !== "function") return;
+  const days = Math.max(30, Math.abs(parseInt(String(retentionDays), 10) || 180));
   try {
-    const days = Math.abs(parseInt(String(retentionDays), 10) || 180);
-    await db.prepare(`
-      DELETE FROM audit_logs
-      WHERE created_at < NOW() - ($1::int * INTERVAL '1 day')
-    `).bind(days).run();
-  } catch (err: any) {
-    console.warn("[AuditLog Purge Warning]:", err.message);
+    await db.prepare(`SELECT public.fn_cleanup_security_logs(?::int)`).bind(days).first();
+  } catch (fnErr: any) {
+    try {
+      await db.prepare(`
+        DELETE FROM audit_logs
+        WHERE created_at < NOW() - (?::int * INTERVAL '1 day')
+      `).bind(days).run();
+      await db.prepare(`
+        DELETE FROM login_attempts
+        WHERE last_attempt_at < NOW() - INTERVAL '7 days'
+      `).run();
+    } catch (err: any) {
+      console.warn("[AuditLog Purge Warning]:", err.message);
+    }
   }
 }
