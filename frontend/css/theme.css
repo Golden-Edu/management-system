@@ -1,997 +1,302 @@
-/* ==============================================================================
- * GOLDEN ERP SYSTEM - UNIFIED DESIGN SYSTEM & THEME STYLESHEET (V2.4)
- * File: css/theme.css (Location: cashbook-frontend/css/theme.css)
- *
- * 💡 Single Source of Truth:
- *   1. Anti-Shake Viewport & Scrollbar Stability (`scrollbar-gutter: stable`)
- *   2. Unified Page Shell, 4-Column KPI Grid, Single-Line Toolbar & Sub-Tabs Bar
- *   3. Crisp Bordered Action Buttons (`.g-act-btn`) across all pages
- *   4. Global Unified Compact Table Spacing (Controlled from :root)
- *   5. Enterprise Modal Scrollable Form + Sticky Footer Action Buttons
- *   6. Dynamic COA Borderless Typography & Dual-Mode Print Engine
- * ============================================================================== */
+/**
+ * ==============================================================================
+ * GOLDEN ERP SYSTEM - MASTER THEME, TYPOGRAPHY & PRINT ENGINE (V2.3)
+ * File: frontend/css/theme.css
+ * ==============================================================================
+ */
 
+@charset "UTF-8";
+
+/* ==============================================================================
+ * 1. CSS VARIABLES (DARK MODE NATIVE & LIGHT FALLBACK)
+ * ============================================================================== */
 :root {
-  color-scheme: dark;
-
-  /* 🎯 1. Global Page Layout Geometry (တစ်နေရာတည်းမှ ညှိရန်) */
-  --page-max-width: 1920px;
-  --page-section-gap: 10px;
-  --kpi-height: 80px;
-  --kpi-gap: 12px;
-  --toolbar-min-height: 52px;
-  --subtab-btn-height: 34px;
-
-  /* 🎯 2. Global Unified Compact Table Spacing (တစ်နေရာတည်းမှ ညှိရန်) */
-  --tbl-th-py: 8px;
-  --tbl-th-px: 12px;
-  --tbl-td-py: 7px;
-  --tbl-td-px: 12px;
-  --tbl-tfoot-py: 8px;
-  --tbl-th-font-size: 0.6875rem; /* 11px */
-  --tbl-td-font-size: 0.775rem;  /* 12.4px */
+  --bg-app: #060c18;
+  --bg-card: #0c1322;
+  --bg-card-inner: #0f172a;
+  --border-color: #1e293b;
+  --border-color-light: #334155;
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+  --text-dim: #64748b;
+  --brand-sky: #38bdf8;
+  --brand-indigo: #6366f1;
+  --brand-emerald: #10b981;
+  --brand-rose: #f43f5e;
+  --brand-amber: #f59e0b;
 }
 
-/* ==============================================================================
- * 1. BASE THEME, ANTI-SHAKE VIEWPORT, AUTH GUARDS & SCROLLBARS
- * ============================================================================== */
-
-html.is-authed #login-overlay { display: none; }
-html.is-authed #erp-workspace { display: flex; }
-html.not-authed #login-overlay { display: flex; }
-html.not-authed #erp-workspace { display: none; }
-
-#main-content {
-  scrollbar-gutter: stable !important;
-  overflow-y: auto !important;
+html, body {
+  background-color: var(--bg-app);
+  color: var(--text-main);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-html.role-readonly button[onclick*="openAddModal"],
-html.role-readonly button[onclick*="openItemModal"],
-html.role-readonly button[onclick*="openWasteModal"],
-html.role-readonly button[onclick*="openSurplusModal"],
-html.role-readonly button[onclick*="save"],
-html.role-readonly #btn-checkout,
-html.role-readonly .btn-delete,
-html.role-readonly button[title*="Delete"],
-html.role-readonly button[title*="Edit"],
-body.hide-delete-btn .btn-delete,
-body.hide-delete-btn .action-delete,
-body.hide-delete-btn button[onclick*="delete"],
-body.hide-delete-btn button[onclick*="Delete"],
-body.hide-delete-btn button[title*="Delete"],
-body.hide-delete-btn button[title*="delete"],
-body.hide-delete-btn a[onclick*="delete"] {
+/* Auth State Toggles */
+html.not-authed #login-overlay {
+  display: flex !important;
+}
+html.not-authed #erp-workspace {
   display: none !important;
-  pointer-events: none !important;
-  visibility: hidden !important;
 }
-
-.text-gold-gradient {
-  color: #fbbf24 !important;
-  background: linear-gradient(135deg, #fef08a 0%, #facc15 50%, #d97706 100%) !important;
-  -webkit-background-clip: text !important;
-  -webkit-text-fill-color: transparent !important;
-  background-clip: text !important;
+html.is-authed #login-overlay {
+  display: none !important;
 }
-
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: #090d16; }
-::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: #334155; }
-
-.text-white { color: #f1f5f9 !important; }
-.text-emerald-400, td.text-emerald-400, span.text-emerald-400 { color: #34d399 !important; }
-.text-rose-400, td.text-rose-400, span.text-rose-400 { color: #f87171 !important; }
-.text-indigo-400, td.text-indigo-400, span.text-indigo-400 { color: #818cf8 !important; }
-.text-teal-400, td.text-teal-400, span.text-teal-400 { color: #2dd4bf !important; }
-
-input[type="number"], input.font-mono, td.font-mono, span.font-mono, .font-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
-  font-variant-numeric: lining-nums tabular-nums !important;
-}
-
-/* Smooth opacity fade without vertical jump */
-.view-panel { animation: fadeIn 0.14s ease-out; }
-@keyframes fadeIn {
-  from { opacity: 0.7; }
-  to { opacity: 1; }
+html.is-authed #erp-workspace {
+  display: flex !important;
 }
 
 /* ==============================================================================
- * 2. SIDEBAR, HEADER & UNIFIED PAGE SHELL
+ * 2. RBAC VISUAL GUARDS (PER-ROLE BUTTON HIDING)
  * ============================================================================== */
-
-aside > div:first-child,
-header,
-#app-header,
-div#erp-workspace header {
-  height: 64px !important;
-  border-bottom: 1px solid rgba(30, 41, 59, 0.35) !important;
+html.role-readonly button[data-act="add"],
+html.role-readonly button[data-act="edit"],
+html.role-readonly button[data-act="delete"],
+html.role-readonly .btn-action-add,
+html.role-readonly .btn-action-edit,
+html.role-readonly .btn-action-delete {
+  display: none !important;
 }
 
-.nav-btn {
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  font-size: 0.8125rem !important;
-  font-weight: 600 !important;
-  color: #94a3b8 !important;
-}
-.nav-btn:hover {
-  padding-left: 1.25rem;
-  background-color: rgba(30, 41, 59, 0.5) !important;
-  color: #f1f5f9 !important;
-}
-.nav-btn.active {
-  background-color: #1e293b !important;
-  color: #f8fafc !important;
-  font-weight: 700 !important;
-  border-left: 4px solid #6366f1;
+body.hide-delete-btn button[data-act="delete"],
+body.hide-delete-btn .btn-action-delete,
+body.hide-delete-btn button[onclick*="delete"],
+body.hide-delete-btn button[onclick*="Delete"] {
+  display: none !important;
 }
 
-#sidebar-nav p {
-  font-size: 0.625rem !important;
-  font-weight: 700 !important;
-  letter-spacing: 0.08em !important;
-  color: #64748b !important;
-  margin-top: 1.25rem !important;
-  margin-bottom: 0.5rem !important;
-}
-
-/* Unified Page Wrapper across all Operational Modules (Excludes Modals, Fixed & Settings) */
-#view-container > div:not(.hidden):not(.fixed):not([id$="-modal"]):not(:has(#panel-settings-balances)) {
-  width: 100% !important;
-  max-width: var(--page-max-width) !important;
-  margin-left: auto !important;
-  margin-right: auto !important;
-  display: flex !important;
-  flex-direction: column !important;
-  gap: var(--page-section-gap) !important;
-}
-
-#stm-main-view:not(.hidden),
-#stm-settlement-view:not(.hidden),
-#stm-cashier-view:not(.hidden),
-#stm-reconcile-view:not(.hidden),
-#inc-ledger-view-wrap:not(.hidden),
-#inc-reports-view-wrap:not(.hidden),
-#stu-list-view-wrap:not(.hidden),
-#stu-report-view-wrap:not(.hidden),
-#hr-list-view-wrap:not(.hidden),
-#hr-report-view-wrap:not(.hidden) {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: var(--page-section-gap) !important;
-}
-
-#view-container > div:not(.hidden):not(.fixed):not([id$="-modal"]):not(:has(#panel-settings-balances)) > *,
-#stm-main-view > *,
-#stm-settlement-view > *,
-#stm-cashier-view > *,
-#stm-reconcile-view > *,
-#inc-ledger-view-wrap > *,
-#inc-reports-view-wrap > *,
-#stu-list-view-wrap > *,
-#stu-report-view-wrap > *,
-#hr-list-view-wrap > *,
-#hr-report-view-wrap > * {
-  margin-top: 0 !important;
-  margin-bottom: 0 !important;
+body.hide-export-btn button[onclick*="export"],
+body.hide-export-btn button[onclick*="Export"],
+body.hide-export-btn .btn-action-export {
+  display: none !important;
 }
 
 /* ==============================================================================
- * 3. UNIFIED 4-COLUMN GLASSMORPHISM KPI CARDS
+ * 3. CUSTOM SCROLLBARS
  * ============================================================================== */
-
-div:not(.hidden):has(> .stats-card) {
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-  gap: var(--kpi-gap) !important;
-  width: 100% !important;
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
-
-@media (max-width: 768px) {
-  div:not(.hidden):has(> .stats-card) {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
+::-webkit-scrollbar-track {
+  background: #080f1d;
 }
-
-@media (max-width: 480px) {
-  div:not(.hidden):has(> .stats-card) {
-    grid-template-columns: minmax(0, 1fr) !important;
-  }
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 9999px;
 }
-
-.stats-card {
-  background: linear-gradient(135deg, #121d33 0%, #0c1424 100%) !important;
-  border: 1.5px solid rgba(71, 85, 105, 0.45) !important;
-  border-radius: 0.85rem !important;
-  box-shadow: 0 6px 20px -4px rgba(0, 0, 0, 0.5), inset 0 1px 0 0 rgba(255, 255, 255, 0.08) !important;
-  height: var(--kpi-height) !important;
-  min-height: var(--kpi-height) !important;
-  max-height: var(--kpi-height) !important;
-  padding: 0.75rem 1.05rem !important;
-  display: flex !important;
-  align-items: center !important;
-  gap: 0.85rem !important;
-  box-sizing: border-box !important;
-  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
-}
-
-.stats-card:hover {
-  transform: translateY(-2px) !important;
-  border-color: rgba(99, 102, 241, 0.5) !important;
-  box-shadow: 0 10px 25px -4px rgba(0, 0, 0, 0.6), 0 0 15px rgba(99, 102, 241, 0.15), inset 0 1px 0 0 rgba(255, 255, 255, 0.12) !important;
-}
-
-.stats-card > div:first-child {
-  flex-shrink: 0 !important;
-  width: 2.75rem !important;
-  height: 2.75rem !important;
-  padding: 0 !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  border-radius: 0.65rem !important;
-  box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.05), 0 2px 8px rgba(0, 0, 0, 0.3) !important;
-}
-.stats-card > div:first-child i { font-size: 1.15rem !important; }
-
-.stats-card > div:last-child {
-  flex: 1 1 0 !important;
-  min-width: 0 !important;
-  overflow: hidden !important;
-}
-
-.stats-card > div:last-child p {
-  font-size: 0.6rem !important;
-  font-weight: 700 !important;
-  letter-spacing: 0.07em !important;
-  text-transform: uppercase !important;
-  color: #94a3b8 !important;
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  margin-bottom: 0.2rem !important;
-  line-height: 1.2 !important;
-}
-
-.stats-card > div:last-child h3 {
-  font-size: clamp(0.85rem, 1.6vw, 1.1rem) !important;
-  font-weight: 800 !important;
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  line-height: 1.25 !important;
-  margin-top: 0 !important;
-  font-variant-numeric: lining-nums tabular-nums !important;
-  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace !important;
-  letter-spacing: -0.01em !important;
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
 }
 
 /* ==============================================================================
- * 4. UNIFIED SAAS TOOLBAR (.g-toolbar) & UNIFIED 3-ROW SUB-TABS BAR
+ * 4. TABULAR DATA & REPORT GRIDS
  * ============================================================================== */
-
-.g-toolbar:not(.hidden) {
-  display: flex !important;
-  flex-wrap: wrap;
-  align-items: center !important;
-  justify-content: space-between !important;
-  gap: 8px !important;
-  width: 100% !important;
-  min-height: var(--toolbar-min-height) !important;
-  box-sizing: border-box !important;
-  background: #0c1322;
-  border: 1px solid #1e293b;
-  border-radius: 12px;
-  padding: 8px 12px !important;
-}
-
-.g-toolbar-left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.g-search-wrap {
-  position: relative;
-  flex: 1 1 160px;
-  max-width: 250px;
-  min-width: 125px;
-}
-
-.g-search-icon {
-  position: absolute;
-  left: 11px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #64748b;
-  font-size: 11px;
-  pointer-events: none;
-}
-
-.g-search-input {
+.stu-rep-table {
+  border-collapse: separate;
+  border-spacing: 0;
   width: 100%;
-  height: 34px;
-  box-sizing: border-box;
-  padding: 0 10px 0 32px !important;
-  font-size: 12px !important;
-  color: #f8fafc !important;
-  background: #0f172a !important;
-  border: 1px solid #1e293b !important;
-  border-radius: 8px !important;
-  outline: none;
-  transition: border-color 0.15s ease;
 }
-.g-search-input:focus { border-color: #6366f1 !important; }
-.g-search-input::placeholder { color: #64748b; }
-
-.g-fy-pill {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 10px;
-  background: #0f172a;
-  border: 1px solid #1e293b;
-  border-radius: 8px;
-  flex-shrink: 0;
-  box-sizing: border-box;
+.stu-rep-table th,
+.stu-rep-table td {
+  border-color: rgba(30, 41, 59, 0.65);
 }
 
-.g-fy-select {
-  background: transparent !important;
-  color: #f1f5f9 !important;
-  font-size: 12px !important;
-  font-weight: 700 !important;
-  border: none !important;
-  outline: none !important;
-  box-shadow: none !important;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  padding-right: 16px;
-}
-.g-fy-select option { background: #0f172a; color: #f1f5f9; }
-
-.g-fy-caret {
-  position: absolute;
-  right: 9px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #94a3b8;
-  font-size: 9px;
-  pointer-events: none;
-}
-
-/* Keep COA & Multi-Filter Toolbars cleanly on 1 single line on Desktop */
-@media (min-width: 1024px) {
-  .g-toolbar:not(.hidden) {
-    flex-wrap: nowrap !important;
-  }
-  .g-toolbar-left {
-    flex-wrap: nowrap !important;
-  }
-  .g-search-wrap {
-    flex: 1 1 130px !important;
-    min-width: 115px !important;
-    max-width: 240px !important;
-  }
-  .g-fy-pill:has(#coa-type-filter),
-  .g-fy-pill:has(#coa-scope-filter) {
-    max-width: 145px !important;
-  }
-  .g-fy-pill:has(#coa-type-filter) .g-fy-select,
-  .g-fy-pill:has(#coa-scope-filter) .g-fy-select {
-    width: 100% !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    white-space: nowrap !important;
-  }
-}
-
-.g-qdate-group {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 34px;
-  padding: 2px;
-  background: #0f172a;
-  border: 1px solid #1e293b;
-  border-radius: 8px;
-  flex-shrink: 0;
-  box-sizing: border-box;
-}
-
-.g-qdate-btn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: #94a3b8;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-  outline: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-}
-.g-qdate-btn:hover { color: #f8fafc; background: rgba(30, 41, 59, 0.5); }
-.g-qdate-btn.is-active {
-  background: rgba(79, 70, 229, 0.25);
-  color: #a5b4fc;
-  border: 1px solid rgba(99, 102, 241, 0.45);
-}
-
-.g-date-popover {
-  display: none;
-  position: absolute;
+.sticky-col-left {
+  position: sticky;
   left: 0;
-  top: calc(100% + 8px);
-  z-index: 60;
-  background: #0e172a;
-  border: 1px solid #334155;
-  border-radius: 12px;
-  padding: 10px 12px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.65);
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  width: max-content;
-  max-width: 92vw;
+  z-index: 10;
+  background-color: #0c1322;
 }
 
-.g-date-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: #090d16;
-  border: 1px solid #1e293b;
-  border-radius: 8px;
-  padding: 4px 8px;
-}
-.g-date-field span { font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; }
-.g-date-field input {
-  background: transparent !important;
-  border: none !important;
-  color: #f8fafc !important;
-  font-size: 11px !important;
-  outline: none !important;
-  box-shadow: none !important;
-  cursor: pointer;
+.sticky-col-right {
+  position: sticky;
+  right: 0;
+  z-index: 10;
+  background-color: #0c1322;
 }
 
-.g-popover-reset {
-  background: transparent;
-  border: none;
-  color: #fb7185;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 4px 8px;
-  cursor: pointer;
-  outline: none;
-}
-
-.g-amber-btn {
-  height: 34px;
-  padding: 0 11px;
-  border-radius: 8px;
-  background: rgba(245, 158, 11, 0.08);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  color: #fcd34d;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: all 0.15s ease;
-  outline: none;
-}
-.g-amber-btn:hover { background: rgba(245, 158, 11, 0.18); color: #fef08a; }
-
-.g-dep-btn {
-  height: 34px;
-  padding: 0 11px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.95);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  color: #7dd3fc;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: all 0.15s ease;
-  outline: none;
-  flex-shrink: 0;
-  box-sizing: border-box;
-}
-.g-dep-btn:hover { background: rgba(56, 189, 248, 0.14); color: #e0f2fe; border-color: rgba(56, 189, 248, 0.6); }
-.g-dep-btn.is-active {
-  background: rgba(56, 189, 248, 0.22);
-  border: 1.5px solid #38bdf8;
-  color: #ffffff;
-  font-weight: 800;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.32);
-}
-
-.g-toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-/* Crisp, Distinct Dark-Glass Action Buttons (Refresh, Export CSV, Prev/Next) */
-.g-act-btn {
-  height: 34px;
-  padding: 0 11px;
-  border-radius: 8px;
-  border: 1px solid rgba(71, 85, 105, 0.55) !important;
-  background: rgba(15, 23, 42, 0.9) !important;
-  color: #e2e8f0 !important;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: all 0.15s ease;
-  outline: none;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-}
-.g-act-btn:hover {
-  color: #ffffff !important;
-  background: rgba(30, 41, 59, 0.98) !important;
-  border-color: rgba(148, 163, 184, 0.7) !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-}
-
-.g-add-btn {
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 8px;
-  border: 1px solid rgba(99, 102, 241, 0.6);
-  background: #4f46e5;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: all 0.15s ease;
-  outline: none;
-  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
-}
-.g-add-btn:hover { background: #6366f1; }
-
-/* Unified 3-Row Sub-Tabs Bar (Cashier, Student Money, Financial Reports, Main Income Reports) */
-div:has(> div > .ca-sub-tab-btn),
-div:has(> div > .rep-nav-tab),
-div:has(> div > .inc-rep-sub-tab) {
-  width: 100% !important;
-  padding: 6px !important;
-  border-radius: 12px !important;
-  border: 1px solid #1e293b !important;
-  background-color: #0c1322 !important;
-  box-sizing: border-box !important;
-}
-
-div:has(> .ca-sub-tab-btn),
-div:has(> .rep-nav-tab),
-div:has(> .inc-rep-sub-tab) {
-  gap: 6px !important;
-  align-items: center !important;
-}
-
-.ca-sub-tab-btn,
-.rep-nav-tab,
-.inc-rep-sub-tab {
-  height: var(--subtab-btn-height) !important;
-  min-height: var(--subtab-btn-height) !important;
-  padding: 0 10px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 6px !important;
-  box-sizing: border-box !important;
-  font-size: 12px !important;
-  font-weight: 700 !important;
-}
-
-@media (max-width: 640px) {
-  .g-search-wrap { flex: 1 1 100%; max-width: 100%; }
-  .g-toolbar-right { width: 100%; justify-content: flex-end; }
+/* Settings Panels Toggle Safeguard */
+#panel-settings-mindfulness.hidden,
+#panel-settings-roles.hidden,
+#panel-settings-users.hidden,
+#panel-settings-backup.hidden {
+  display: none !important;
 }
 
 /* ==============================================================================
- * 5. UNIFIED COMPACT TABLE SYSTEM & STICKY ACTION COLUMNS
+ * 5. HIGH-FIDELITY PRINT ENGINE (INVOICES & AUDIT SLIPS)
  * ============================================================================== */
 
-.table-container {
-  border-radius: 0.75rem;
-  border: 1px solid rgba(30, 41, 59, 0.35) !important;
-  width: 100%;
-}
-
-div.border-slate-800,
-div.border-slate-700,
-div.border-slate-850 {
-  border-color: rgba(51, 65, 85, 0.45) !important;
-}
-
-@media screen {
-  table thead tr {
-    min-height: 44px !important;
-    height: 44px !important;
-  }
-
-  table thead th {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    background-color: #0c1322 !important;
-    padding-top: var(--tbl-th-py) !important;
-    padding-bottom: var(--tbl-th-py) !important;
-    padding-left: var(--tbl-th-px);
-    padding-right: var(--tbl-th-px);
-    font-size: var(--tbl-th-font-size) !important;
-    line-height: 1.25 !important;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: #94a3b8 !important;
-    border-bottom: 1px solid rgba(30, 41, 59, 0.4) !important;
-  }
-
-  table tbody td {
-    padding-top: var(--tbl-td-py) !important;
-    padding-bottom: var(--tbl-td-py) !important;
-    padding-left: var(--tbl-td-px);
-    padding-right: var(--tbl-td-px);
-    border-bottom: 1px solid rgba(30, 41, 59, 0.25) !important;
-    font-size: var(--tbl-td-font-size) !important;
-    line-height: 1.35 !important;
-    white-space: nowrap !important;
-    color: #cbd5e1 !important;
-  }
-
-  table tfoot td {
-    padding-top: var(--tbl-tfoot-py) !important;
-    padding-bottom: var(--tbl-tfoot-py) !important;
-    padding-left: var(--tbl-td-px);
-    padding-right: var(--tbl-td-px);
-    font-size: var(--tbl-td-font-size) !important;
-    line-height: 1.35 !important;
-    white-space: nowrap !important;
-  }
-}
-
-table tbody tr:hover {
-  background-color: rgba(30, 41, 59, 0.2) !important;
-}
-
-table th.sticky,
-table td.sticky,
-th.right-0,
-td.right-0 {
-  position: sticky !important;
-  right: 0 !important;
-  background-color: #0c1322 !important;
-  opacity: 1 !important;
-  z-index: 25 !important;
-  border-left: 1px solid rgba(30, 41, 59, 0.5) !important;
-}
-
-button[onclick*="delete"] i,
-button[onclick*="Delete"] i,
-.btn-delete i,
-.action-delete i {
-  color: #f87171 !important;
-  transition: transform 0.15s ease-in-out;
-}
-button[onclick*="delete"]:hover i,
-button[onclick*="Delete"]:hover i,
-.btn-delete:hover i {
-  color: #ef4444 !important;
-  transform: scale(1.15);
-}
-
-/* ==============================================================================
- * 6. ENTERPRISE MODAL & FORM SYSTEM (SCROLLABLE BODY + STICKY FOOTER)
- * ============================================================================== */
-
-div[id$="-modal"] > div,
-.fixed.inset-0.z-50 > div {
-  background-color: #0c1322 !important;
-  opacity: 1 !important;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85) !important;
-  border: 1px solid rgba(30, 41, 59, 0.5) !important;
-  max-height: 90vh !important;
-  display: flex !important;
-  flex-direction: column !important;
-  overflow: hidden !important;
-}
-
-.backdrop-blur-sm,
-div[id$="-modal"].fixed.inset-0 {
-  background-color: rgba(9, 13, 22, 0.85) !important;
-}
-
-.fixed.inset-0.z-50 form,
-div[id$="-modal"] form {
-  overflow-y: auto !important;
-  flex: 1 1 auto !important;
-  max-height: calc(90vh - 70px) !important;
-  padding-bottom: 1.5rem !important;
-}
-
-.fixed.inset-0.z-50 form > div:last-child,
-div[id$="-modal"] form > div:last-child {
-  position: sticky !important;
-  bottom: 0 !important;
-  background-color: #0c1322 !important;
-  padding-top: 1rem !important;
-  padding-bottom: 0.5rem !important;
-  margin-top: 1rem !important;
-  border-top: 1px solid rgba(51, 65, 85, 0.6) !important;
-  z-index: 20 !important;
-}
-
-div[id$="-modal"] form::-webkit-scrollbar { width: 6px; }
-div[id$="-modal"] form::-webkit-scrollbar-track { background: #0f172a; }
-div[id$="-modal"] form::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
-div[id$="-modal"] form::-webkit-scrollbar-thumb:hover { background: #475569; }
-
-div[id$="-modal"] input:not(.coa-inline-input),
-div[id$="-modal"] select,
-div[id$="-modal"] textarea {
-  display: block !important;
-  width: 100% !important;
-  background-color: #080e1c !important;
-  border: 1.5px solid rgba(71, 85, 105, 0.55) !important;
-  border-radius: 8px !important;
-  color: #e2e8f0 !important;
-  font-size: 0.8125rem !important;
-  padding: 0.6rem 0.875rem !important;
-  min-height: 2.5rem !important;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.15s ease !important;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35) !important;
-  letter-spacing: 0.01em !important;
-}
-
-div[id$="-modal"] select {
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") !important;
-  background-position: right 0.65rem center !important;
-  background-repeat: no-repeat !important;
-  background-size: 1.1em !important;
-  padding-right: 2.25rem !important;
-  appearance: none !important;
-  -webkit-appearance: none !important;
-}
-
-div[id$="-modal"] textarea {
-  min-height: 4.5rem !important;
-  resize: vertical !important;
-  line-height: 1.55 !important;
-}
-
-div[id$="-modal"] input[type="number"] {
-  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace !important;
-  font-variant-numeric: lining-nums tabular-nums !important;
-  font-size: 0.875rem !important;
-  letter-spacing: 0.04em !important;
-  color: #a5f3fc !important;
-  border-color: rgba(56, 189, 248, 0.25) !important;
-}
-
-div[id$="-modal"] input[type="date"] {
-  color-scheme: dark !important;
-  cursor: pointer !important;
-  font-size: 0.8125rem !important;
-}
-
-div[id$="-modal"] input:focus,
-div[id$="-modal"] select:focus,
-div[id$="-modal"] textarea:focus {
-  border-color: #6366f1 !important;
-  background-color: #0a1128 !important;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18), inset 0 2px 6px rgba(0, 0, 0, 0.4) !important;
-  outline: none !important;
-}
-
-div[id$="-modal"] label {
-  display: block !important;
-  font-size: 0.6875rem !important;
-  font-weight: 700 !important;
-  letter-spacing: 0.07em !important;
-  text-transform: uppercase !important;
-  color: #64748b !important;
-  margin-bottom: 0.35rem !important;
-}
-
-input, select, textarea {
-  background-color: #0b1120 !important;
-  border: 1.5px solid rgba(51, 65, 85, 0.6) !important;
-  color: #e2e8f0 !important;
-  font-size: 0.75rem !important;
-  font-variant-numeric: lining-nums tabular-nums !important;
-  border-radius: 6px !important;
-}
-
-/* ==============================================================================
- * 7. DYNAMIC COA BORDERLESS TYPOGRAPHY (CLEAN & MODERN)
- * ============================================================================== */
-
-.coa-type-badge {
-  display: inline-flex;
-  align-items: center;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  background: transparent !important;
-  border: none !important;
-  padding: 0 !important;
-}
-
-.coa-type-REVENUE   { color: #34d399 !important; }
-.coa-type-EXPENSE   { color: #fb7185 !important; }
-.coa-type-ASSET     { color: #38bdf8 !important; }
-.coa-type-LIABILITY { color: #fb923c !important; }
-.coa-type-EQUITY    { color: #c084fc !important; }
-.coa-type-TRANSFER  { color: #94a3b8 !important; }
-
-/* ==============================================================================
- * 8. ISOLATED DUAL-MODE PRINT ENGINE (INVOICE LANDSCAPE vs PAYSLIP PORTRAIT)
- * ============================================================================== */
-
-#invoice-print-area,
-#payslip-print-area {
+/* Screen Mode: Always hide invoice print area */
+#invoice-print-area {
   display: none !important;
 }
 
 @media print {
-  body * {
-    visibility: hidden !important;
+  /* 5.1 GENERAL PRINT SETUP */
+  @page {
+    size: auto;
+    margin: 8mm;
   }
 
-  /* Mode 1: A4 Landscape Dual-A5 Invoice */
-  body.print-mode-invoice #invoice-print-area,
-  body.print-mode-invoice #invoice-print-area * {
-    visibility: visible !important;
-  }
-
-  /* Mode 2: A4 Portrait Dual-Copy Payslip */
-  body.print-mode-payslip #payslip-print-area,
-  body.print-mode-payslip #payslip-print-area * {
-    visibility: visible !important;
-  }
-
-  body.print-mode-payslip #payslip-print-area {
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: space-between !important;
-    position: absolute !important;
-    left: 0 !important;
-    top: 0 !important;
-    width: 100% !important;
-    height: 100vh !important;
-    background-color: #ffffff !important;
-    color: #000000 !important;
-    padding: 8mm !important;
-    margin: 0 !important;
-    box-sizing: border-box !important;
-    z-index: 9999999 !important;
-  }
-
-  body.print-mode-payslip .payslip-section {
-    height: 46vh !important;
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: space-between !important;
-    border: 1.5px solid #000000 !important;
-    padding: 10px 14px !important;
-    border-radius: 6px !important;
+  html, body {
     background: #ffffff !important;
     color: #000000 !important;
-    box-sizing: border-box !important;
+    font-size: 11pt !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
 
-  body.print-mode-payslip .payslip-divider {
-    height: 4vh !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    font-size: 10px !important;
-    font-weight: bold !important;
-    color: #475569 !important;
-    border-top: 1px dashed #94a3b8 !important;
-    margin: 4px 0 !important;
+  /* Hide Navigation, Sidebars, Modals and Action Buttons */
+  #main-sidebar,
+  #app-header,
+  #tab-buttons,
+  .no-print,
+  button,
+  .pagination-bar,
+  #login-overlay {
+    display: none !important;
   }
 
-  body.print-mode-payslip table {
-    width: 100% !important;
-    border-collapse: collapse !important;
-  }
-
-  body.print-mode-payslip table th,
-  body.print-mode-payslip table td {
-    padding: 4px 8px !important;
-    font-size: 10px !important;
-    border: 1px solid #000000 !important;
+  /* 5.2 INVOICE DUAL-A5 LANDSCAPE PRINT MODE */
+  body.print-mode-invoice {
+    background: #ffffff !important;
     color: #000000 !important;
-    background-color: transparent !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
-}
 
-/* ==============================================================================
- * 9. STUDENT REPORT COMPARISON TABLES (.stu-rep-table)
- * ============================================================================== */
+  body.print-mode-invoice @page {
+    size: A4 landscape;
+    margin: 0 !important;
+  }
 
-.stu-rep-table thead th {
-  position: static !important;
-  padding: var(--tbl-th-py) 10px !important;
-  font-size: 10.5px !important;
-  border: 1px solid rgba(51, 65, 85, 0.45) !important;
-  text-align: center !important;
-}
+  body.print-mode-invoice #erp-workspace {
+    display: none !important;
+  }
 
-.stu-rep-table thead th.rep-col-left {
-  text-align: left !important;
-}
+  body.print-mode-invoice #invoice-print-area {
+    display: flex !important;
+    flex-direction: row !important;
+    width: 297mm !important;
+    height: 210mm !important;
+    margin: 0 auto !important;
+    padding: 8mm 6mm !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    visibility: visible !important;
+  }
 
-.stu-rep-table thead th.rep-fy-sel {
-  background-color: #0f253a !important;
-  color: #38bdf8 !important;
-}
+  /* Two Identical Halves (Office Copy & Student Copy) */
+  .a5-invoice-half {
+    width: 50% !important;
+    height: 100% !important;
+    padding: 4mm 8mm !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    font-size: 9.5pt !important;
+    line-height: 1.35 !important;
+    color: #000000 !important;
+  }
 
-.stu-rep-table thead th.rep-fy-cur {
-  background-color: #181f42 !important;
-  color: #a5b4fc !important;
-}
+  /* Perforated Center Divider Line */
+  .invoice-divider {
+    width: 0 !important;
+    border-left: 1.5px dashed #94a3b8 !important;
+    height: 100% !important;
+    margin: 0 4mm !important;
+  }
 
-.stu-rep-table thead th.rep-sub-act {
-  background-color: #0b2922 !important;
-  color: #34d399 !important;
-}
+  /* Header Branding */
+  .inv-header {
+    text-align: center;
+    border-bottom: 2px solid #000000;
+    padding-bottom: 3mm;
+    margin-bottom: 3mm;
+  }
+  .inv-school-name {
+    font-size: 15pt !important;
+    font-weight: 900 !important;
+    letter-spacing: 0.5px;
+    margin: 0;
+  }
+  .inv-school-sub {
+    font-size: 8.5pt !important;
+    color: #334155 !important;
+    margin: 1mm 0 0 0;
+  }
+  .inv-badge-title {
+    display: inline-block;
+    padding: 1mm 4mm;
+    border: 1px solid #000000;
+    border-radius: 4px;
+    font-weight: 800;
+    font-size: 9pt;
+    margin-top: 2mm;
+    text-transform: uppercase;
+  }
 
-.stu-rep-table thead th.rep-sub-inact {
-  background-color: #2b131d !important;
-  color: #fb7185 !important;
-}
+  /* Meta Info Table */
+  .inv-meta-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 3mm;
+    font-size: 9pt;
+  }
+  .inv-meta-table td {
+    padding: 1.5mm 0;
+    vertical-align: top;
+  }
 
-.stu-rep-table tbody td {
-  padding: var(--tbl-td-py) 10px !important;
-  border: 1px solid rgba(30, 41, 59, 0.4) !important;
-  font-size: 12px !important;
-}
+  /* Items & Payment Breakdown Table */
+  .inv-items-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 2mm;
+    font-size: 9pt;
+  }
+  .inv-items-table th {
+    border-top: 1.5px solid #000000;
+    border-bottom: 1.5px solid #000000;
+    padding: 2mm 1mm;
+    text-align: left;
+    font-weight: 800;
+  }
+  .inv-items-table td {
+    border-bottom: 1px dotted #94a3b8;
+    padding: 2mm 1mm;
+  }
+  .inv-total-row td {
+    border-top: 1.5px solid #000000 !important;
+    border-bottom: 2px solid #000000 !important;
+    font-weight: 900 !important;
+    font-size: 10.5pt !important;
+  }
 
-.stu-rep-table tbody td.rep-cell-cur {
-  background-color: rgba(99, 102, 241, 0.04) !important;
-}
-
-.stu-rep-table tfoot td {
-  padding: var(--tbl-tfoot-py) 10px !important;
-  border: 1px solid rgba(51, 65, 85, 0.6) !important;
-  background-color: #0e172a !important;
-  font-weight: 800 !important;
-  font-size: 12px !important;
+  /* Signatures Footer */
+  .inv-signatures {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8mm;
+    padding-top: 2mm;
+    font-size: 8.5pt;
+  }
+  .inv-sign-box {
+    text-align: center;
+    width: 40%;
+    border-top: 1px dashed #64748b;
+    padding-top: 2mm;
+  }
 }
