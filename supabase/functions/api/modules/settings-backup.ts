@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - SYSTEM BACKUP, 3-PACKAGE EXCEL EXPORT, EMAIL & RESTORE (V2.4 PRO)
+ * GOLDEN ERP SYSTEM - SYSTEM BACKUP, 3-PACKAGE EXCEL EXPORT, CSV IMPORT, SAFE PURGE & RESTORE (V2.5 PRO)
  * File: supabase/functions/api/modules/settings-backup.ts
  */
 
@@ -12,6 +12,9 @@ import {
   normalizeFyStr,
   normalizeFyClean,
   parseAccountingNum,
+  parseCleanIntId,
+  autoDetectGender,
+  sanitizeFyidStr,
   generateUniqueId,
   generateVoucherNo,
   generateFyNo,
@@ -158,7 +161,7 @@ export async function exportFullSystemBackup(db: any, _body: any = {}, session: 
       success: true,
       metadata: {
         system: "Golden ERP Supabase",
-        version: "2.4-pro",
+        version: "2.5-pro",
         timestamp: backupTimestamp,
         exportedBy: session?.name || session?.username || "Admin",
         tablesCount: SYSTEM_ALL_TABLES.length,
@@ -709,7 +712,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
 }
 
 // ==============================================================================
-// 3. GROUP EXPORT, ADMIN EMAIL BACKUP (RESEND), RESTORE & BATCH EXCEL IMPORT
+// 3. GROUP EXPORT, ADMIN EMAIL BACKUP (RESEND), RESTORE & LEGACY BATCH IMPORT
 // ==============================================================================
 
 export async function exportGroupDataByFy(db: any, body: any = {}, _session: any = null) {
@@ -838,7 +841,6 @@ export async function restoreSystemBackup(db: any, _session: any, body: any = {}
     const sql = getSqlClient();
     let totalRestoredRecords = 0;
 
-    // Exclude derived summary/journal tables on merge-restore so FK/summary triggers rebuild cleanly
     const RESTORE_SAFE_TABLES = SYSTEM_ALL_TABLES.filter(
       (t) => !["journal_entries", "journal_lines", "student_wallet_balances", "ledger_meta_stats", "daily_coa_summary"].includes(t)
     );
@@ -1079,5 +1081,1567 @@ export async function runDailyMidnightBackup(db: any, _body: any = {}, envObj: a
     };
   } catch (err: any) {
     return { success: false, message: err.message };
+  }
+}
+
+// ==============================================================================
+// 4. ALL-SYSTEM CSV IMPORT REGISTRY, TEMPLATE ENGINE & SAFE DATA PURGE (ADMIN ONLY)
+// ==============================================================================
+
+interface CsvFieldSpec {
+  header: string;
+  dbCol: string;
+  type: "str" | "num" | "int" | "date" | "bool";
+  required?: boolean;
+  example?: string | number;
+  aliases?: string[];
+}
+
+interface TableRegistrySpec {
+  key: string;
+  label: string;
+  group: string;
+  hasFy: boolean;
+  fyStyle: "prefixed" | "clean" | "none";
+  hasBalances: boolean;
+  vrPrefix?: string;
+  bookTitle?: string;
+  orderBy: string;
+  allowImport: boolean;
+  allowDelete: boolean;
+  deleteNote?: string;
+  fields: CsvFieldSpec[];
+}
+
+const DATA_TABLE_REGISTRY: TableRegistrySpec[] = [
+  // --- 1. MAIN BOOKS ---
+  {
+    key: "bank",
+    label: "Main Bank Book (bank)",
+    group: "Main Books",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "BNK",
+    bookTitle: "Main Bank Book",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    deleteNote: "Main Bank Book စာရင်းများနှင့် ဆက်စပ် Summary / Journal များကို ရှင်းလင်းပါမည်။",
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Other Income" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "General Other Income", aliases: ["SUB_CATEGORY"] },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Bank Deposit" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Bank" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 500000 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 0 },
+      { header: "TRANSFER", dbCol: "transfer", type: "str", example: "" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "4301", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "REVENUE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "cash",
+    label: "Main Cash Book (cash)",
+    group: "Main Books",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "CAH",
+    bookTitle: "Main Cash Book",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    deleteNote: "Main Cash Book စာရင်းများနှင့် ဆက်စပ် Summary / Journal များကို ရှင်းလင်းပါမည်။",
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Other Income" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "General Other Income", aliases: ["SUB_CATEGORY"] },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Cash Receipt" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 250000 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 0 },
+      { header: "TRANSFER", dbCol: "transfer", type: "str", example: "" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "4301", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "REVENUE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "income",
+    label: "Main Income Book (income)",
+    group: "Main Books",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: false,
+    vrPrefix: "INC",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    deleteNote: "Main Income Book (ကျောင်းလခ) စာရင်းများနှင့် Summary များကို ရှင်းလင်းပါမည်။",
+    fields: [
+      { header: "EFFECT DATE", dbCol: "effect_date", type: "date", example: "2026-04-01", aliases: ["EFFECT_DATE"] },
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "STUDENT ID", dbCol: "student_id", type: "int", required: true, example: 1001, aliases: ["ID", "STUDENT_ID"] },
+      { header: "FYID", dbCol: "fyid", type: "str", example: "2627-STU-1001" },
+      { header: "STUDENT NAME", dbCol: "fyid_name", type: "str", required: true, example: "2627-STU-1001 - Mg Aung", aliases: ["FYID NAME", "FYID_NAME", "NAME"] },
+      { header: "CLASS", dbCol: "class", type: "str", example: "Grade 10" },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Boarder" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", required: true, example: "Registration", aliases: ["SUB_CATEGORY"] },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 0 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 500000 },
+      { header: "AUT AMOUNT", dbCol: "aut_amount", type: "num", example: 500000, aliases: ["AUT_AMOUNT"] },
+      { header: "PROMO", dbCol: "promo", type: "str", example: "Original price" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "REMARK", dbCol: "remark", type: "str", example: "April Tuition" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "4101", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "REVENUE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+
+  // --- 2. EXPENSE BOOKS ---
+  {
+    key: "office",
+    label: "Office Exp Book (office)",
+    group: "Expense Books",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "OFF",
+    bookTitle: "Office Exp Book",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Admin Exp" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "General Admin", aliases: ["SUB_CATEGORY"] },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "A4 Paper & Stationery" },
+      { header: "QTY", dbCol: "unit", type: "num", example: 5, aliases: ["UNIT"] },
+      { header: "PRICE", dbCol: "unit_price", type: "num", example: 12000, aliases: ["UNIT PRICE", "UNIT_PRICE"] },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 0 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 60000 },
+      { header: "LIABILITIES", dbCol: "liabilities", type: "num", example: 0 },
+      { header: "TRANSFER", dbCol: "transfer", type: "str", example: "" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "5301", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "EXPENSE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "kitchen",
+    label: "Kitchen Exp Book (kitchen)",
+    group: "Expense Books",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "KIT",
+    bookTitle: "Kitchen Exp Book",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Rice & Oil" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "General", aliases: ["SUB_CATEGORY"] },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Rice 5 Bags" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 0 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 350000 },
+      { header: "TRANSFER", dbCol: "transfer", type: "str", example: "" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "5201", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "EXPENSE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "payroll",
+    label: "HR Payroll Book (payroll)",
+    group: "Expense Books",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "SAL",
+    bookTitle: "HR Payroll Exp Book",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Full Time Salary" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "Monthly Salary", aliases: ["SUB_CATEGORY"] },
+      { header: "STAFF ID", dbCol: "staff_id", type: "str", example: "1", aliases: ["STAFF_ID"] },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "April Salary - Daw Mya" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 0 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 450000 },
+      { header: "UNPAID BONUS", dbCol: "unpaid_bonus", type: "num", example: 20000, aliases: ["UNPAID_BONUS"] },
+      { header: "UNPAID FUND", dbCol: "unpaid_fund", type: "num", example: 22500, aliases: ["UNPAID_FUND"] },
+      { header: "TRANSFER", dbCol: "transfer", type: "str", example: "" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "5101", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "EXPENSE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+
+  // --- 3. LIST & INVENTORY ---
+  {
+    key: "student",
+    label: "Student List (student)",
+    group: "List & Inventory",
+    hasFy: true,
+    fyStyle: "clean",
+    hasBalances: false,
+    vrPrefix: "STU",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "STU STATUS", dbCol: "stu_status", type: "str", example: "New Student", aliases: ["STU_STATUS"] },
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "FY", dbCol: "fy", type: "str", example: "2026-2027" },
+      { header: "STUDENT ID", dbCol: "student_id", type: "int", example: 1001, aliases: ["ID", "STUDENT_ID"] },
+      { header: "FYID", dbCol: "fyid", type: "str", example: "2627-STU-1001" },
+      { header: "NAME", dbCol: "name", type: "str", required: true, example: "Mg Kyaw Zin" },
+      { header: "GENDER", dbCol: "gender", type: "str", example: "Male" },
+      { header: "CLASS", dbCol: "class", type: "str", required: true, example: "Grade 10" },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Boarder" },
+      { header: "PROMO", dbCol: "promo", type: "str", example: "Original price" },
+      { header: "STATUS", dbCol: "status", type: "str", example: "Active" },
+      { header: "TRANSFER DATE", dbCol: "transfer_date", type: "str", example: "", aliases: ["TRANSFER_DATE"] },
+      { header: "NFC TAG ID", dbCol: "nfc_tag_id", type: "str", example: "", aliases: ["NFC_TAG_ID"] },
+      { header: "PARENTS NAME", dbCol: "parents_name", type: "str", example: "U Ba + Daw Hla", aliases: ["PARENTS_NAME"] },
+      { header: "PHONE NO", dbCol: "phone_no", type: "str", example: "09123456789", aliases: ["PHONE_NO", "PHONE"] },
+      { header: "ADDRESS", dbCol: "address", type: "str", example: "Yangon" },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "staff_fulltime",
+    label: "Full Time Staff (staff_fulltime)",
+    group: "List & Inventory",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    vrPrefix: "STF",
+    orderBy: "staff_id ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "JOIN DATE", dbCol: "join_date", type: "date", required: true, example: "2026-03-01", aliases: ["JOIN_DATE"] },
+      { header: "STAFF ID", dbCol: "staff_id", type: "int", example: 101, aliases: ["STAFF_ID"] },
+      { header: "NAME", dbCol: "name", type: "str", required: true, example: "Daw Aye Aye" },
+      { header: "GENDER", dbCol: "gender", type: "str", example: "Female" },
+      { header: "EDUCATION", dbCol: "education", type: "str", example: "B.Ed" },
+      { header: "POSITION", dbCol: "position", type: "str", required: true, example: "Senior Teacher" },
+      { header: "GRADE", dbCol: "salary_grade", type: "str", example: "Grade A", aliases: ["SALARY GRADE", "SALARY_GRADE"] },
+      { header: "DAYS", dbCol: "working_days", type: "num", example: 26, aliases: ["WORKING DAYS", "WORKING_DAYS"] },
+      { header: "BASIC", dbCol: "basic_amt", type: "num", example: 400000, aliases: ["BASIC AMT", "BASIC_AMT"] },
+      { header: "EXTRA", dbCol: "extra_amt", type: "num", example: 50000, aliases: ["EXTRA AMT", "EXTRA_AMT"] },
+      { header: "TOTAL SALARY", dbCol: "total_salary", type: "num", example: 450000, aliases: ["TOTAL_SALARY"] },
+      { header: "BONUS", dbCol: "bonus", type: "num", example: 20000 },
+      { header: "FUND", dbCol: "fund", type: "num", example: 22500 },
+      { header: "NET AMT", dbCol: "total_net_amt", type: "num", example: 407500, aliases: ["TOTAL NET AMT", "TOTAL_NET_AMT"] },
+      { header: "UNPAID BONUS", dbCol: "unpaid_bonus", type: "num", example: 0, aliases: ["UNPAID_BONUS"] },
+      { header: "UNPAID FUND", dbCol: "unpaid_fund", type: "num", example: 0, aliases: ["UNPAID_FUND"] },
+      { header: "STATUS", dbCol: "status", type: "str", example: "Active" },
+      { header: "NRC NO", dbCol: "nrc_no", type: "str", example: "", aliases: ["NRC_NO"] },
+      { header: "BANK ACCOUNT", dbCol: "bank_account", type: "str", example: "", aliases: ["BANK_ACCOUNT"] },
+      { header: "PHONE", dbCol: "phone_no", type: "str", example: "09111222333", aliases: ["PHONE NO", "PHONE_NO"] },
+      { header: "EMAIL", dbCol: "email", type: "str", example: "" },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "staff_parttime",
+    label: "Part Time Staff (staff_parttime)",
+    group: "List & Inventory",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    vrPrefix: "STP",
+    orderBy: "staff_id ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "JOIN DATE", dbCol: "join_date", type: "date", required: true, example: "2026-03-01", aliases: ["JOIN_DATE"] },
+      { header: "STAFF ID", dbCol: "staff_id", type: "int", example: 201, aliases: ["STAFF_ID"] },
+      { header: "NAME", dbCol: "name", type: "str", required: true, example: "U Zaw Zaw" },
+      { header: "GENDER", dbCol: "gender", type: "str", example: "Male" },
+      { header: "EDUCATION", dbCol: "education", type: "str", example: "M.Sc" },
+      { header: "POSITION", dbCol: "position", type: "str", required: true, example: "Part-Time Lecturer" },
+      { header: "TOTAL SALARY", dbCol: "total_salary", type: "num", example: 250000, aliases: ["TOTAL_SALARY"] },
+      { header: "NET AMT", dbCol: "total_net_amt", type: "num", example: 250000, aliases: ["TOTAL NET AMT", "TOTAL_NET_AMT"] },
+      { header: "STATUS", dbCol: "status", type: "str", example: "Active" },
+      { header: "NRC NO", dbCol: "nrc_no", type: "str", example: "", aliases: ["NRC_NO"] },
+      { header: "BANK ACCOUNT", dbCol: "bank_account", type: "str", example: "", aliases: ["BANK_ACCOUNT"] },
+      { header: "PHONE", dbCol: "phone_no", type: "str", example: "09444555666", aliases: ["PHONE NO", "PHONE_NO"] },
+      { header: "EMAIL", dbCol: "email", type: "str", example: "" },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "uniform_ledger",
+    label: "Uniform Ledger (uniform_ledger)",
+    group: "List & Inventory",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    vrPrefix: "UNI",
+    orderBy: "id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "PRODUCT ID", dbCol: "product_id", type: "str", required: true, example: "UNI-001", aliases: ["PRODUCT_ID"] },
+      { header: "PRODUCT NAME", dbCol: "product_name", type: "str", required: true, example: "School Shirt", aliases: ["PRODUCT_NAME"] },
+      { header: "TYPE", dbCol: "type", type: "str", example: "Shirt" },
+      { header: "SIZE", dbCol: "size", type: "str", example: "M" },
+      { header: "OPENING STOCK", dbCol: "opening_stock", type: "num", example: 100, aliases: ["OPENING_STOCK"] },
+      { header: "UNIT PRICE", dbCol: "unit_price", type: "num", example: 8000, aliases: ["UNIT_PRICE"] },
+      { header: "TOTAL AMOUNT", dbCol: "total_amount", type: "num", example: 800000, aliases: ["TOTAL_AMOUNT"] },
+      { header: "SELLING PRICE", dbCol: "selling_price", type: "num", example: 10000, aliases: ["SELLING_PRICE"] },
+      { header: "PROFIT AMT", dbCol: "profit_amount", type: "num", example: 2000, aliases: ["PROFIT AMOUNT", "PROFIT_AMOUNT"] },
+      { header: "SELLING UNIT", dbCol: "selling_unit", type: "num", example: 0, aliases: ["SELLING_UNIT"] },
+      { header: "CURRENT QTY", dbCol: "current_qty", type: "num", example: 100, aliases: ["CURRENT_QTY"] },
+      { header: "STOCK VALUE", dbCol: "total_stock_value", type: "num", example: 800000, aliases: ["TOTAL STOCK VALUE", "TOTAL_STOCK_VALUE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "promotion",
+    label: "Promotion List (promotion)",
+    group: "List & Inventory",
+    hasFy: true,
+    fyStyle: "clean",
+    hasBalances: false,
+    vrPrefix: "PRO",
+    orderBy: "id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "FY", dbCol: "fy", type: "str", required: true, example: "2026-2027" },
+      { header: "CLASS", dbCol: "class", type: "str", required: true, example: "Grade 10" },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Boarder" },
+      { header: "REGISTRATION", dbCol: "registration", type: "num", example: 300000 },
+      { header: "ORIGINAL PRICE", dbCol: "original_price", type: "num", example: 3500000, aliases: ["ORIGINAL_PRICE"] },
+      { header: "PRO A", dbCol: "pro_a", type: "num", example: 3200000, aliases: ["PRO_A"] },
+      { header: "PRO B", dbCol: "pro_b", type: "num", example: 3000000, aliases: ["PRO_B"] },
+      { header: "PRO C", dbCol: "pro_c", type: "num", example: 2800000, aliases: ["PRO_C"] },
+      { header: "PRO D", dbCol: "pro_d", type: "num", example: 2500000, aliases: ["PRO_D"] },
+      { header: "PRO E", dbCol: "pro_e", type: "num", example: 2200000, aliases: ["PRO_E"] },
+      { header: "HALF SCHOLAR", dbCol: "half_scholar", type: "num", example: 1750000, aliases: ["HALF_SCHOLAR"] },
+      { header: "FULL SCHOLAR", dbCol: "full_scholar", type: "num", example: 0, aliases: ["FULL_SCHOLAR"] },
+      { header: "REMARK", dbCol: "remark", type: "str", example: "2026-2027 Fee Matrix" },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+
+  // --- 4. CASHIER & STUDENT MONEY ---
+  {
+    key: "ca_bank",
+    label: "Cashier Bank Book (ca_bank)",
+    group: "Cashier & Student Money",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "CAB",
+    bookTitle: "Cashier Bank Book",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CASHIER / PERSON", dbCol: "responsibility_person", type: "str", example: "Cashier 1", aliases: ["RESPONSIBILITY PERSON", "RESPONSIBILITY_PERSON"] },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Income" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "General", aliases: ["SUB_CATEGORY"] },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Cashier Bank Receipt" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Bank" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 100000 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 0 },
+      { header: "TRANSFER", dbCol: "transfer", type: "str", example: "" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "REVENUE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "ca_cash",
+    label: "Cashier Cash Book (ca_cash)",
+    group: "Cashier & Student Money",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "CAC",
+    bookTitle: "Cashier Cash Book",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CASHIER / PERSON", dbCol: "responsibility_person", type: "str", example: "Cashier 1", aliases: ["RESPONSIBILITY PERSON", "RESPONSIBILITY_PERSON"] },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Income" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "General", aliases: ["SUB_CATEGORY"] },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Cashier Cash Receipt" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 100000 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 0 },
+      { header: "TRANSFER", dbCol: "transfer", type: "str", example: "" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "REVENUE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "ca_office",
+    label: "Cashier Office Book (ca_office)",
+    group: "Cashier & Student Money",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "CAO",
+    bookTitle: "Cashier Office Book",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CASHIER / PERSON", dbCol: "responsibility_person", type: "str", example: "Cashier 1", aliases: ["RESPONSIBILITY PERSON", "RESPONSIBILITY_PERSON"] },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Admin Exp" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "General Admin", aliases: ["SUB_CATEGORY"] },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Office Petty Cash" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 0 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 15000 },
+      { header: "TRANSFER", dbCol: "transfer", type: "str", example: "" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "5301", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "EXPENSE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "ca_kitchen",
+    label: "Cashier Kitchen Book (ca_kitchen)",
+    group: "Cashier & Student Money",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "CAK",
+    bookTitle: "Cashier Kitchen Book",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CASHIER / PERSON", dbCol: "responsibility_person", type: "str", example: "Cashier 1", aliases: ["RESPONSIBILITY PERSON", "RESPONSIBILITY_PERSON"] },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Vegetables" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "General", aliases: ["SUB_CATEGORY"] },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Daily Market" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 0 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 50000 },
+      { header: "TRANSFER", dbCol: "transfer", type: "str", example: "" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "5204", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "EXPENSE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "ca_payroll",
+    label: "Cashier Payroll Book (ca_payroll)",
+    group: "Cashier & Student Money",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "CAP",
+    bookTitle: "Cashier Payroll Book",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CASHIER / PERSON", dbCol: "responsibility_person", type: "str", example: "Cashier 1", aliases: ["RESPONSIBILITY PERSON", "RESPONSIBILITY_PERSON"] },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Full Time Salary" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "Monthly Salary", aliases: ["SUB_CATEGORY"] },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Salary Advance" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 0 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 100000 },
+      { header: "TRANSFER", dbCol: "transfer", type: "str", example: "" },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "ACCOUNT CODE", dbCol: "account_code", type: "str", example: "5101", aliases: ["ACCOUNT_CODE"] },
+      { header: "ACCOUNT TYPE", dbCol: "account_type", type: "str", example: "EXPENSE", aliases: ["ACCOUNT_TYPE"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "student_money",
+    label: "Student Money Ledger (student_money)",
+    group: "Cashier & Student Money",
+    hasFy: true,
+    fyStyle: "clean",
+    hasBalances: true,
+    vrPrefix: "STM",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    deleteNote: "Student Money မှတ်တမ်းများနှင့် Student Wallet Balances Summary များကို ရှင်းလင်းပါမည်။",
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "FY", dbCol: "fy", type: "str", example: "2026-2027" },
+      { header: "STUDENT ID", dbCol: "student_id", type: "int", required: true, example: 1001, aliases: ["ID", "STUDENT_ID"] },
+      { header: "FYID", dbCol: "fyid", type: "str", example: "2627-STU-1001" },
+      { header: "STUDENT NAME", dbCol: "fyid_name", type: "str", required: true, example: "Mg Kyaw Zin", aliases: ["FYID NAME", "FYID_NAME", "NAME"] },
+      { header: "CLASS", dbCol: "class", type: "str", example: "Grade 10" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEPOSIT", dbCol: "debit", type: "num", example: 50000, aliases: ["DEBIT"] },
+      { header: "WITHDRAW", dbCol: "credit", type: "num", example: 0, aliases: ["CREDIT"] },
+      { header: "REMARK", dbCol: "remark", type: "str", example: "Pocket Money Deposit" },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "pm_cashier_book",
+    label: "PM Cashier Book (pm_cashier_book)",
+    group: "Cashier & Student Money",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "PMC",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CASHIER / PERSON", dbCol: "responsibility_person", type: "str", required: true, example: "pm_cashier1", aliases: ["RESPONSIBILITY PERSON", "RESPONSIBILITY_PERSON"] },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Float Receive" },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Daily Float" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 100000 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 0 },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "canteen_book",
+    label: "Canteen Clearing Book (canteen_book)",
+    group: "Cashier & Student Money",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "CAN",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "POS Sales" },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Canteen Clearing" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Transfer" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 80000 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 0 },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+
+  // --- 5. CANTEEN POS SYSTEM ---
+  {
+    key: "pos_cash_book",
+    label: "POS Cash Book (pos_cash_book)",
+    group: "Canteen POS System",
+    hasFy: true,
+    fyStyle: "prefixed",
+    hasBalances: true,
+    vrPrefix: "POS",
+    orderBy: "no ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "POS Sales" },
+      { header: "DESCRIPTION", dbCol: "description", type: "str", required: true, example: "Daily Cash Sales" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "DEBIT", dbCol: "debit", type: "num", example: 150000 },
+      { header: "CREDIT", dbCol: "credit", type: "num", example: 0 },
+      { header: "REF", dbCol: "ref", type: "str", example: "" },
+      { header: "REF NO", dbCol: "ref_no", type: "str", example: "", aliases: ["REF_NO"] },
+      { header: "SURPLUS DEFICIT", dbCol: "surplus_deficit", type: "num", example: 0, aliases: ["SURPLUS_DEFICIT"] },
+      { header: "VR NO", dbCol: "vr_no", type: "str", example: "", aliases: ["VR_NO"] },
+      { header: "FY", dbCol: "fy", type: "str", example: "FY 2026-2027" },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "pos_items_master",
+    label: "POS Items & Stock Master (pos_items_master)",
+    group: "Canteen POS System",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    orderBy: "id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "BARCODE", dbCol: "barcode", type: "str", required: true, example: "8850001001" },
+      { header: "ITEM NAME", dbCol: "item_name", type: "str", required: true, example: "Mineral Water 500ml", aliases: ["ITEM_NAME"] },
+      { header: "CATEGORY", dbCol: "category", type: "str", example: "Drink" },
+      { header: "COST PRICE", dbCol: "cost_price", type: "num", required: true, example: 300, aliases: ["COST_PRICE"] },
+      { header: "MARKUP %", dbCol: "markup_percent", type: "num", example: 20, aliases: ["MARKUP_PERCENT"] },
+      { header: "SELLING PRICE", dbCol: "selling_price", type: "num", required: true, example: 500, aliases: ["SELLING_PRICE"] },
+      { header: "WHOLESALE MARKUP", dbCol: "wholesale_markup", type: "num", example: 10, aliases: ["WHOLESALE_MARKUP"] },
+      { header: "WHOLESALE PRICE", dbCol: "wholesale_price", type: "num", example: 400, aliases: ["WHOLESALE_PRICE"] },
+      { header: "CURRENT STOCK", dbCol: "current_stock", type: "num", example: 50, aliases: ["CURRENT_STOCK"] },
+      { header: "SURPLUS STOCK", dbCol: "surplus_stock", type: "num", example: 0, aliases: ["SURPLUS_STOCK"] },
+      { header: "ACTIVE", dbCol: "is_active", type: "int", example: 1, aliases: ["IS_ACTIVE"] }
+    ]
+  },
+  {
+    key: "pos_suppliers",
+    label: "POS Suppliers (pos_suppliers)",
+    group: "Canteen POS System",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    orderBy: "id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "SUPPLIER NAME", dbCol: "supplier_name", type: "str", required: true, example: "Ko Aung", aliases: ["SUPPLIER_NAME"] },
+      { header: "SHOP NAME", dbCol: "shop_name", type: "str", example: "Aung Mingalar Wholesale", aliases: ["SHOP_NAME"] },
+      { header: "CONTACT PERSON", dbCol: "contact_person", type: "str", example: "Ko Aung", aliases: ["CONTACT_PERSON"] },
+      { header: "PHONE NO", dbCol: "phone_no", type: "str", example: "09777888999", aliases: ["PHONE_NO", "PHONE"] },
+      { header: "ADDRESS", dbCol: "address", type: "str", example: "Mandalay" },
+      { header: "ACTIVE", dbCol: "is_active", type: "int", example: 1, aliases: ["IS_ACTIVE"] }
+    ]
+  },
+  {
+    key: "pos_purchases",
+    label: "POS Purchases (pos_purchases)",
+    group: "Canteen POS System",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    vrPrefix: "PUR",
+    orderBy: "id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "PURCHASE NO", dbCol: "purchase_no", type: "str", required: true, example: "PUR-20260401-0001", aliases: ["PURCHASE_NO"] },
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "METHOD", dbCol: "method", type: "str", example: "Cash" },
+      { header: "SUPPLIER", dbCol: "supplier_name", type: "str", example: "Ko Aung", aliases: ["SUPPLIER NAME", "SUPPLIER_NAME"] },
+      { header: "BARCODE", dbCol: "item_barcode", type: "str", required: true, example: "8850001001", aliases: ["ITEM BARCODE", "ITEM_BARCODE"] },
+      { header: "ITEM NAME", dbCol: "item_name", type: "str", required: true, example: "Mineral Water 500ml", aliases: ["ITEM_NAME"] },
+      { header: "QTY", dbCol: "qty", type: "num", required: true, example: 24 },
+      { header: "COST PRICE", dbCol: "cost_price", type: "num", required: true, example: 300, aliases: ["COST_PRICE"] },
+      { header: "SELLING PRICE", dbCol: "selling_price", type: "num", example: 500, aliases: ["SELLING_PRICE"] },
+      { header: "TOTAL COST", dbCol: "total_cost", type: "num", required: true, example: 7200, aliases: ["TOTAL_COST"] },
+      { header: "REMARK", dbCol: "remark", type: "str", example: "Restock" },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "pos_sales_orders",
+    label: "POS Sales Orders (pos_sales_orders)",
+    group: "Canteen POS System",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    vrPrefix: "INV",
+    orderBy: "id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "INVOICE NO", dbCol: "invoice_no", type: "str", required: true, example: "INV-20260401-0001", aliases: ["INVOICE_NO"] },
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "PAYMENT METHOD", dbCol: "payment_method", type: "str", required: true, example: "Cash", aliases: ["PAYMENT_METHOD"] },
+      { header: "STUDENT ID", dbCol: "student_id", type: "int", example: "", aliases: ["STUDENT_ID"] },
+      { header: "ITEMS SUMMARY", dbCol: "items_summary", type: "str", required: true, example: "Mineral Water x2", aliases: ["ITEMS_SUMMARY"] },
+      { header: "TOTAL AMOUNT", dbCol: "total_amount", type: "num", required: true, example: 1000, aliases: ["TOTAL_AMOUNT"] },
+      { header: "TOTAL COST", dbCol: "total_cost", type: "num", required: true, example: 600, aliases: ["TOTAL_COST"] },
+      { header: "NET PROFIT", dbCol: "net_profit", type: "num", required: true, example: 400, aliases: ["NET_PROFIT"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "canteen_settlements",
+    label: "Canteen Evening Settlements (canteen_settlements)",
+    group: "Canteen POS System",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    vrPrefix: "STL",
+    orderBy: "id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "SETTLEMENT NO", dbCol: "settlement_no", type: "str", required: true, example: "STL-20260401-001", aliases: ["SETTLEMENT_NO"] },
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "TYPE", dbCol: "settlement_type", type: "str", example: "Evening Cash Out", aliases: ["SETTLEMENT_TYPE"] },
+      { header: "TOTAL SALES", dbCol: "total_sales_amount", type: "num", required: true, example: 200000, aliases: ["TOTAL_SALES_AMOUNT"] },
+      { header: "POCKET MONEY SHARE", dbCol: "pocket_money_share", type: "num", example: 120000, aliases: ["POCKET_MONEY_SHARE"] },
+      { header: "CASH SHARE", dbCol: "cash_sales_share", type: "num", example: 80000, aliases: ["CASH_SALES_SHARE"] },
+      { header: "NET PAYOUT", dbCol: "net_payout_amount", type: "num", required: true, example: 200000, aliases: ["NET_PAYOUT_AMOUNT"] },
+      { header: "HANDED OVER BY", dbCol: "handed_over_by", type: "str", required: true, example: "canteen_cashier", aliases: ["HANDED_OVER_BY"] },
+      { header: "RECEIVED BY", dbCol: "received_by", type: "str", required: true, example: "Cashier", aliases: ["RECEIVED_BY"] },
+      { header: "REMARK", dbCol: "remark", type: "str", example: "" },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "canteen_day_closures",
+    label: "Canteen Day Closures (canteen_day_closures)",
+    group: "Canteen POS System",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    orderBy: "date ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "CLOSED BY", dbCol: "closed_by", type: "str", required: true, example: "canteen_admin", aliases: ["CLOSED_BY"] },
+      { header: "TOTAL ORDERS", dbCol: "total_orders", type: "int", example: 45, aliases: ["TOTAL_ORDERS"] },
+      { header: "TOTAL SALES", dbCol: "total_sales", type: "num", example: 200000, aliases: ["TOTAL_SALES"] },
+      { header: "CASH SALES", dbCol: "cash_sales", type: "num", example: 80000, aliases: ["CASH_SALES"] },
+      { header: "WALLET SALES", dbCol: "wallet_sales", type: "num", example: 120000, aliases: ["WALLET_SALES"] },
+      { header: "STATUS", dbCol: "status", type: "str", example: "CLOSED" },
+      { header: "REMARK", dbCol: "remark", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "pos_waste_records",
+    label: "POS Waste Records (pos_waste_records)",
+    group: "Canteen POS System",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    vrPrefix: "WST",
+    orderBy: "id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "WASTE NO", dbCol: "waste_no", type: "str", required: true, example: "WST-20260401-001", aliases: ["WASTE_NO"] },
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "REASON", dbCol: "reason", type: "str", required: true, example: "Expired" },
+      { header: "TOTAL QTY", dbCol: "total_items_qty", type: "num", required: true, example: 5, aliases: ["TOTAL_ITEMS_QTY"] },
+      { header: "TOTAL LOSS COST", dbCol: "total_loss_cost", type: "num", required: true, example: 1500, aliases: ["TOTAL_LOSS_COST"] },
+      { header: "ITEMS SUMMARY", dbCol: "items_summary", type: "str", required: true, example: "Bread x5", aliases: ["ITEMS_SUMMARY"] },
+      { header: "REMARK", dbCol: "remark", type: "str", example: "" },
+      { header: "REPORTED BY", dbCol: "reported_by", type: "str", example: "canteen_cashier", aliases: ["REPORTED_BY"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+  {
+    key: "pos_surplus_records",
+    label: "POS Surplus Records (pos_surplus_records)",
+    group: "Canteen POS System",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    vrPrefix: "SUR",
+    orderBy: "id ASC",
+    allowImport: true,
+    allowDelete: true,
+    fields: [
+      { header: "SURPLUS NO", dbCol: "surplus_no", type: "str", required: true, example: "SUR-20260401-001", aliases: ["SURPLUS_NO"] },
+      { header: "DATE", dbCol: "date", type: "date", required: true, example: "2026-04-01" },
+      { header: "REASON", dbCol: "reason", type: "str", required: true, example: "Audit Count Gain" },
+      { header: "TOTAL QTY", dbCol: "total_items_qty", type: "num", required: true, example: 3, aliases: ["TOTAL_ITEMS_QTY"] },
+      { header: "TOTAL SURPLUS VALUE", dbCol: "total_surplus_value", type: "num", required: true, example: 1200, aliases: ["TOTAL_SURPLUS_VALUE"] },
+      { header: "ITEMS SUMMARY", dbCol: "items_summary", type: "str", required: true, example: "Snack x3", aliases: ["ITEMS_SUMMARY"] },
+      { header: "REMARK", dbCol: "remark", type: "str", example: "" },
+      { header: "REPORTED BY", dbCol: "reported_by", type: "str", example: "canteen_admin", aliases: ["REPORTED_BY"] },
+      { header: "UNIQUEID", dbCol: "uniqueid", type: "str", example: "" }
+    ]
+  },
+
+  // --- 6. CHART OF ACCOUNTS ---
+  {
+    key: "coa_accounts",
+    label: "Chart of Accounts (coa_accounts)",
+    group: "Reporting & System",
+    hasFy: false,
+    fyStyle: "none",
+    hasBalances: false,
+    orderBy: "account_code ASC, id ASC",
+    allowImport: true,
+    allowDelete: true,
+    deleteNote: "Custom COA Account များကို ရှင်းလင်းပါမည် (System-locked COA များပါ ဖျက်မည်ဆိုပါက ဦးစွာ Backup ယူပါ)။",
+    fields: [
+      { header: "CODE", dbCol: "account_code", type: "str", required: true, example: "5901", aliases: ["ACCOUNT CODE", "ACCOUNT_CODE"] },
+      { header: "TYPE", dbCol: "account_type", type: "str", required: true, example: "EXPENSE", aliases: ["ACCOUNT TYPE", "ACCOUNT_TYPE"] },
+      { header: "CATEGORY", dbCol: "category", type: "str", required: true, example: "Utilities" },
+      { header: "SUB CATEGORY", dbCol: "sub_category", type: "str", example: "Electricity", aliases: ["SUB_CATEGORY"] },
+      { header: "BOOK SCOPE", dbCol: "book_scope", type: "str", example: "OFFICE", aliases: ["BOOK_SCOPE"] },
+      { header: "REPORT GROUP", dbCol: "report_group", type: "str", example: "OFFICE_ADMIN", aliases: ["REPORT_GROUP"] },
+      { header: "P&L IMPACT", dbCol: "is_pl_impact", type: "int", example: 1, aliases: ["IS_PL_IMPACT"] },
+      { header: "ACTIVE", dbCol: "is_active", type: "int", example: 1, aliases: ["IS_ACTIVE"] }
+    ]
+  }
+];
+
+const TABLE_SPEC_MAP = new Map<string, TableRegistrySpec>(
+  DATA_TABLE_REGISTRY.map((spec) => [spec.key, spec])
+);
+
+function assertAdminSession(session: any): { ok: boolean; message?: string } {
+  const role = String(session?.role || "").trim().toLowerCase();
+  if (role !== "admin") {
+    return { ok: false, message: "Admin တစ်ဦးတည်းသာ Data Import & Delete စနစ်ကို အသုံးပြုခွင့် ရှိပါသည်။" };
+  }
+  return { ok: true };
+}
+
+function buildFyWhereClause(spec: TableRegistrySpec, rawFy: string): { whereSql: string; params: any[]; fyLabel: string } {
+  const clean = String(rawFy || "").trim();
+  if (!spec.hasFy || !clean || clean.toUpperCase() === "ALL") {
+    return { whereSql: "", params: [], fyLabel: "ALL" };
+  }
+  const cleanFy = normalizeFyClean(clean);
+  const prefFy = `FY ${cleanFy}`;
+  return {
+    whereSql: "WHERE fy IN (?, ?)",
+    params: [cleanFy, prefFy],
+    fyLabel: prefFy
+  };
+}
+
+function pickFieldValue(rowObj: Record<string, any>, field: CsvFieldSpec): any {
+  const keysToTry = [field.header, field.dbCol, ...(field.aliases || [])];
+  for (const k of keysToTry) {
+    if (rowObj[k] !== undefined && rowObj[k] !== null && String(rowObj[k]).trim() !== "") {
+      return rowObj[k];
+    }
+  }
+  const lowerMap = new Map<string, any>();
+  for (const [k, v] of Object.entries(rowObj)) {
+    lowerMap.set(k.replace(/^\uFEFF/, "").toLowerCase().trim(), v);
+  }
+  for (const k of keysToTry) {
+    const val = lowerMap.get(k.toLowerCase().trim());
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      return val;
+    }
+  }
+  return "";
+}
+
+function formatFyByStyle(style: "prefixed" | "clean" | "none", rawFy: any, fallbackDate: string): string {
+  const baseDate = fallbackDate || getMyanmarDateString();
+  if (style === "clean") return normalizeFyClean(rawFy || "", baseDate);
+  if (style === "prefixed") return normalizeFyStr(rawFy || "", baseDate);
+  return "";
+}
+
+async function signBackupProofToken(payloadObj: Record<string, any>): Promise<string> {
+  const secret = Deno.env.get("AUTH_SECRET") || "golden-erp-secret";
+  const payloadB64 = utf8ToBase64(JSON.stringify(payloadObj));
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+  const sigB64 = uint8ToBase64(new Uint8Array(sigBuf));
+  return `${payloadB64}.${sigB64}`;
+}
+
+async function verifyBackupProofToken(tokenStr: string): Promise<{ valid: boolean; payload?: any; reason?: string }> {
+  try {
+    const parts = String(tokenStr || "").split(".");
+    if (parts.length !== 2) return { valid: false, reason: "Invalid backup proof token." };
+    const [payloadB64, sigB64] = parts;
+    const secret = Deno.env.get("AUTH_SECRET") || "golden-erp-secret";
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const expectedBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+    const expectedB64 = uint8ToBase64(new Uint8Array(expectedBuf));
+    if (expectedB64 !== sigB64) {
+      return { valid: false, reason: "Backup token signature mismatch." };
+    }
+    const binary = atob(payloadB64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const decoded = JSON.parse(new TextDecoder().decode(bytes));
+    if (!decoded || Number(decoded.exp || 0) < Date.now()) {
+      return { valid: false, reason: "Backup confirmation expired (15 mins). Please download backup again." };
+    }
+    return { valid: true, payload: decoded };
+  } catch (_e) {
+    return { valid: false, reason: "Invalid backup verification token." };
+  }
+}
+
+export async function getDataManagementSpecs(db: any, session: any) {
+  const auth = assertAdminSession(session);
+  if (!auth.ok) return { success: false, message: auth.message };
+
+  const countMap: Record<string, number> = {};
+  try {
+    const res = await db.prepare(`
+      SELECT relname AS table_name, GREATEST(n_live_tup, 0)::BIGINT AS cnt
+      FROM pg_stat_user_tables
+    `).all();
+    (res?.results || []).forEach((r: any) => {
+      if (r.table_name) countMap[r.table_name] = Number(r.cnt || 0);
+    });
+  } catch (_e) { }
+
+  return {
+    success: true,
+    tables: DATA_TABLE_REGISTRY.map((spec) => ({
+      key: spec.key,
+      label: spec.label,
+      group: spec.group,
+      hasFy: spec.hasFy,
+      fyStyle: spec.fyStyle,
+      hasBalances: spec.hasBalances,
+      allowImport: spec.allowImport,
+      allowDelete: spec.allowDelete,
+      deleteNote: spec.deleteNote || "",
+      estimatedRows: countMap[spec.key] ?? null,
+      fields: spec.fields
+    }))
+  };
+}
+
+export async function importTableCsvBatch(db: any, session: any, body: any = {}) {
+  const auth = assertAdminSession(session);
+  if (!auth.ok) return { success: false, message: auth.message };
+
+  try {
+    const tableKey = String(body.tableKey || body.targetDomain || "").trim().toLowerCase();
+    const spec = TABLE_SPEC_MAP.get(tableKey);
+    if (!spec || !spec.allowImport) {
+      return { success: false, message: `မမှန်ကန်သော Table Key (${tableKey}) ဖြစ်ပါသည်။` };
+    }
+
+    const rows = Array.isArray(body.rows) ? body.rows : [];
+    if (rows.length === 0) {
+      return { success: true, insertedCount: 0, skippedCount: 0, message: "Import လုပ်ရန် Row မရှိပါ။" };
+    }
+
+    const createdBy = session?.name || session?.username || "Admin CSV Import";
+    const sql = getSqlClient();
+    const affectedFys = new Set<string>();
+    const preparedRows: Record<string, any>[] = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const raw = rows[i];
+      if (!raw || typeof raw !== "object") continue;
+
+      const firstVal = String(Object.values(raw)[0] ?? "").trim().toLowerCase();
+      if (firstVal === "total" || firstVal === "page total") continue;
+
+      const parsed: Record<string, any> = {};
+      let hasAnyValue = false;
+      for (const f of spec.fields) {
+        const rawVal = pickFieldValue(raw, f);
+        if (rawVal !== "" && rawVal !== null && rawVal !== undefined) hasAnyValue = true;
+        if (f.type === "num") {
+          parsed[f.dbCol] = parseAccountingNum(rawVal);
+        } else if (f.type === "int") {
+          parsed[f.dbCol] = rawVal === "" ? null : parseCleanIntId(rawVal);
+        } else if (f.type === "date") {
+          parsed[f.dbCol] = rawVal ? getMyanmarDateString(String(rawVal)) : "";
+        } else {
+          parsed[f.dbCol] = String(rawVal ?? "").trim();
+        }
+      }
+      if (!hasAnyValue) continue;
+
+      // Table-specific normalization & smart defaults
+      if (["bank", "cash", "office", "kitchen", "payroll", "ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll"].includes(tableKey)) {
+        const entryDate = parsed.date || getMyanmarDateString();
+        const fy = formatFyByStyle("prefixed", parsed.fy, entryDate);
+        const my = getMonthYearLabel(entryDate);
+        const debit = n(parsed.debit);
+        const credit = n(parsed.credit);
+        if (debit === 0 && credit === 0 && !parsed.description) continue;
+
+        const noVal = await generateFyNo(db, tableKey, fy);
+        const vrNo = parsed.vr_no || await generateVoucherNo(db, tableKey, spec.vrPrefix || "TX", entryDate);
+        const uniqueid = parsed.uniqueid || generateUniqueId(spec.vrPrefix || "TX");
+        const accType = parsed.account_type || (credit > debit ? "EXPENSE" : "REVENUE");
+        const defaultMethod = tableKey.includes("bank") ? "Bank" : "Cash";
+
+        const rec: Record<string, any> = {
+          no: noVal,
+          date: entryDate,
+          category: parsed.category || "General",
+          sub_category: parsed.sub_category || "General",
+          description: parsed.description || "",
+          method: parsed.method || defaultMethod,
+          debit,
+          credit,
+          balances: 0,
+          transfer: parsed.transfer || "",
+          vr_no: vrNo,
+          my,
+          fy,
+          book_name: spec.bookTitle || tableKey,
+          created_by: createdBy,
+          uniqueid,
+          account_code: parsed.account_code || "",
+          account_type: accType
+        };
+
+        if (tableKey.startsWith("ca_")) {
+          rec.responsibility_person = parsed.responsibility_person || "Cashier";
+        }
+        if (tableKey === "office") {
+          rec.unit = n(parsed.unit);
+          rec.unit_price = n(parsed.unit_price);
+          rec.liabilities = n(parsed.liabilities);
+        }
+        if (tableKey === "payroll") {
+          rec.staff_id = parsed.staff_id || "Normal";
+          rec.unpaid_bonus = n(parsed.unpaid_bonus);
+          rec.unpaid_fund = n(parsed.unpaid_fund);
+        }
+
+        affectedFys.add(fy);
+        preparedRows.push(rec);
+      } else if (tableKey === "income") {
+        const entryDate = parsed.date || getMyanmarDateString();
+        const effDate = parsed.effect_date || entryDate;
+        const fy = formatFyByStyle("prefixed", parsed.fy, entryDate);
+        const noVal = await generateFyNo(db, "income", fy);
+        const vrNo = parsed.vr_no || await generateVoucherNo(db, "income", "INC", entryDate);
+        const uniqueid = parsed.uniqueid || generateUniqueId("INC");
+
+        affectedFys.add(fy);
+        preparedRows.push({
+          no: noVal,
+          effect_date: effDate,
+          date: entryDate,
+          fy,
+          student_id: parsed.student_id || 0,
+          fyid: sanitizeFyidStr(parsed.fyid),
+          fyid_name: parsed.fyid_name || "",
+          class: parsed.class || "",
+          category: parsed.category || "Boarder",
+          sub_category: parsed.sub_category || "Registration",
+          method: parsed.method || "Cash",
+          debit: n(parsed.debit),
+          credit: n(parsed.credit),
+          aut_amount: n(parsed.aut_amount),
+          promo: parsed.promo || "Original price",
+          my: getMonthYearLabel(entryDate),
+          vr_no: vrNo,
+          remark: parsed.remark || "",
+          created_by: createdBy,
+          uniqueid,
+          account_code: parsed.account_code || "",
+          account_type: parsed.account_type || "REVENUE"
+        });
+      } else if (tableKey === "student") {
+        const entryDate = parsed.date || getMyanmarDateString();
+        const fy = formatFyByStyle("clean", parsed.fy, entryDate);
+        const noVal = await generateFyNo(db, "student", fy);
+        const stuId = parsed.student_id || noVal;
+        const fyParts = fy.split("-");
+        const shortFy = (fyParts[0]?.slice(-2) || "26") + (fyParts[1]?.slice(-2) || "27");
+        const fyid = sanitizeFyidStr(parsed.fyid) || `${shortFy}-STU-${String(stuId).padStart(4, "0")}`;
+        const name = parsed.name || "Unknown Student";
+
+        affectedFys.add(fy);
+        preparedRows.push({
+          no: noVal,
+          stu_status: parsed.stu_status || "New Student",
+          date: entryDate,
+          fy,
+          student_id: stuId,
+          fyid,
+          name,
+          fyid_name: `${fyid} - ${name}`,
+          class: parsed.class || "",
+          category: parsed.category || "Boarder",
+          promo: parsed.promo || "Original price",
+          transfer_date: parsed.transfer_date || "",
+          status: parsed.status || "Active",
+          gender: parsed.gender || autoDetectGender(name),
+          nfc_tag_id: parsed.nfc_tag_id || null,
+          parents_name: parsed.parents_name || "",
+          phone_no: parsed.phone_no || "",
+          address: parsed.address || "",
+          created_by: createdBy,
+          uniqueid: parsed.uniqueid || generateUniqueId("STU")
+        });
+      } else if (tableKey === "staff_fulltime" || tableKey === "staff_parttime") {
+        const joinDate = parsed.join_date || getMyanmarDateString();
+        const name = parsed.name || "Staff";
+        const staffId = parsed.staff_id || (1000 + i + 1);
+        const rec: Record<string, any> = {
+          no: i + 1,
+          join_date: joinDate,
+          category: tableKey === "staff_fulltime" ? "Full Time" : "Part Time",
+          staff_id: staffId,
+          name,
+          staff_idname: `${staffId} - ${name}`,
+          education: parsed.education || "",
+          position: parsed.position || "",
+          total_salary: n(parsed.total_salary),
+          total_net_amt: n(parsed.total_net_amt || parsed.total_salary),
+          status: parsed.status || "Active",
+          gender: parsed.gender || autoDetectGender(name),
+          nrc_no: parsed.nrc_no || "",
+          bank_account: parsed.bank_account || "",
+          phone_no: parsed.phone_no || "",
+          email: parsed.email || "",
+          created_by: createdBy,
+          uniqueid: parsed.uniqueid || generateUniqueId(tableKey === "staff_fulltime" ? "STF" : "STP")
+        };
+        if (tableKey === "staff_fulltime") {
+          rec.salary_grade = parsed.salary_grade || "Non";
+          rec.working_days = n(parsed.working_days || 26);
+          rec.basic_amt = n(parsed.basic_amt);
+          rec.extra_amt = n(parsed.extra_amt);
+          rec.bonus = n(parsed.bonus);
+          rec.fund = n(parsed.fund);
+          rec.unpaid_bonus = n(parsed.unpaid_bonus);
+          rec.unpaid_fund = n(parsed.unpaid_fund);
+        }
+        preparedRows.push(rec);
+      } else if (tableKey === "uniform_ledger") {
+        const openQty = n(parsed.opening_stock);
+        const unitPrice = n(parsed.unit_price);
+        const sellPrice = n(parsed.selling_price);
+        const curQty = parsed.current_qty !== undefined && parsed.current_qty !== "" ? n(parsed.current_qty) : openQty;
+        preparedRows.push({
+          no: i + 1,
+          product_id: parsed.product_id || `UNI-${Date.now()}-${i + 1}`,
+          product_name: parsed.product_name || "Uniform Item",
+          type: parsed.type || "",
+          size: parsed.size || "",
+          opening_stock: openQty,
+          unit_price: unitPrice,
+          total_amount: n(parsed.total_amount || openQty * unitPrice),
+          selling_price: sellPrice,
+          profit_amount: n(parsed.profit_amount || (sellPrice - unitPrice)),
+          selling_unit: n(parsed.selling_unit),
+          current_qty: curQty,
+          total_stock_value: n(parsed.total_stock_value || curQty * unitPrice),
+          created_by: createdBy,
+          uniqueid: parsed.uniqueid || generateUniqueId("UNI")
+        });
+      } else if (tableKey === "promotion") {
+        const fy = formatFyByStyle("clean", parsed.fy, getMyanmarDateString());
+        const noVal = await generateFyNo(db, "promotion", fy);
+        affectedFys.add(fy);
+        preparedRows.push({
+          no: noVal,
+          fy,
+          class: parsed.class || "",
+          category: parsed.category || "Boarder",
+          registration: n(parsed.registration),
+          original_price: n(parsed.original_price),
+          pro_a: n(parsed.pro_a),
+          pro_b: n(parsed.pro_b),
+          pro_c: n(parsed.pro_c),
+          pro_d: n(parsed.pro_d),
+          pro_e: n(parsed.pro_e),
+          half_scholar: n(parsed.half_scholar),
+          full_scholar: n(parsed.full_scholar),
+          remark: parsed.remark || "",
+          created_by: createdBy,
+          uniqueid: parsed.uniqueid || generateUniqueId("PRO")
+        });
+      } else if (tableKey === "student_money") {
+        const entryDate = parsed.date || getMyanmarDateString();
+        const fy = formatFyByStyle("clean", parsed.fy, entryDate);
+        const noVal = await generateFyNo(db, "student_money", fy);
+        affectedFys.add(fy);
+        preparedRows.push({
+          no: noVal,
+          date: entryDate,
+          fy,
+          student_id: parsed.student_id || 0,
+          fyid: sanitizeFyidStr(parsed.fyid),
+          fyid_name: parsed.fyid_name || "",
+          class: parsed.class || "",
+          method: parsed.method || "Cash",
+          debit: n(parsed.debit),
+          credit: n(parsed.credit),
+          balances: 0,
+          remark: parsed.remark || "",
+          created_by: createdBy,
+          uniqueid: parsed.uniqueid || generateUniqueId("STM")
+        });
+      } else if (tableKey === "pm_cashier_book" || tableKey === "canteen_book" || tableKey === "pos_cash_book") {
+        const entryDate = parsed.date || getMyanmarDateString();
+        const fy = formatFyByStyle("prefixed", parsed.fy, entryDate);
+        const noVal = await generateFyNo(db, tableKey, fy);
+        const vrNo = parsed.vr_no || await generateVoucherNo(db, tableKey, spec.vrPrefix || "CB", entryDate);
+        const uniqueid = parsed.uniqueid || generateUniqueId(spec.vrPrefix || "CB");
+        affectedFys.add(fy);
+
+        const rec: Record<string, any> = {
+          no: noVal,
+          date: entryDate,
+          category: parsed.category || "General",
+          description: parsed.description || "",
+          method: tableKey === "pos_cash_book"
+            ? (/bank/i.test(parsed.method) ? "Bank" : "Cash")
+            : (parsed.method || "Cash"),
+          debit: Math.max(0, n(parsed.debit)),
+          credit: Math.max(0, n(parsed.credit)),
+          balances: 0,
+          vr_no: vrNo,
+          my: getMonthYearLabel(entryDate),
+          fy,
+          created_by: createdBy,
+          uniqueid
+        };
+        if (tableKey === "pm_cashier_book") {
+          rec.responsibility_person = parsed.responsibility_person || "pm_cashier1";
+        }
+        if (tableKey === "pos_cash_book") {
+          rec.ref = parsed.ref || "";
+          rec.ref_no = parsed.ref_no || "";
+          rec.surplus_deficit = n(parsed.surplus_deficit);
+        }
+        preparedRows.push(rec);
+      } else if (tableKey === "pos_items_master") {
+        if (!parsed.barcode || !parsed.item_name) continue;
+        preparedRows.push({
+          barcode: parsed.barcode,
+          item_name: parsed.item_name,
+          category: parsed.category || "Snack",
+          cost_price: Math.max(0, n(parsed.cost_price)),
+          markup_percent: Math.max(0, n(parsed.markup_percent || 8)),
+          selling_price: Math.max(0, n(parsed.selling_price)),
+          wholesale_markup: Math.max(0, n(parsed.wholesale_markup || 5)),
+          wholesale_price: Math.max(0, n(parsed.wholesale_price)),
+          current_stock: Math.max(0, n(parsed.current_stock)),
+          surplus_stock: Math.max(0, n(parsed.surplus_stock)),
+          is_active: parsed.is_active === 0 ? 0 : 1
+        });
+      } else if (tableKey === "pos_suppliers") {
+        if (!parsed.supplier_name) continue;
+        preparedRows.push({
+          supplier_name: parsed.supplier_name,
+          shop_name: parsed.shop_name || "",
+          contact_person: parsed.contact_person || "",
+          phone_no: parsed.phone_no || "",
+          address: parsed.address || "",
+          is_active: parsed.is_active === 0 ? 0 : 1
+        });
+      } else if (tableKey === "pos_purchases") {
+        const entryDate = parsed.date || getMyanmarDateString();
+        const qty = Math.max(0.01, n(parsed.qty || 1));
+        const costPrice = Math.max(0, n(parsed.cost_price));
+        preparedRows.push({
+          no: i + 1,
+          purchase_no: parsed.purchase_no || `PUR-${entryDate.replace(/-/g, "")}-${Date.now().toString().slice(-4)}-${i + 1}`,
+          date: entryDate,
+          method: parsed.method || "Cash",
+          supplier_name: parsed.supplier_name || "",
+          item_barcode: parsed.item_barcode || "",
+          item_name: parsed.item_name || "",
+          qty,
+          cost_price: costPrice,
+          selling_price: Math.max(0, n(parsed.selling_price)),
+          total_cost: Math.max(0, n(parsed.total_cost || qty * costPrice)),
+          remark: parsed.remark || "",
+          created_by: createdBy,
+          uniqueid: parsed.uniqueid || generateUniqueId("PUR")
+        });
+      } else if (tableKey === "pos_sales_orders") {
+        const entryDate = parsed.date || getMyanmarDateString();
+        const payMethod = /pocket|wallet|pm/i.test(parsed.payment_method) ? "Student Pocket Money" : "Cash";
+        preparedRows.push({
+          invoice_no: parsed.invoice_no || `INV-${entryDate.replace(/-/g, "")}-${Date.now().toString().slice(-4)}-${i + 1}`,
+          date: entryDate,
+          payment_method: payMethod,
+          student_id: parsed.student_id || null,
+          items_summary: parsed.items_summary || "POS Items",
+          total_amount: Math.max(0, n(parsed.total_amount)),
+          total_cost: Math.max(0, n(parsed.total_cost)),
+          net_profit: n(parsed.net_profit),
+          uniqueid: parsed.uniqueid || generateUniqueId("INV"),
+          created_by: createdBy
+        });
+      } else if (tableKey === "canteen_settlements") {
+        const entryDate = parsed.date || getMyanmarDateString();
+        preparedRows.push({
+          settlement_no: parsed.settlement_no || `STL-${entryDate.replace(/-/g, "")}-${i + 1}`,
+          date: entryDate,
+          settlement_type: parsed.settlement_type || "Evening Cash Out",
+          total_sales_amount: Math.max(0, n(parsed.total_sales_amount)),
+          pocket_money_share: Math.max(0, n(parsed.pocket_money_share)),
+          cash_sales_share: Math.max(0, n(parsed.cash_sales_share)),
+          net_payout_amount: Math.max(0, n(parsed.net_payout_amount)),
+          handed_over_by: parsed.handed_over_by || "canteen_cashier",
+          received_by: parsed.received_by || "Cashier",
+          remark: parsed.remark || "",
+          uniqueid: parsed.uniqueid || generateUniqueId("STL")
+        });
+      } else if (tableKey === "canteen_day_closures") {
+        const entryDate = parsed.date || getMyanmarDateString();
+        preparedRows.push({
+          date: entryDate,
+          closed_by: parsed.closed_by || createdBy,
+          total_orders: Math.max(0, parseCleanIntId(parsed.total_orders)),
+          total_sales: Math.max(0, n(parsed.total_sales)),
+          cash_sales: Math.max(0, n(parsed.cash_sales)),
+          wallet_sales: Math.max(0, n(parsed.wallet_sales)),
+          status: parsed.status || "CLOSED",
+          remark: parsed.remark || ""
+        });
+      } else if (tableKey === "pos_waste_records") {
+        const entryDate = parsed.date || getMyanmarDateString();
+        preparedRows.push({
+          waste_no: parsed.waste_no || `WST-${entryDate.replace(/-/g, "")}-${i + 1}`,
+          date: entryDate,
+          reason: parsed.reason || "Expired",
+          total_items_qty: Math.max(0.01, n(parsed.total_items_qty || 1)),
+          total_loss_cost: Math.max(0, n(parsed.total_loss_cost)),
+          items_summary: parsed.items_summary || "Waste Items",
+          remark: parsed.remark || "",
+          reported_by: parsed.reported_by || createdBy,
+          uniqueid: parsed.uniqueid || generateUniqueId("WST")
+        });
+      } else if (tableKey === "pos_surplus_records") {
+        const entryDate = parsed.date || getMyanmarDateString();
+        preparedRows.push({
+          surplus_no: parsed.surplus_no || `SUR-${entryDate.replace(/-/g, "")}-${i + 1}`,
+          date: entryDate,
+          reason: parsed.reason || "Audit Count Gain",
+          total_items_qty: Math.max(0.01, n(parsed.total_items_qty || 1)),
+          total_surplus_value: Math.max(0, n(parsed.total_surplus_value)),
+          items_summary: parsed.items_summary || "Surplus Items",
+          remark: parsed.remark || "",
+          reported_by: parsed.reported_by || createdBy,
+          uniqueid: parsed.uniqueid || generateUniqueId("SUR")
+        });
+      } else if (tableKey === "coa_accounts") {
+        const validTypes = new Set(["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE", "TRANSFER"]);
+        const accType = String(parsed.account_type || "EXPENSE").toUpperCase();
+        if (!parsed.account_code || !parsed.category || !validTypes.has(accType)) continue;
+        preparedRows.push({
+          account_code: parsed.account_code,
+          account_type: accType,
+          category: parsed.category,
+          sub_category: parsed.sub_category || "General",
+          book_scope: parsed.book_scope || "ALL",
+          report_group: parsed.report_group || "",
+          is_pl_impact: parsed.is_pl_impact === 0 ? 0 : 1,
+          is_system_locked: 0,
+          is_active: parsed.is_active === 0 ? 0 : 1,
+          created_by: createdBy
+        });
+      }
+    }
+
+    let insertedCount = 0;
+    if (preparedRows.length > 0) {
+      await sql.begin(async (tx: any) => {
+        for (const rec of preparedRows) {
+          const res = await tx`
+            INSERT INTO ${tx(tableKey)} ${tx(rec)}
+            ON CONFLICT DO NOTHING
+            RETURNING 1
+          `;
+          insertedCount += res.length;
+        }
+      });
+    }
+
+    const skippedCount = Math.max(0, preparedRows.length - insertedCount);
+    const batchIndex = Number(body.batchIndex || 0);
+    const totalBatches = Number(body.totalBatches || 1);
+    let autoRecalculated = false;
+
+    if (batchIndex + 1 >= totalBatches) {
+      if (spec.hasBalances) {
+        for (const fyVal of affectedFys) {
+          await recalculateLedgerBalances(db, tableKey, fyVal, null, { forceFullHeal: true });
+        }
+      }
+      await rebuildSummaryTables(db, [tableKey]);
+      try {
+        await db.prepare(`SELECT public.fn_resync_doc_sequences()`).first();
+      } catch (_e) { }
+      autoRecalculated = true;
+    }
+
+    return {
+      success: true,
+      tableKey,
+      insertedCount,
+      skippedCount,
+      autoRecalculated,
+      affectedFys: Array.from(affectedFys),
+      message: `${spec.label} ထဲသို့ (${insertedCount}) ကြောင်း ထည့်သွင်းပြီးပါပြီ (Duplicate ကျော်သွား: ${skippedCount})။`
+    };
+  } catch (err: any) {
+    console.error("[importTableCsvBatch Error]:", err);
+    return { success: false, message: "CSV Import အမှား: " + err.message };
+  }
+}
+
+export async function exportTableSnapshotForPurge(db: any, session: any, body: any = {}) {
+  const auth = assertAdminSession(session);
+  if (!auth.ok) return { success: false, message: auth.message };
+
+  try {
+    const tableKey = String(body.tableKey || "").trim().toLowerCase();
+    const spec = TABLE_SPEC_MAP.get(tableKey);
+    if (!spec || !spec.allowDelete) {
+      return { success: false, message: `မမှန်ကန်သော သို့မဟုတ် ဖျက်ခွင့်မရှိသော Table (${tableKey}) ဖြစ်ပါသည်။` };
+    }
+
+    const { whereSql, params, fyLabel } = buildFyWhereClause(spec, String(body.fy || "ALL"));
+    const countRow = await db.prepare(`SELECT COUNT(id)::BIGINT AS cnt FROM ${tableKey} ${whereSql}`).bind(...params).first();
+    const totalCount = Number(countRow?.cnt || 0);
+
+    const rowsRes = await db.prepare(
+      `SELECT * FROM ${tableKey} ${whereSql} ORDER BY ${spec.orderBy} LIMIT 50000`
+    ).bind(...params).all();
+
+    const rows = (rowsRes?.results || []).map(sanitizeRowForExport);
+    const headers = rows.length > 0
+      ? Object.keys(rows[0])
+      : spec.fields.map((f) => f.dbCol);
+
+    const backupToken = await signBackupProofToken({
+      username: session?.username || "Admin",
+      tableKey,
+      fyScope: fyLabel,
+      rowCount: totalCount,
+      exp: Date.now() + 15 * 60 * 1000
+    });
+
+    return {
+      success: true,
+      tableKey,
+      label: spec.label,
+      fyScope: fyLabel,
+      rowCount: totalCount,
+      headers,
+      rows,
+      backupToken
+    };
+  } catch (err: any) {
+    console.error("[exportTableSnapshotForPurge Error]:", err);
+    return { success: false, message: "Pre-Delete Backup ထုတ်ယူရာတွင် အမှားဖြစ်ပေါ်ပါသည်: " + err.message };
+  }
+}
+
+export async function purgeTableData(db: any, session: any, body: any = {}) {
+  const auth = assertAdminSession(session);
+  if (!auth.ok) return { success: false, message: auth.message };
+
+  try {
+    const tableKey = String(body.tableKey || "").trim().toLowerCase();
+    const spec = TABLE_SPEC_MAP.get(tableKey);
+    if (!spec || !spec.allowDelete) {
+      return { success: false, message: `မမှန်ကန်သော Table (${tableKey}) ဖြစ်ပါသည်။` };
+    }
+
+    const confirmText = String(body.confirmText || "").trim();
+    if (confirmText !== tableKey) {
+      return { success: false, message: `အတည်ပြုရန် Table key '${tableKey}' ကို တိကျစွာ ရိုက်ထည့်ပေးပါ။` };
+    }
+
+    const { whereSql, params, fyLabel } = buildFyWhereClause(spec, String(body.fy || "ALL"));
+    const verify = await verifyBackupProofToken(String(body.backupToken || ""));
+    if (!verify.valid) {
+      return { success: false, message: verify.reason || "မဖျက်မီ Backup Download ဦးစွာ ပြုလုပ်ရပါမည်။" };
+    }
+    if (
+      String(verify.payload.username || "").toLowerCase() !== String(session?.username || "").toLowerCase() ||
+      verify.payload.tableKey !== tableKey ||
+      verify.payload.fyScope !== fyLabel
+    ) {
+      return { success: false, message: "Backup Proof Token သည် ယခုရွေးချယ်ထားသော Table/Scope နှင့် မကိုက်ညီပါ။" };
+    }
+
+    const sql = getSqlClient();
+    let deletedCount = 0;
+
+    await sql.begin(async (tx: any) => {
+      // Clean linked journal_entries for accounting books before deleting source rows
+      if (["bank", "cash", "office", "kitchen", "payroll", "income"].includes(tableKey)) {
+        if (whereSql) {
+          await tx.unsafe(
+            `DELETE FROM journal_entries WHERE source_uniqueid IN (SELECT uniqueid FROM ${tableKey} WHERE fy IN ($1, $2) AND uniqueid IS NOT NULL)`,
+            params
+          );
+        } else {
+          await tx.unsafe(
+            `DELETE FROM journal_entries WHERE source_uniqueid IN (SELECT uniqueid FROM ${tableKey} WHERE uniqueid IS NOT NULL)`
+          );
+        }
+      }
+
+      if (whereSql) {
+        const res = await tx.unsafe(`DELETE FROM ${tableKey} WHERE fy IN ($1, $2) RETURNING 1`, params);
+        deletedCount = res.length;
+      } else {
+        const countRes = await tx`SELECT COUNT(*)::BIGINT AS cnt FROM ${tx(tableKey)}`;
+        deletedCount = Number(countRes[0]?.cnt || 0);
+        await tx`DELETE FROM ${tx(tableKey)}`;
+      }
+    });
+
+    // Rebuild / clean summary tables & reset document sequences
+    await rebuildSummaryTables(db, [tableKey]);
+    if (!whereSql) {
+      try {
+        await db.prepare(`DELETE FROM doc_sequences WHERE seq_key LIKE ?`).bind(`fy_no:${tableKey}:%`).run();
+      } catch (_e) { }
+    }
+    try {
+      await db.prepare(`SELECT public.fn_resync_doc_sequences()`).first();
+    } catch (_e) { }
+
+    return {
+      success: true,
+      tableKey,
+      fyScope: fyLabel,
+      deletedCount,
+      message: `${spec.label} (${fyLabel}) မှ စာရင်း (${deletedCount}) ကြောင်းအား လုံခြုံစွာ ဖျက်သိမ်းပြီး Summary Stats များကို Reset ပြုလုပ်ပြီးပါပြီ။`
+    };
+  } catch (err: any) {
+    console.error("[purgeTableData Error]:", err);
+    return { success: false, message: "ဒေတာဖျက်သိမ်းရာတွင် အမှားဖြစ်ပေါ်ပါသည်: " + err.message };
   }
 }
