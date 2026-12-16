@@ -1,5 +1,4 @@
-<!-- views/settings.html (Admin Control Center, 3-Package Excel/Mail Backup, Supabase 500MB Monitor & Permissions V2.1) -->
-<!-- views/settings.html (Admin Control Center, 3-Package Excel/Mail Backup, Supabase 500MB Monitor & Permissions V2.1) -->
+<!-- views/settings.html (Admin Control Center, 3-Package Excel/Mail Backup, GitHub ZIP, CSV Import & Safe Delete V2.5) -->
 <div class="space-y-3 max-w-7xl mx-auto">
 
   <!-- 💡 1. Setting Panel Header Banner -->
@@ -12,7 +11,7 @@
       <div>
         <h2 class="text-xs font-black tracking-wide uppercase text-indigo-300">Admin System Control &amp; Maintenance Center</h2>
         <p class="text-[10px] mt-0.5 leading-relaxed text-slate-400">
-          3-Package Styled Excel Export &amp; Admin Email Backup၊ Supabase 500 MB သိုလှောင်မှုစောင့်ကြည့်ခြင်း၊ User Passwords စီမံခန့်ခွဲခြင်း နှင့် Role Page Permissions ထိန်းချုပ်စင်တာ
+          3-Package Styled Excel Export &amp; Admin Email Backup၊ GitHub Source Code Archive၊ Supabase 500 MB Monitor၊ User Passwords၊ Page Permissions နှင့် CSV Data Import / Safe Delete စင်တာ
         </p>
       </div>
     </div>
@@ -24,15 +23,14 @@
     </button>
   </div>
 
-  <!-- 💡 2. Settings Sub-Tab Navigation Bar (5 Clean Tabs) -->
+  <!-- 💡 2. Settings Sub-Tab Navigation Bar (5 Standard Tabs + 6th Admin-Only Data Import & Delete Tab) -->
   <div class="bg-[#0c1322] border border-slate-800 p-1.5 rounded-xl shadow-lg overflow-x-auto">
-    <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;"
-      class="w-full min-w-[700px] xl:min-w-0">
+    <div class="set-tabs-grid">
 
       <!-- Tab 1: Mindfulness & Tools -->
       <button type="button" id="btn-settings-tab-mindfulness" onclick="switchSettingsSubTab('mindfulness')"
         style="border: 1.5px solid #38bdf8;"
-        class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 bg-sky-500/10 text-white shadow-sm whitespace-nowrap">
+        class="px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 bg-sky-500/10 text-white shadow-sm whitespace-nowrap">
         <i class="fa-solid fa-dharmachakra text-amber-400 text-xs"></i>
         <span>Mindfulness &amp; Tools</span>
       </button>
@@ -40,7 +38,7 @@
       <!-- Tab 2: Export, Backup & Mail -->
       <button type="button" id="btn-settings-tab-export" onclick="switchSettingsSubTab('export')"
         style="border: 1.5px solid transparent;"
-        class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+        class="px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
         <i class="fa-solid fa-file-excel text-emerald-400 text-xs"></i>
         <span>Export &amp; Backup</span>
       </button>
@@ -48,7 +46,7 @@
       <!-- Tab 3: Supabase 500MB Monitor & Billing -->
       <button type="button" id="btn-settings-tab-supabase" onclick="switchSettingsSubTab('supabase')"
         style="border: 1.5px solid transparent;"
-        class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+        class="px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
         <i class="fa-solid fa-database text-sky-400 text-xs"></i>
         <span>Supabase Usage</span>
         <span id="supa-tab-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-0.5"></span>
@@ -57,7 +55,7 @@
       <!-- Tab 4: Users & Password Control -->
       <button type="button" id="btn-settings-tab-users" onclick="switchSettingsSubTab('users')"
         style="border: 1.5px solid transparent;"
-        class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+        class="px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
         <i class="fa-solid fa-users-gear text-purple-400 text-xs"></i>
         <span>Users &amp; Passwords</span>
       </button>
@@ -65,9 +63,17 @@
       <!-- Tab 5: Role Page Permissions Matrix -->
       <button type="button" id="btn-settings-tab-permissions" onclick="switchSettingsSubTab('permissions')"
         style="border: 1.5px solid transparent;"
-        class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+        class="px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
         <i class="fa-solid fa-shield-halved text-teal-400 text-xs"></i>
         <span>Page Permissions</span>
+      </button>
+
+      <!-- Tab 6 (ADMIN ONLY): Data Import & Delete -->
+      <button type="button" id="btn-settings-tab-datamanage" onclick="switchSettingsSubTab('datamanage')"
+        style="border: 1.5px solid transparent;"
+        class="hidden px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-slate-800/30 whitespace-nowrap">
+        <i class="fa-solid fa-file-import text-rose-400 text-xs"></i>
+        <span>Data Import &amp; Delete</span>
       </button>
 
     </div>
@@ -77,10 +83,10 @@
   <!-- 💡 TAB 1 PANEL: MINDFULNESS & SYSTEM MAINTENANCE TOOLS                         -->
   <!-- ============================================================================== -->
   <div id="panel-settings-mindfulness" class="space-y-4">
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+    <div class="set-mindfulness-grid">
 
-      <!-- LEFT: ALWAYS BE MINDFUL (Preserved Mindfulness in Action Poem) -->
-      <div class="lg:col-span-7 p-6 rounded-2xl shadow-xl flex flex-col justify-between space-y-4 relative overflow-hidden"
+      <!-- LEFT: ALWAYS BE MINDFUL -->
+      <div class="p-6 rounded-2xl shadow-xl flex flex-col justify-between space-y-4 relative overflow-hidden"
         style="background: linear-gradient(145deg, #0c1322 0%, #18192d 50%, #1c1508 100%); border: 1px solid rgba(245, 158, 11, 0.35);">
         <div>
           <div class="flex items-center gap-2.5 pb-2.5" style="border-bottom: 1px solid rgba(245, 158, 11, 0.2);">
@@ -120,7 +126,7 @@
       </div>
 
       <!-- RIGHT: SYSTEM MAINTENANCE & RECALCULATE ENGINE -->
-      <div class="lg:col-span-5 p-6 rounded-2xl shadow-xl bg-[#0c1322] border border-slate-800 flex flex-col justify-between space-y-4">
+      <div class="p-6 rounded-2xl shadow-xl bg-[#0c1322] border border-slate-800 flex flex-col justify-between space-y-4">
         <div class="space-y-3">
           <div class="flex items-center gap-2 pb-2 border-b border-slate-800">
             <i class="fa-solid fa-calculator text-emerald-400 text-sm"></i>
@@ -137,7 +143,7 @@
         </div>
 
         <button type="button" id="btn-recalculate-balances"
-          class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black text-xs shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2">
+          class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black text-xs shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2 cursor-pointer">
           <i class="fa-solid fa-calculator text-sm"></i>
           <span>Auto Recalculate All Balances Now</span>
         </button>
@@ -147,9 +153,10 @@
   </div>
 
   <!-- ============================================================================== -->
-  <!-- 💡 TAB 2 PANEL: 3-PACKAGE EXCEL EXPORT, ADMIN EMAIL & ARCHIVE BACKUP           -->
+  <!-- 💡 TAB 2 PANEL: 3-PACKAGE EXCEL EXPORT, ADMIN EMAIL, ZIP & GITHUB SOURCE CODE  -->
   <!-- ============================================================================== -->
   <div id="panel-settings-export" class="hidden space-y-4">
+
     <!-- FY Selector & Admin Email Strip -->
     <div class="g-toolbar">
       <div class="g-toolbar-left">
@@ -172,121 +179,196 @@
       </div>
     </div>
 
-    <!-- 3-Package Styled Excel Cards Grid -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <!-- 3-Package Styled Excel Cards Grid (True 3-Column Layout) -->
+    <div class="set-pkg-grid">
 
       <!-- PACKAGE 1 -->
-      <div class="p-5 rounded-2xl bg-[#0c1322] border border-slate-800 shadow-xl flex flex-col justify-between space-y-3">
-        <div class="space-y-2">
-          <div class="flex items-center justify-between pb-2 border-b border-slate-800">
-            <span class="text-[10px] font-black uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">Package 1</span>
-            <i class="fa-solid fa-chart-line text-emerald-400 text-sm"></i>
+      <div class="set-pkg-card pkg-emerald">
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between pb-2.5 border-b border-slate-800/80">
+            <span class="text-[10px] font-black uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-md border border-emerald-500/25">
+              Package 1
+            </span>
+            <div class="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+              <i class="fa-solid fa-chart-line text-sm"></i>
+            </div>
           </div>
-          <h3 class="text-xs font-black text-white uppercase">Finance, Lists, COA &amp; Reports</h3>
-          <p class="text-[11px] text-slate-400 leading-relaxed">
+          <h3 class="text-sm font-black text-white uppercase tracking-wide">Finance, Lists, COA &amp; Reports</h3>
+          <p class="text-[11px] text-slate-400 leading-relaxed min-h-[48px]">
             Dashboard၊ Main Books (၆ အုပ်)၊ ကျောင်းသား/ဆရာ Lists၊ COA နှင့် P&amp;L/Balance Sheet အပါအဝင် Report အားလုံး (Cashier &amp; Student Money မပါ)။
           </p>
-          <p class="text-[10px] font-mono text-slate-500">20 Sheets · Row 5 Header · Styled Excel</p>
+          <div class="flex items-center gap-2 text-[10px] font-mono text-emerald-300/80 bg-slate-900/70 px-2.5 py-1.5 rounded-lg border border-slate-800">
+            <i class="fa-solid fa-layer-group text-emerald-400"></i>
+            <span>20 Sheets · Row 5 Header · Styled Excel</span>
+          </div>
         </div>
 
-        <div class="space-y-2 pt-2 border-t border-slate-800">
+        <div class="space-y-2 pt-3 border-t border-slate-800/80">
           <button type="button" onclick="exportPackageExcel('main')"
-            class="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-download"></i> Download Excel (.xlsx)
+            class="set-pkg-btn-primary" style="background: linear-gradient(135deg, #059669, #10b981);">
+            <i class="fa-solid fa-download"></i>
+            <span>Download Excel (.xlsx)</span>
           </button>
           <button type="button" onclick="sendPackageEmail('main')"
-            class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-bold border border-slate-700 transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-paper-plane text-emerald-400"></i> Send to Admin Email
+            class="set-pkg-btn-secondary">
+            <i class="fa-solid fa-paper-plane text-emerald-400"></i>
+            <span>Send to Admin Email</span>
           </button>
         </div>
       </div>
 
       <!-- PACKAGE 2 -->
-      <div class="p-5 rounded-2xl bg-[#0c1322] border border-slate-800 shadow-xl flex flex-col justify-between space-y-3">
-        <div class="space-y-2">
-          <div class="flex items-center justify-between pb-2 border-b border-slate-800">
-            <span class="text-[10px] font-black uppercase tracking-wider text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/20">Package 2</span>
-            <i class="fa-solid fa-cash-register text-sky-400 text-sm"></i>
+      <div class="set-pkg-card pkg-sky">
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between pb-2.5 border-b border-slate-800/80">
+            <span class="text-[10px] font-black uppercase tracking-wider text-sky-400 bg-sky-500/10 px-2.5 py-1 rounded-md border border-sky-500/25">
+              Package 2
+            </span>
+            <div class="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
+              <i class="fa-solid fa-cash-register text-sm"></i>
+            </div>
           </div>
-          <h3 class="text-xs font-black text-white uppercase">Cashier Books &amp; Student Money</h3>
-          <p class="text-[11px] text-slate-400 leading-relaxed">
+          <h3 class="text-sm font-black text-white uppercase tracking-wide">Cashier Books &amp; Student Money</h3>
+          <p class="text-[11px] text-slate-400 leading-relaxed min-h-[48px]">
             Cashier Sub-Books (၅ အုပ်)၊ Student Money Ledger၊ PM Cashier Book၊ Canteen Book နှင့် Evening Settlement စာရင်းများ။
           </p>
-          <p class="text-[10px] font-mono text-slate-500">9 Sheets · Row 5 Header · Styled Excel</p>
+          <div class="flex items-center gap-2 text-[10px] font-mono text-sky-300/80 bg-slate-900/70 px-2.5 py-1.5 rounded-lg border border-slate-800">
+            <i class="fa-solid fa-layer-group text-sky-400"></i>
+            <span>9 Sheets · Row 5 Header · Styled Excel</span>
+          </div>
         </div>
 
-        <div class="space-y-2 pt-2 border-t border-slate-800">
+        <div class="space-y-2 pt-3 border-t border-slate-800/80">
           <button type="button" onclick="exportPackageExcel('cashier')"
-            class="w-full py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-download"></i> Download Excel (.xlsx)
+            class="set-pkg-btn-primary" style="background: linear-gradient(135deg, #0284c7, #0ea5e9);">
+            <i class="fa-solid fa-download"></i>
+            <span>Download Excel (.xlsx)</span>
           </button>
           <button type="button" onclick="sendPackageEmail('cashier')"
-            class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-bold border border-slate-700 transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-paper-plane text-sky-400"></i> Send to Admin Email
+            class="set-pkg-btn-secondary">
+            <i class="fa-solid fa-paper-plane text-sky-400"></i>
+            <span>Send to Admin Email</span>
           </button>
         </div>
       </div>
 
       <!-- PACKAGE 3 -->
-      <div class="p-5 rounded-2xl bg-[#0c1322] border border-slate-800 shadow-xl flex flex-col justify-between space-y-3">
-        <div class="space-y-2">
-          <div class="flex items-center justify-between pb-2 border-b border-slate-800">
-            <span class="text-[10px] font-black uppercase tracking-wider text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">Package 3</span>
-            <i class="fa-solid fa-utensils text-amber-400 text-sm"></i>
+      <div class="set-pkg-card pkg-amber">
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between pb-2.5 border-b border-slate-800/80">
+            <span class="text-[10px] font-black uppercase tracking-wider text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-md border border-amber-500/25">
+              Package 3
+            </span>
+            <div class="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+              <i class="fa-solid fa-utensils text-sm"></i>
+            </div>
           </div>
-          <h3 class="text-xs font-black text-white uppercase">Canteen POS System</h3>
-          <p class="text-[11px] text-slate-400 leading-relaxed">
+          <h3 class="text-sm font-black text-white uppercase tracking-wide">Canteen POS System</h3>
+          <p class="text-[11px] text-slate-400 leading-relaxed min-h-[48px]">
             POS Cash Book၊ Items &amp; Stock Master၊ Purchases၊ Sales Orders၊ Waste/Surplus၊ Suppliers နှင့် Day Closures စာရင်းများ။
           </p>
-          <p class="text-[10px] font-mono text-slate-500">8 Sheets · Row 5 Header · Styled Excel</p>
+          <div class="flex items-center gap-2 text-[10px] font-mono text-amber-300/80 bg-slate-900/70 px-2.5 py-1.5 rounded-lg border border-slate-800">
+            <i class="fa-solid fa-layer-group text-amber-400"></i>
+            <span>8 Sheets · Row 5 Header · Styled Excel</span>
+          </div>
         </div>
 
-        <div class="space-y-2 pt-2 border-t border-slate-800">
+        <div class="space-y-2 pt-3 border-t border-slate-800/80">
           <button type="button" onclick="exportPackageExcel('pos')"
-            class="w-full py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-download"></i> Download Excel (.xlsx)
+            class="set-pkg-btn-primary" style="background: linear-gradient(135deg, #d97706, #f59e0b);">
+            <i class="fa-solid fa-download"></i>
+            <span>Download Excel (.xlsx)</span>
           </button>
           <button type="button" onclick="sendPackageEmail('pos')"
-            class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-bold border border-slate-700 transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-paper-plane text-amber-400"></i> Send to Admin Email
+            class="set-pkg-btn-secondary">
+            <i class="fa-solid fa-paper-plane text-amber-400"></i>
+            <span>Send to Admin Email</span>
           </button>
         </div>
       </div>
 
     </div>
 
-    <!-- ZIP Backup & Excel Import Section (Collapsible/Clean) -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-      <div class="p-4 rounded-xl bg-[#0c1322] border border-slate-800 flex items-center justify-between gap-3">
-        <div>
-          <span class="text-xs font-bold text-slate-200 flex items-center gap-2">
-            <i class="fa-solid fa-file-zipper text-emerald-400"></i> Full System Yearly ZIP Archive
+    <!-- Bottom 3-Column Archive, Legacy Excel & GitHub Source Code ZIP Cards -->
+    <div class="set-archive-grid">
+
+      <!-- Card 1: Full System Database ZIP Backup & Restore -->
+      <div class="set-archive-card">
+        <div class="space-y-1.5">
+          <span class="text-xs font-black text-slate-100 flex items-center gap-2">
+            <i class="fa-solid fa-file-zipper text-emerald-400"></i>
+            <span>Full Database ZIP Archive</span>
           </span>
-          <p class="text-[10px] text-slate-500 mt-0.5">Database တစ်ခုလုံးရှိ Table ၃၂ ခုလုံးအား JSON ZIP အဖြစ် Backup ထုတ်ယူ/Restore တင်သွင်းရန်</p>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Database တစ်ခုလုံးရှိ Table ၃၈ ခုလုံးအား JSON ZIP အဖြစ် Backup ထုတ်ယူ / Restore တင်သွင်းရန်။
+          </p>
         </div>
-        <div class="flex gap-2 shrink-0">
-          <button type="button" id="zip-btn-export-backup" class="g-act-btn border border-slate-700 text-xs">
-            <i class="fa-solid fa-download text-emerald-400"></i> ZIP Backup
+        <div class="flex items-center gap-2 pt-2 border-t border-slate-800/80">
+          <button type="button" id="zip-btn-export-backup" class="g-act-btn flex-1 justify-center">
+            <i class="fa-solid fa-download text-emerald-400"></i>
+            <span>ZIP Backup</span>
           </button>
-          <label class="g-act-btn border border-slate-700 text-xs cursor-pointer">
-            <i class="fa-solid fa-upload text-rose-400"></i> Restore
+          <label class="g-act-btn flex-1 justify-center cursor-pointer">
+            <i class="fa-solid fa-upload text-rose-400"></i>
+            <span>Restore</span>
             <input type="file" id="zip-restore-file" accept=".zip" class="hidden" onchange="window.SettingsModule?.backup?.restoreZipBackup()">
           </label>
         </div>
       </div>
 
-      <div class="p-4 rounded-xl bg-[#0c1322] border border-slate-800 flex items-center justify-between gap-3">
-        <div>
-          <span class="text-xs font-bold text-slate-200 flex items-center gap-2">
-            <i class="fa-solid fa-file-import text-indigo-400"></i> Legacy Multi-Tab Excel Importer
+      <!-- Card 2: Legacy Multi-Tab Excel Importer -->
+      <div class="set-archive-card">
+        <div class="space-y-1.5">
+          <span class="text-xs font-black text-slate-100 flex items-center gap-2">
+            <i class="fa-solid fa-file-import text-indigo-400"></i>
+            <span>Legacy Multi-Tab Excel Importer</span>
           </span>
-          <p class="text-[10px] text-slate-500 mt-0.5">Excel အဟောင်းများအား 150 rows/chunk စနစ်ဖြင့် တင်သွင်းရန်</p>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Main 5 Books Excel (.xlsx) ဖိုင်အဟောင်းများအား 150 rows/chunk စနစ်ဖြင့် တင်သွင်းရန်။
+          </p>
         </div>
-        <label class="g-act-btn border border-slate-700 text-xs cursor-pointer shrink-0">
-          <i class="fa-solid fa-folder-open text-indigo-400"></i> Import .xlsx
-          <input type="file" id="excel-import-file" accept=".xlsx,.xls" class="hidden">
-        </label>
+        <div class="flex items-center gap-2 pt-2 border-t border-slate-800/80">
+          <label class="g-act-btn flex-1 justify-center cursor-pointer">
+            <i class="fa-solid fa-folder-open text-indigo-400"></i>
+            <span>Import Excel (.xlsx)</span>
+            <input type="file" id="excel-import-file" accept=".xlsx,.xls" class="hidden">
+          </label>
+        </div>
       </div>
+
+      <!-- Card 3: GitHub Repository Source Code ZIP Download -->
+      <div class="set-archive-card">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-black text-slate-100 flex items-center gap-2">
+              <i class="fa-brands fa-github text-slate-200 text-sm"></i>
+              <span>Source Code Backup (.zip)</span>
+            </span>
+            <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+              main branch
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            GitHub Repository (<span class="font-mono text-slate-300">Golden-Edu/management-system</span>) ကုတ်ဖိုင်အားလုံးကို ZIP ဖြင့် ဒေါင်းလုဒ်ဆွဲရန်။
+          </p>
+        </div>
+        <div class="flex items-center gap-2 pt-2 border-t border-slate-800/80">
+          <a href="https://github.com/Golden-Edu/management-system/archive/refs/heads/main.zip"
+             download="management-system-main.zip"
+             target="_blank" rel="noopener noreferrer"
+             class="g-act-btn flex-1 justify-center no-underline"
+             style="border-color: rgba(99, 102, 241, 0.5) !important; color: #c7d2fe !important;">
+            <i class="fa-solid fa-code-branch text-indigo-400"></i>
+            <span>Download Code (.zip)</span>
+          </a>
+          <a href="https://github.com/Golden-Edu/management-system"
+             target="_blank" rel="noopener noreferrer"
+             class="g-act-btn justify-center no-underline" title="Open GitHub Repository">
+            <i class="fa-solid fa-arrow-up-right-from-square text-slate-400"></i>
+          </a>
+        </div>
+      </div>
+
     </div>
   </div>
 
@@ -294,7 +376,6 @@
   <!-- 💡 TAB 3 PANEL: SUPABASE 500MB POSTGRES USAGE & BILLING ALERT                  -->
   <!-- ============================================================================== -->
   <div id="panel-settings-supabase" class="hidden space-y-4">
-    <!-- Supabase Free Plan Metrics & Health Alert -->
     <div id="supa-stats-container">
       <div class="text-center py-10 text-slate-500 text-xs">
         <i class="fa-solid fa-spinner fa-spin mr-2"></i> Loading Supabase PostgreSQL metrics...
@@ -320,7 +401,6 @@
       </div>
     </div>
 
-    <!-- Users Table -->
     <div class="table-container bg-[#0c1322] border border-slate-800 shadow-2xl relative overflow-x-auto rounded-xl">
       <table class="w-full text-left border-collapse text-xs min-w-[750px]">
         <thead>
@@ -370,9 +450,178 @@
       </div>
     </div>
 
-    <!-- Permissions Matrix Card -->
     <div id="set-perm-matrix-container" class="bg-[#0c1322] border border-slate-800 rounded-2xl p-5 shadow-xl space-y-5">
       <div class="text-center py-8 text-slate-500 text-xs">Loading role permissions...</div>
+    </div>
+  </div>
+
+  <!-- ============================================================================== -->
+  <!-- 💡 TAB 6 PANEL (ADMIN ONLY): CSV DATA IMPORT & SAFE TABLE DELETE               -->
+  <!-- ============================================================================== -->
+  <div id="panel-settings-datamanage" class="hidden space-y-4">
+
+    <!-- Admin Security Banner -->
+    <div class="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 text-xs">
+        <span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-black uppercase text-[10px] border border-rose-500/30">
+          Admin Only
+        </span>
+        <span class="text-slate-300">
+          CSV ဖြင့် ဒေတာအမြောက်အမြား တင်သွင်းခြင်း (Auto Schema Check + Auto Balance Recalculation) နှင့် Backup-First Safe Delete စနစ်။
+        </span>
+      </div>
+      <button type="button" onclick="window.SettingsModule?.dataManager?.loadSpecs(true)" class="g-act-btn">
+        <i class="fa-solid fa-rotate text-xs"></i>
+        <span>Reload Tables</span>
+      </button>
+    </div>
+
+    <!-- 2-Column Operations Grid -->
+    <div class="set-dm-grid">
+
+      <!-- LEFT CARD: CSV DATA IMPORT & TEMPLATE GENERATOR -->
+      <div class="set-dm-card">
+        <div class="space-y-4">
+          <div class="flex items-center justify-between pb-2.5 border-b border-slate-800">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400">
+                <i class="fa-solid fa-file-csv text-sm"></i>
+              </div>
+              <div>
+                <h3 class="text-xs font-black uppercase tracking-wider text-sky-300">CSV Data Import &amp; Format Template</h3>
+                <p class="text-[10px] text-slate-400">App စာမျက်နှာ ရွေးပြီး Template ဒေါင်းကာ CSV တင်သွင်းနိုင်ပါသည်</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 1: Target Table Dropdown -->
+          <div class="space-y-1.5">
+            <label class="text-[10px] font-bold uppercase tracking-wider text-slate-300 block">
+              1. Select Target Book / Table (ထည့်သွင်းမည့် စာမျက်နှာ)
+            </label>
+            <select id="dm-import-table-select" class="set-dm-select" onchange="window.SettingsModule?.dataManager?.onImportTableChange()">
+              <option value="">Loading system tables...</option>
+            </select>
+          </div>
+
+          <!-- Step 2: CSV Template Download + Columns Preview -->
+          <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                <input type="checkbox" id="dm-template-sample-chk" checked class="h-3.5 w-3.5 accent-sky-400 rounded cursor-pointer">
+                <span>နမူနာ Sample Row (၁) ကြောင်း ထည့်ပေးမည်</span>
+              </label>
+
+              <button type="button" id="dm-btn-download-template"
+                onclick="window.SettingsModule?.dataManager?.downloadCsvTemplate()"
+                class="g-act-btn" style="border-color: rgba(56, 189, 248, 0.45) !important; color: #7dd3fc !important;">
+                <i class="fa-solid fa-download text-sky-400"></i>
+                <span>CSV Format Download</span>
+              </button>
+            </div>
+            <div id="dm-import-columns-preview" class="text-[10px] font-mono text-slate-400 leading-relaxed break-words">
+              Required Columns: -
+            </div>
+          </div>
+
+          <!-- Step 3: CSV File Upload & Auto Schema Validation -->
+          <div class="space-y-2">
+            <label class="text-[10px] font-bold uppercase tracking-wider text-slate-300 block">
+              2. Upload &amp; Validate CSV File (UTF-8)
+            </label>
+            <label class="set-dm-dropzone block cursor-pointer">
+              <input type="file" id="dm-csv-file-input" accept=".csv,text/csv" class="hidden"
+                onchange="window.SettingsModule?.dataManager?.handleCsvFileSelected(event)">
+              <i class="fa-solid fa-cloud-arrow-up text-2xl text-sky-400 mb-1.5"></i>
+              <p class="text-xs font-bold text-slate-200">Click to select CSV file (.csv)</p>
+              <p class="text-[10px] text-slate-500 mt-0.5">စက်မှ Header ကော်လံများ မှန်/မမှန် အလိုအလျောက် စစ်ဆေးပေးပါမည်</p>
+            </label>
+          </div>
+
+          <!-- Validation & Preview Box -->
+          <div id="dm-csv-preview-box" class="hidden p-3.5 rounded-xl bg-[#080d1a] border border-slate-700 space-y-2.5 text-xs">
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 space-y-2">
+          <button type="button" id="dm-btn-run-import" disabled
+            onclick="window.SettingsModule?.dataManager?.executeCsvImport()"
+            class="set-pkg-btn-primary disabled:opacity-40 disabled:pointer-events-none"
+            style="background: linear-gradient(135deg, #0284c7, #2563eb);">
+            <i class="fa-solid fa-upload"></i>
+            <span>Import CSV Data &amp; Auto-Recalculate</span>
+          </button>
+          <p class="text-[10px] text-slate-500 text-center">
+            Import ပြီးသည်နှင့် Running Balances &amp; Summary Stats များ အလိုအလျောက် ညှိယူပေးပါမည်။
+          </p>
+        </div>
+      </div>
+
+      <!-- RIGHT CARD: SAFE TABLE DATA RESET / DELETE (BACKUP-FIRST STANDARD) -->
+      <div class="set-dm-card" style="border-color: rgba(244, 63, 94, 0.3);">
+        <div class="space-y-4">
+          <div class="flex items-center justify-between pb-2.5 border-b border-slate-800">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-400">
+                <i class="fa-solid fa-trash-can text-sm"></i>
+              </div>
+              <div>
+                <h3 class="text-xs font-black uppercase tracking-wider text-rose-300">Safe Table Data Delete (Reset)</h3>
+                <p class="text-[10px] text-slate-400">မဖျက်မီ Backup မဖြစ်မနေ ဒေါင်းလုဒ်ဆွဲပြီးမှ ဖျက်ခွင့်ပြုသည့် စနစ်</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 1: Select Table to Delete -->
+          <div class="space-y-1.5">
+            <label class="text-[10px] font-bold uppercase tracking-wider text-slate-300 block">
+              1. Select Book / Table to Clear (ဖျက်သိမ်းမည့် စာရင်းအုပ်)
+            </label>
+            <select id="dm-delete-table-select" class="set-dm-select" onchange="window.SettingsModule?.dataManager?.onDeleteTableChange()">
+              <option value="">Loading system tables...</option>
+            </select>
+          </div>
+
+          <!-- Step 2: Scope Selector (All or Specific Academic Year) -->
+          <div id="dm-delete-fy-wrap" class="space-y-1.5">
+            <label class="text-[10px] font-bold uppercase tracking-wider text-slate-300 block">
+              2. Select Data Scope (နှစ်အလိုက် သို့မဟုတ် အားလုံး)
+            </label>
+            <select id="dm-delete-fy-select" class="set-dm-select">
+              <option value="ALL">All Academic Years (ဒေတာအားလုံး ဖျက်မည်)</option>
+            </select>
+          </div>
+
+          <!-- Table Info & Impact Notice -->
+          <div id="dm-delete-info-box" class="p-3.5 rounded-xl bg-rose-500/5 border border-rose-500/20 space-y-2 text-[11px]">
+            <div class="flex items-center justify-between text-slate-300">
+              <span>Target SQL Table:</span>
+              <span id="dm-delete-sql-name" class="font-mono font-bold text-rose-300">-</span>
+            </div>
+            <div class="flex items-center justify-between text-slate-300">
+              <span>Estimated Records:</span>
+              <span id="dm-delete-est-rows" class="font-mono font-bold text-white">-</span>
+            </div>
+            <p id="dm-delete-warning-note" class="text-[10px] text-amber-300/90 leading-relaxed pt-1 border-t border-rose-500/15">
+              မဖျက်သိမ်းမီ လက်ရှိဒေတာများကို .csv Backup အဖြစ် ဦးစွာ Download ရယူပြီးမှသာ Confirm Delete ခလုတ် ပွင့်လာပါမည်။
+            </p>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 space-y-2">
+          <button type="button" id="dm-btn-open-delete-modal"
+            onclick="window.SettingsModule?.dataManager?.openSafeDeleteModal()"
+            class="set-pkg-btn-primary"
+            style="background: linear-gradient(135deg, #be123c, #e11d48);">
+            <i class="fa-solid fa-shield-halved"></i>
+            <span>Prepare Safe Delete &amp; Download Backup...</span>
+          </button>
+          <p class="text-[10px] text-slate-500 text-center">
+            Admin Audit Log ထဲတွင် ဖျက်သိမ်းမှုမှတ်တမ်း အမြဲကျန်ရှိနေပါမည်။
+          </p>
+        </div>
+      </div>
+
     </div>
   </div>
 
@@ -426,5 +675,83 @@
         </button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- 💡 MANDATORY BACKUP-BEFORE-DELETE SAFE CONFIRMATION MODAL (#dm-safe-delete-modal) -->
+<div id="dm-safe-delete-modal"
+  class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div class="bg-[#0c1322] border border-rose-500/40 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col">
+    <div class="px-5 py-3.5 bg-[#0e172a] border-b border-slate-800 flex justify-between items-center shrink-0">
+      <h3 class="text-xs font-black text-rose-300 uppercase tracking-wider flex items-center gap-2">
+        <i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Safe Table Data Delete Confirmation
+      </h3>
+      <button type="button" onclick="window.SettingsModule?.dataManager?.closeSafeDeleteModal()" class="text-slate-400 hover:text-white transition">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <div class="p-5 space-y-4 text-xs overflow-y-auto">
+      <!-- Target Summary -->
+      <div class="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 space-y-1.5">
+        <div class="flex justify-between">
+          <span class="text-slate-400">Target Table:</span>
+          <strong id="dm-modal-table-label" class="text-white">-</strong>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-400">Scope:</span>
+          <strong id="dm-modal-scope-label" class="font-mono text-amber-300">-</strong>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-400">Records to Delete:</span>
+          <strong id="dm-modal-row-count" class="font-mono text-rose-400">0</strong>
+        </div>
+      </div>
+
+      <!-- STEP 1: MANDATORY BACKUP DOWNLOAD -->
+      <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="font-black text-sky-300 uppercase text-[11px]">Step 1 — Mandatory Pre-Delete Backup</span>
+          <span id="dm-modal-backup-status" class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300">
+            Required
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-400">
+          တကယ် သေချာဖျက်မည်ဆိုပါက မဖျက်ခင် လက်ရှိဒေတာများကို CSV Backup အဖြစ် ဦးစွာ Download ရယူပါ။ Download ပြီးမှ Step 2 ပွင့်ပါမည်။
+        </p>
+        <button type="button" id="dm-modal-btn-backup"
+          onclick="window.SettingsModule?.dataManager?.downloadPreDeleteBackup()"
+          class="set-pkg-btn-primary" style="background: linear-gradient(135deg, #0284c7, #0ea5e9);">
+          <i class="fa-solid fa-download"></i>
+          <span>1. Download Table Backup (.csv) &amp; Unlock</span>
+        </button>
+      </div>
+
+      <!-- STEP 2: TYPE TO CONFIRM -->
+      <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+        <span class="font-black text-rose-300 uppercase text-[11px] block">Step 2 — Confirm Table Name</span>
+        <p class="text-[11px] text-slate-400">
+          အတည်ပြုရန် <code id="dm-modal-expected-key" class="px-1.5 py-0.5 rounded bg-slate-800 text-rose-300 font-mono font-bold">bank</code> ကို အောက်တွင် တိကျစွာ ရိုက်ထည့်ပါ-
+        </p>
+        <input type="text" id="dm-modal-confirm-input" disabled
+          oninput="window.SettingsModule?.dataManager?.onConfirmInput()"
+          placeholder="Download backup first to unlock..."
+          class="w-full bg-[#080e1c] border border-slate-700 rounded-xl px-3 py-2 font-mono font-bold text-white outline-none focus:border-rose-500 disabled:opacity-45">
+      </div>
+
+      <!-- FOOTER -->
+      <div class="flex justify-end items-center gap-2.5 pt-2 border-t border-slate-800">
+        <button type="button" onclick="window.SettingsModule?.dataManager?.closeSafeDeleteModal()" class="g-act-btn">
+          Cancel
+        </button>
+        <button type="button" id="dm-modal-btn-confirm-delete" disabled
+          onclick="window.SettingsModule?.dataManager?.executeSafeDelete()"
+          class="g-add-btn disabled:opacity-35 disabled:pointer-events-none"
+          style="background:#dc2626;border-color:#ef4444;">
+          <i class="fa-solid fa-trash-can text-xs"></i>
+          <span>Confirm Delete Permanently</span>
+        </button>
+      </div>
+    </div>
   </div>
 </div>
