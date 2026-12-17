@@ -1,7 +1,7 @@
-<!-- views/dashboard.html (Executive Financial Dashboard V2.5 - Clean Seamless Bottom Alignment) --> 
+<!-- views/dashboard.html (Executive Financial Dashboard V2.6 - Balanced 2x2 Grid + Demographics & List Info Modal) --> 
 <div class="space-y-3 max-w-[1920px] mx-auto">
 
-  <!-- 💡 ၁။ Top 4 Executive KPI Cards (CSS Fixed 4-Column: စခရင်တိုင်းတွင် ၁ တန်းတည်း မကျိုးမကျဲ အပြည့်ပြမည်) -->
+  <!-- 💡 ၁။ Top 4 Executive KPI Cards -->
   <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;">
     <!-- 1. Total Cash & Bank Balance -->
     <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
@@ -48,7 +48,7 @@
     </div>
   </div>
 
-  <!-- 💡 ၂။ Control Bar (This Month ဘေးတွင် HR Book ခလုတ် တွဲဖက်ထားသည်) -->
+  <!-- 💡 ၂။ Control Bar -->
   <div class="g-toolbar">
     <div class="g-toolbar-left">
       <div class="flex items-center gap-2 text-xs font-extrabold text-indigo-300 uppercase tracking-wider px-1">
@@ -89,13 +89,22 @@
         </div>
       </div>
 
-      <!-- 🌟 This Month ဘေးရှိ HR BOOK Tab Button -->
+      <!-- HR BOOK Button -->
       <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.remove('hidden')"
         class="g-qdate-btn flex items-center gap-1.5 font-bold cursor-pointer"
         style="background: rgba(168, 85, 247, 0.12); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35);"
         title="View HR Payroll Exp Book Summary">
         <i class="fa-solid fa-hand-holding-dollar text-purple-400 text-xs"></i>
         <span>HR Book</span>
+      </button>
+
+      <!-- 🌟 NEW: LIST INFO Button (Active Student by Class & Staff Breakdown) -->
+      <button type="button" onclick="window.openDashListInfoModal && window.openDashListInfoModal('students')"
+        class="g-qdate-btn flex items-center gap-1.5 font-bold cursor-pointer"
+        style="background: rgba(16, 185, 129, 0.12); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);"
+        title="View Active Students (by Class) & Staff (Full/Part Time) Breakdown">
+        <i class="fa-solid fa-users text-emerald-400 text-xs"></i>
+        <span>List Info</span>
       </button>
     </div>
 
@@ -108,14 +117,14 @@
     </div>
   </div>
 
-  <!-- 💡 ၃။ Main Balanced 2-Column Financial Grid (အောက်ခြေ တိတိကျကျ ညီညာစွာ ထားရှိသည်) -->
-  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;" class="items-start">
+  <!-- 💡 ၃။ Main Balanced 2x2 Financial & Demographics Grid (အောက်ခြေ တိတိကျကျ ညီညာစွာ ထားရှိသည်) -->
+  <div class="dash-main-grid">
 
     <!-- ==================== LEFT COLUMN (DAILY BALANCES + RECEIVABLES) ==================== -->
-    <div class="space-y-3.5">
+    <div class="dash-col">
 
       <!-- [1] Daily Balances (Account vs Cashier) -->
-      <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
+      <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden shrink-0">
         <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
           <h3 class="text-xs font-black uppercase tracking-wider text-sky-400 flex items-center gap-2">
             <i class="fa-solid fa-scale-balanced"></i> Daily Balances (Account vs Cashier)
@@ -140,15 +149,15 @@
         </div>
       </div>
 
-      <!-- [2] Receivable Account (ရရန်ကြွေး) -->
-      <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
-        <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
+      <!-- [2] Receivable Account (ရရန်ကြွေး) — Stretches flush to bottom -->
+      <div class="dash-card-stretch bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
+        <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between shrink-0">
           <h3 class="text-xs font-black uppercase tracking-wider text-teal-400 flex items-center gap-2">
             <i class="fa-solid fa-file-invoice-dollar"></i> Receivable Account (ရရန်ကြွေး)
           </h3>
           <span class="text-[9px] font-mono font-bold text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded">COA: ASSET</span>
         </div>
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto flex-1">
           <table class="w-full text-left border-collapse text-xs">
             <thead>
               <tr class="bg-slate-900/70 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
@@ -159,18 +168,18 @@
             <tbody id="dash-receivables-body" class="divide-y divide-slate-800/40 text-slate-200">
               <tr><td colspan="2" class="py-4 text-center text-slate-500">Loading...</td></tr>
             </tbody>
-            <tfoot id="dash-receivables-foot"></tfoot>
           </table>
         </div>
+        <div id="dash-receivables-foot" class="mt-auto shrink-0"></div>
       </div>
 
     </div>
 
-    <!-- ==================== RIGHT COLUMN (PAYABLES + INTEGRATED STUDENT MONEY ROW) ==================== -->
-    <div class="space-y-3.5">
+    <!-- ==================== RIGHT COLUMN (PAYABLES + TEACHER & STUDENT INFO) ==================== -->
+    <div class="dash-col">
 
-      <!-- [1] Payable (Liabilities) Table with integrated Student Money Balances row -->
-      <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
+      <!-- [1] Payable (Liabilities) -->
+      <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden shrink-0">
         <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
           <h3 class="text-xs font-black uppercase tracking-wider text-rose-400 flex items-center gap-2">
             <i class="fa-solid fa-file-circle-exclamation"></i> Payable (Liabilities)
@@ -193,20 +202,58 @@
         </div>
       </div>
 
+      <!-- [2] Teacher & Student Information (Active Only) — Stretches flush to bottom -->
+      <div class="dash-card-stretch bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
+        <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between shrink-0">
+          <h3 class="text-xs font-black uppercase tracking-wider text-emerald-400 flex items-center gap-2">
+            <i class="fa-solid fa-users"></i> Teacher &amp; Student Information
+          </h3>
+          <div class="flex items-center gap-2">
+            <span class="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">ACTIVE ONLY</span>
+            <button type="button" onclick="window.openDashListInfoModal && window.openDashListInfoModal('students')"
+              class="text-[10px] font-bold text-sky-300 hover:text-white bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/25 px-2 py-0.5 rounded transition cursor-pointer"
+              title="View Detailed Breakdown">
+              Details <i class="fa-solid fa-arrow-up-right-from-square text-[9px] ml-0.5"></i>
+            </button>
+          </div>
+        </div>
+        <div class="overflow-x-auto flex-1">
+          <table id="dash-demographics-table" class="w-full text-left border-collapse text-xs" style="table-layout: fixed;">
+            <colgroup>
+              <col>
+              <col style="width: 72px;">
+              <col style="width: 72px;">
+              <col style="width: 84px;">
+            </colgroup>
+            <thead>
+              <tr class="bg-slate-900/70 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+                <th class="py-2 px-3">Teacher &amp; Student Information</th>
+                <th class="py-2 px-3 text-right text-sky-400">Male</th>
+                <th class="py-2 px-3 text-right text-pink-400">Female</th>
+                <th class="py-2 px-3 text-right text-emerald-400">Total</th>
+              </tr>
+            </thead>
+            <tbody id="dash-demographics-body" class="divide-y divide-slate-800/40 text-slate-200">
+              <tr><td colspan="4" class="py-4 text-center text-slate-500">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="dash-demographics-foot" class="mt-auto shrink-0"></div>
+      </div>
+
     </div>
 
   </div>
 
 </div>
 
-<!-- 💡 ၄။ HR PAYROLL EXP BOOK MODAL (ကျစ်ကျစ်လျစ်လျစ် Sleek Mini Dialog ပုံစံ) -->
+<!-- 💡 ၄။ HR PAYROLL EXP BOOK MODAL -->
 <div id="dash-hr-modal"
   class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
   <div
     class="bg-[#0c1322] border border-purple-500/30 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200"
     style="box-shadow: 0 25px 50px -12px rgba(168, 85, 247, 0.15);">
 
-    <!-- Header -->
     <div class="px-5 py-3.5 bg-[#0e172a] border-b border-slate-800 flex justify-between items-center shrink-0">
       <div class="flex items-center gap-2.5">
         <div class="p-1.5 rounded-lg bg-purple-500/15 text-purple-400">
@@ -223,7 +270,6 @@
       </button>
     </div>
 
-    <!-- Table Body -->
     <div class="p-4 space-y-2">
       <div class="overflow-x-auto rounded-xl border border-slate-800/90 bg-[#080d1a]">
         <table class="w-full text-left border-collapse text-xs">
@@ -241,9 +287,135 @@
       </div>
     </div>
 
-    <!-- Footer -->
     <div class="px-5 py-2.5 border-t border-slate-800 bg-[#0e172a] flex justify-end">
       <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.add('hidden')"
+        class="px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 transition cursor-pointer">
+        Close
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- 💡 ၅။ LIST INFO MODAL (ACTIVE STUDENTS BY CLASS & STAFF FULL/PART TIME BREAKDOWN) -->
+<div id="dash-list-info-modal"
+  onclick="if (event.target === this) window.closeDashListInfoModal && window.closeDashListInfoModal()"
+  class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+  <div
+    class="bg-[#0c1322] border border-emerald-500/30 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
+
+    <!-- Modal Header -->
+    <div class="px-5 py-3.5 bg-[#0e172a] border-b border-slate-800 flex justify-between items-center shrink-0">
+      <div class="flex items-center gap-2.5">
+        <div class="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-400">
+          <i class="fa-solid fa-users text-sm"></i>
+        </div>
+        <div>
+          <h3 class="text-xs font-black text-emerald-200 uppercase tracking-wider">Active Directory List Info</h3>
+          <p id="dash-list-info-subtitle" class="text-[10px] text-slate-400 font-mono">Active Students &amp; Staff Breakdown</p>
+        </div>
+      </div>
+      <button type="button" onclick="window.closeDashListInfoModal && window.closeDashListInfoModal()"
+        class="text-slate-400 hover:text-white transition p-1 cursor-pointer">
+        <i class="fa-solid fa-xmark text-sm"></i>
+      </button>
+    </div>
+
+    <!-- Modal Tab Switcher -->
+    <div class="px-5 pt-3 pb-2 bg-[#0a101e] border-b border-slate-800 flex items-center gap-2 shrink-0">
+      <button type="button" id="dash-listinfo-tab-students"
+        onclick="window.switchDashListInfoTab && window.switchDashListInfoTab('students')"
+        class="g-qdate-btn is-active flex items-center gap-1.5">
+        <i class="fa-solid fa-user-graduate text-xs"></i>
+        <span>Students (By Class)</span>
+      </button>
+      <button type="button" id="dash-listinfo-tab-staff"
+        onclick="window.switchDashListInfoTab && window.switchDashListInfoTab('staff')"
+        class="g-qdate-btn flex items-center gap-1.5">
+        <i class="fa-solid fa-user-tie text-xs"></i>
+        <span>Staff (Full Time / Part Time)</span>
+      </button>
+    </div>
+
+    <!-- Scrollable Modal Body -->
+    <div class="p-4 overflow-y-auto flex-1 space-y-4">
+
+      <!-- Panel 1: Active Students By Class -->
+      <div id="dash-listinfo-panel-students" class="space-y-3">
+        <div class="overflow-x-auto rounded-xl border border-slate-800/90 bg-[#080d1a]">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-900 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+                <th class="py-2.5 px-3 text-center w-12">No</th>
+                <th class="py-2.5 px-3">Class</th>
+                <th class="py-2.5 px-3 text-right text-amber-300">Boarder</th>
+                <th class="py-2.5 px-3 text-right text-teal-300">Semi</th>
+                <th class="py-2.5 px-3 text-right text-indigo-300">Day</th>
+                <th class="py-2.5 px-3 text-right text-sky-400">Male</th>
+                <th class="py-2.5 px-3 text-right text-pink-400">Female</th>
+                <th class="py-2.5 px-3 text-right text-emerald-400">Total</th>
+              </tr>
+            </thead>
+            <tbody id="dash-listinfo-students-body" class="divide-y divide-slate-800/50 text-slate-200"></tbody>
+            <tfoot id="dash-listinfo-students-foot"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <!-- Panel 2: Active Staff (Full Time & Part Time) -->
+      <div id="dash-listinfo-panel-staff" class="hidden space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <!-- Full Time Staff -->
+          <div class="overflow-x-auto rounded-xl border border-slate-800/90 bg-[#080d1a]">
+            <div class="px-3.5 py-2 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
+              <span class="text-[11px] font-black text-sky-300 uppercase tracking-wider">1. Full Time Staff</span>
+              <span id="dash-listinfo-ft-badge" class="text-[10px] font-mono font-bold text-sky-400">0</span>
+            </div>
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-900 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+                  <th class="py-2 px-3">Position</th>
+                  <th class="py-2 px-2.5 text-right text-sky-400">Male</th>
+                  <th class="py-2 px-2.5 text-right text-pink-400">Female</th>
+                  <th class="py-2 px-3 text-right text-emerald-400">Total</th>
+                </tr>
+              </thead>
+              <tbody id="dash-listinfo-ft-body" class="divide-y divide-slate-800/50 text-slate-200"></tbody>
+              <tfoot id="dash-listinfo-ft-foot"></tfoot>
+            </table>
+          </div>
+
+          <!-- Part Time Staff -->
+          <div class="overflow-x-auto rounded-xl border border-slate-800/90 bg-[#080d1a]">
+            <div class="px-3.5 py-2 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
+              <span class="text-[11px] font-black text-purple-300 uppercase tracking-wider">2. Part Time Staff</span>
+              <span id="dash-listinfo-pt-badge" class="text-[10px] font-mono font-bold text-purple-400">0</span>
+            </div>
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-900 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+                  <th class="py-2 px-3">Position</th>
+                  <th class="py-2 px-2.5 text-right text-sky-400">Male</th>
+                  <th class="py-2 px-2.5 text-right text-pink-400">Female</th>
+                  <th class="py-2 px-3 text-right text-emerald-400">Total</th>
+                </tr>
+              </thead>
+              <tbody id="dash-listinfo-pt-body" class="divide-y divide-slate-800/50 text-slate-200"></tbody>
+              <tfoot id="dash-listinfo-pt-foot"></tfoot>
+            </table>
+          </div>
+        </div>
+
+        <!-- Combined Staff Grand Total Strip -->
+        <div id="dash-listinfo-staff-grand"
+          class="px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Modal Footer -->
+    <div class="px-5 py-2.5 border-t border-slate-800 bg-[#0e172a] flex justify-end shrink-0">
+      <button type="button" onclick="window.closeDashListInfoModal && window.closeDashListInfoModal()"
         class="px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 transition cursor-pointer">
         Close
       </button>
