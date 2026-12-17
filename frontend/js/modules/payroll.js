@@ -668,8 +668,10 @@ async function editHrPayrollEntry(uniqueId) {
   if (elStaffId) {
     elStaffId.disabled = isNonStaffRow;
     elStaffId.required = !isNonStaffRow;
-    const matchId = String(row.description || '').match(/(?:FID|PID)\s*0*(\d+)/i);
-    elStaffId.value = isNonStaffRow ? '' : (row.staffId || row.staff_id || (matchId ? matchId[1] : ''));
+    const rawSid = String(row.staffId || row.staff_id || '');
+    const sidMatch = rawSid.match(/\d+/);
+    const descMatch = String(row.description || '').match(/(?:FID|PID)\s*0*(\d+)/i);
+    elStaffId.value = isNonStaffRow ? '' : (sidMatch ? String(parseInt(sidMatch[0], 10)) : (descMatch ? descMatch[1] : ''));
   }
 
   const elDesc = document.getElementById('hr-pay-description');
