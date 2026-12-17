@@ -1,0 +1,15 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # ၃ ရက်တစ်ခါ UTC 01:30 (မြန်မာစံတော်ချိန် မနက် 08:00)
+    - cron: "30 1 */3 * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Golden ERP Database Health Endpoint
+        run: |
+          curl --fail --silent --show-error "https://uapgzjzjbrjupfwnrrnq.supabase.co/functions/v1/api"
