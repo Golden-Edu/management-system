@@ -1,9 +1,8 @@
-<!-- views/dashboard.html (Executive Financial Dashboard V2.6 - Balanced 2x2 Grid + Demographics & List Info Modal) --> 
+<!-- views/dashboard.html (Executive Financial Dashboard V2.7 - Balanced 2x2 Grid + Clean Modals) --> 
 <div class="space-y-3 max-w-[1920px] mx-auto">
 
   <!-- 💡 ၁။ Top 4 Executive KPI Cards -->
   <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;">
-    <!-- 1. Total Cash & Bank Balance -->
     <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
       <div class="p-2.5 rounded-lg bg-sky-500/10 text-sky-400 shrink-0">
         <i class="fa-solid fa-landmark text-base"></i>
@@ -14,7 +13,6 @@
       </div>
     </div>
 
-    <!-- 2. Operating Revenue -->
     <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
       <div class="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
         <i class="fa-solid fa-arrow-trend-up text-base"></i>
@@ -25,7 +23,6 @@
       </div>
     </div>
 
-    <!-- 3. Operating Expense -->
     <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
       <div class="p-2.5 rounded-lg bg-rose-500/10 text-rose-400 shrink-0">
         <i class="fa-solid fa-arrow-trend-down text-base"></i>
@@ -36,7 +33,6 @@
       </div>
     </div>
 
-    <!-- 4. Net Surplus / (Deficit) -->
     <div class="stats-card p-3.5 rounded-xl flex items-center gap-3 bg-[#0c1322] border border-slate-800 shadow-md">
       <div class="p-2.5 rounded-lg bg-indigo-500/10 text-indigo-400 shrink-0">
         <i class="fa-solid fa-scale-balanced text-base"></i>
@@ -98,7 +94,7 @@
         <span>HR Book</span>
       </button>
 
-      <!-- 🌟 NEW: LIST INFO Button (Active Student by Class & Staff Breakdown) -->
+      <!-- LIST INFO Button -->
       <button type="button" onclick="window.openDashListInfoModal && window.openDashListInfoModal('students')"
         class="g-qdate-btn flex items-center gap-1.5 font-bold cursor-pointer"
         style="background: rgba(16, 185, 129, 0.12); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35);"
@@ -110,20 +106,19 @@
 
     <div class="g-toolbar-right">
       <button type="button" id="dash-btn-refresh"
-        onclick="(window.ReportsModule && window.ReportsModule.dashboard) ? window.ReportsModule.dashboard.loadDashboardData(false) : (window.loadDashboardData && window.loadDashboardData(false))"
+        onclick="(window.ReportsModule && window.ReportsModule.dashboard) ? window.ReportsModule.dashboard.loadDashboardData(true) : (window.loadDashboardData && window.loadDashboardData(true))"
         class="g-add-btn">
         <i class="fa-solid fa-rotate" style="font-size: 11px;"></i> Refresh Live Data
       </button>
     </div>
   </div>
 
-  <!-- 💡 ၃။ Main Balanced 2x2 Financial & Demographics Grid (အောက်ခြေ တိတိကျကျ ညီညာစွာ ထားရှိသည်) -->
+  <!-- 💡 ၃။ Main Balanced 2x2 Financial & Demographics Grid -->
   <div class="dash-main-grid">
 
-    <!-- ==================== LEFT COLUMN (DAILY BALANCES + RECEIVABLES) ==================== -->
+    <!-- LEFT COLUMN -->
     <div class="dash-col">
-
-      <!-- [1] Daily Balances (Account vs Cashier) -->
+      <!-- [1] Daily Balances -->
       <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden shrink-0">
         <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
           <h3 class="text-xs font-black uppercase tracking-wider text-sky-400 flex items-center gap-2">
@@ -149,7 +144,7 @@
         </div>
       </div>
 
-      <!-- [2] Receivable Account (ရရန်ကြွေး) — Stretches flush to bottom -->
+      <!-- [2] Receivable Account -->
       <div class="dash-card-stretch bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
         <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between shrink-0">
           <h3 class="text-xs font-black uppercase tracking-wider text-teal-400 flex items-center gap-2">
@@ -172,12 +167,10 @@
         </div>
         <div id="dash-receivables-foot" class="mt-auto shrink-0"></div>
       </div>
-
     </div>
 
-    <!-- ==================== RIGHT COLUMN (PAYABLES + TEACHER & STUDENT INFO) ==================== -->
+    <!-- RIGHT COLUMN -->
     <div class="dash-col">
-
       <!-- [1] Payable (Liabilities) -->
       <div class="bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden shrink-0">
         <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
@@ -202,7 +195,7 @@
         </div>
       </div>
 
-      <!-- [2] Teacher & Student Information (Active Only) — Stretches flush to bottom -->
+      <!-- [2] Teacher & Student Information (Active Only) -->
       <div class="dash-card-stretch bg-[#0c1322] border border-slate-800 rounded-xl shadow-lg overflow-hidden">
         <div class="px-4 py-2.5 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between shrink-0">
           <h3 class="text-xs font-black uppercase tracking-wider text-emerald-400 flex items-center gap-2">
@@ -240,7 +233,6 @@
         </div>
         <div id="dash-demographics-foot" class="mt-auto shrink-0"></div>
       </div>
-
     </div>
 
   </div>
@@ -249,32 +241,29 @@
 
 <!-- 💡 ၄။ HR PAYROLL EXP BOOK MODAL -->
 <div id="dash-hr-modal"
+  onclick="if (event.target === this) this.classList.add('hidden')"
   class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
-  <div
-    class="bg-[#0c1322] border border-purple-500/30 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200"
-    style="box-shadow: 0 25px 50px -12px rgba(168, 85, 247, 0.15);">
-
-    <div class="px-5 py-3.5 bg-[#0e172a] border-b border-slate-800 flex justify-between items-center shrink-0">
+  <div class="dash-modal-dialog is-sm">
+    <div class="dash-modal-head">
       <div class="flex items-center gap-2.5">
-        <div class="p-1.5 rounded-lg bg-purple-500/15 text-purple-400">
+        <div class="dash-modal-icon is-purple">
           <i class="fa-solid fa-hand-holding-dollar text-sm"></i>
         </div>
         <div>
           <h3 class="text-xs font-black text-purple-200 uppercase tracking-wider">HR Payroll Exp Book</h3>
-          <p class="text-[10px] text-slate-400 font-mono">Accrued &amp; Net Balance Summary</p>
+          <p class="text-[11px] text-slate-400 font-mono">Accrued &amp; Net Balance Summary</p>
         </div>
       </div>
-      <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.add('hidden')"
-        class="text-slate-400 hover:text-white transition p-1 cursor-pointer">
+      <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.add('hidden')" class="dash-modal-xbtn">
         <i class="fa-solid fa-xmark text-sm"></i>
       </button>
     </div>
 
-    <div class="p-4 space-y-2">
-      <div class="overflow-x-auto rounded-xl border border-slate-800/90 bg-[#080d1a]">
+    <div class="dash-modal-body">
+      <div class="dash-modal-table-box">
         <table class="w-full text-left border-collapse text-xs">
           <thead>
-            <tr class="bg-slate-900 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+            <tr class="text-slate-400 font-bold uppercase text-[10px]">
               <th class="py-2.5 px-3.5">Category</th>
               <th class="py-2.5 px-3.5 text-right">Amount (MMK)</th>
             </tr>
@@ -287,64 +276,58 @@
       </div>
     </div>
 
-    <div class="px-5 py-2.5 border-t border-slate-800 bg-[#0e172a] flex justify-end">
-      <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.add('hidden')"
-        class="px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 transition cursor-pointer">
+    <div class="dash-modal-foot">
+      <button type="button" onclick="document.getElementById('dash-hr-modal')?.classList.add('hidden')" class="dash-modal-close-btn">
         Close
       </button>
     </div>
   </div>
 </div>
 
-<!-- 💡 ၅။ LIST INFO MODAL (ACTIVE STUDENTS BY CLASS & STAFF FULL/PART TIME BREAKDOWN) -->
+<!-- 💡 ၅။ LIST INFO MODAL (ACTIVE STUDENTS BY CLASS & STAFF BREAKDOWN) -->
 <div id="dash-list-info-modal"
   onclick="if (event.target === this) window.closeDashListInfoModal && window.closeDashListInfoModal()"
   class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
-  <div
-    class="bg-[#0c1322] border border-emerald-500/30 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
+  <div class="dash-modal-dialog">
 
-    <!-- Modal Header -->
-    <div class="px-5 py-3.5 bg-[#0e172a] border-b border-slate-800 flex justify-between items-center shrink-0">
-      <div class="flex items-center gap-2.5">
-        <div class="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-400">
+    <div class="dash-modal-head">
+      <div class="flex items-center gap-3">
+        <div class="dash-modal-icon is-emerald">
           <i class="fa-solid fa-users text-sm"></i>
         </div>
         <div>
-          <h3 class="text-xs font-black text-emerald-200 uppercase tracking-wider">Active Directory List Info</h3>
-          <p id="dash-list-info-subtitle" class="text-[10px] text-slate-400 font-mono">Active Students &amp; Staff Breakdown</p>
+          <h3 class="text-xs font-black text-emerald-300 uppercase tracking-wider">Active Directory List Info</h3>
+          <p id="dash-list-info-subtitle" class="text-[11px] text-slate-400 font-mono mt-0.5">Active Students &amp; Staff Breakdown</p>
         </div>
       </div>
-      <button type="button" onclick="window.closeDashListInfoModal && window.closeDashListInfoModal()"
-        class="text-slate-400 hover:text-white transition p-1 cursor-pointer">
+      <button type="button" onclick="window.closeDashListInfoModal && window.closeDashListInfoModal()" class="dash-modal-xbtn" aria-label="Close">
         <i class="fa-solid fa-xmark text-sm"></i>
       </button>
     </div>
 
-    <!-- Modal Tab Switcher -->
-    <div class="px-5 pt-3 pb-2 bg-[#0a101e] border-b border-slate-800 flex items-center gap-2 shrink-0">
+    <div class="dash-modal-tabs">
       <button type="button" id="dash-listinfo-tab-students"
         onclick="window.switchDashListInfoTab && window.switchDashListInfoTab('students')"
-        class="g-qdate-btn is-active flex items-center gap-1.5">
+        class="dash-modal-tab-btn is-active">
         <i class="fa-solid fa-user-graduate text-xs"></i>
         <span>Students (By Class)</span>
       </button>
       <button type="button" id="dash-listinfo-tab-staff"
         onclick="window.switchDashListInfoTab && window.switchDashListInfoTab('staff')"
-        class="g-qdate-btn flex items-center gap-1.5">
+        class="dash-modal-tab-btn">
         <i class="fa-solid fa-user-tie text-xs"></i>
         <span>Staff (Full Time / Part Time)</span>
       </button>
     </div>
 
-    <!-- Scrollable Modal Body -->
-    <div class="p-4 overflow-y-auto flex-1 space-y-4">
+    <div class="dash-modal-body">
 
       <!-- Panel 1: Active Students By Class -->
-      <div id="dash-listinfo-panel-students" class="space-y-3">
-        <div class="overflow-x-auto rounded-xl border border-slate-800/90 bg-[#080d1a]">
+      <div id="dash-listinfo-panel-students">
+        <div class="dash-modal-table-box">
           <table class="w-full text-left border-collapse text-xs">
             <thead>
-              <tr class="bg-slate-900 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+              <tr class="text-slate-400 font-bold uppercase text-[10px]">
                 <th class="py-2.5 px-3 text-center w-12">No</th>
                 <th class="py-2.5 px-3">Class</th>
                 <th class="py-2.5 px-3 text-right text-amber-300">Boarder</th>
@@ -362,17 +345,16 @@
       </div>
 
       <!-- Panel 2: Active Staff (Full Time & Part Time) -->
-      <div id="dash-listinfo-panel-staff" class="hidden space-y-4">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          <!-- Full Time Staff -->
-          <div class="overflow-x-auto rounded-xl border border-slate-800/90 bg-[#080d1a]">
-            <div class="px-3.5 py-2 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
+      <div id="dash-listinfo-panel-staff" class="hidden">
+        <div class="dash-staff-grid">
+          <div class="dash-modal-table-box">
+            <div class="dash-staff-card-head">
               <span class="text-[11px] font-black text-sky-300 uppercase tracking-wider">1. Full Time Staff</span>
-              <span id="dash-listinfo-ft-badge" class="text-[10px] font-mono font-bold text-sky-400">0</span>
+              <span id="dash-listinfo-ft-badge" class="text-[11px] font-mono font-bold text-sky-400">0 Active</span>
             </div>
             <table class="w-full text-left border-collapse text-xs">
               <thead>
-                <tr class="bg-slate-900 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+                <tr class="text-slate-400 font-bold uppercase text-[10px]">
                   <th class="py-2 px-3">Position</th>
                   <th class="py-2 px-2.5 text-right text-sky-400">Male</th>
                   <th class="py-2 px-2.5 text-right text-pink-400">Female</th>
@@ -384,15 +366,14 @@
             </table>
           </div>
 
-          <!-- Part Time Staff -->
-          <div class="overflow-x-auto rounded-xl border border-slate-800/90 bg-[#080d1a]">
-            <div class="px-3.5 py-2 bg-[#0e172a] border-b border-slate-800 flex items-center justify-between">
+          <div class="dash-modal-table-box">
+            <div class="dash-staff-card-head">
               <span class="text-[11px] font-black text-purple-300 uppercase tracking-wider">2. Part Time Staff</span>
-              <span id="dash-listinfo-pt-badge" class="text-[10px] font-mono font-bold text-purple-400">0</span>
+              <span id="dash-listinfo-pt-badge" class="text-[11px] font-mono font-bold text-purple-400">0 Active</span>
             </div>
             <table class="w-full text-left border-collapse text-xs">
               <thead>
-                <tr class="bg-slate-900 text-slate-400 font-bold uppercase text-[10px] border-b border-slate-800">
+                <tr class="text-slate-400 font-bold uppercase text-[10px]">
                   <th class="py-2 px-3">Position</th>
                   <th class="py-2 px-2.5 text-right text-sky-400">Male</th>
                   <th class="py-2 px-2.5 text-right text-pink-400">Female</th>
@@ -405,18 +386,13 @@
           </div>
         </div>
 
-        <!-- Combined Staff Grand Total Strip -->
-        <div id="dash-listinfo-staff-grand"
-          class="px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
-        </div>
+        <div id="dash-listinfo-staff-grand" class="dash-staff-grand"></div>
       </div>
 
     </div>
 
-    <!-- Modal Footer -->
-    <div class="px-5 py-2.5 border-t border-slate-800 bg-[#0e172a] flex justify-end shrink-0">
-      <button type="button" onclick="window.closeDashListInfoModal && window.closeDashListInfoModal()"
-        class="px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 transition cursor-pointer">
+    <div class="dash-modal-foot">
+      <button type="button" onclick="window.closeDashListInfoModal && window.closeDashListInfoModal()" class="dash-modal-close-btn">
         Close
       </button>
     </div>
