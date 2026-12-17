@@ -145,12 +145,20 @@ Deno.serve(async (request: Request) => {
         body[key] = value;
       }
       if (!action) {
+        let dbAlive = false;
+        try {
+          const ping = await db.prepare("SELECT 1 AS ok").first();
+          dbAlive = Number(ping?.ok) === 1;
+        } catch (_e) {
+          dbAlive = false;
+        }
         return jsonResponse({
-          success: true,
+          success: dbAlive,
           service: "Golden ERP Supabase API",
-          status: "healthy",
+          status: dbAlive ? "healthy" : "degraded",
+          db: dbAlive ? "connected" : "unreachable",
           version: "2.5-pro"
-        }, 200, corsHeaders);
+        }, dbAlive ? 200 : 503, corsHeaders);
       }
     } else {
       try {
