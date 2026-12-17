@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - HR PAYROLL & STAFF DIRECTORY MODULE (POSTGRESQL V2.4 HARDENED)
+ * GOLDEN ERP SYSTEM - HR PAYROLL & STAFF DIRECTORY MODULE (POSTGRESQL V2.5 HARDENED)
  * File: supabase/functions/api/modules/payroll.ts
  */
 
@@ -17,6 +17,8 @@ import {
   recalculateLedgerBalances,
   autoDetectGender
 } from "../core/utils.ts";
+import { resolveCoaForEntry } from "./coa.ts";
+import { rebuildSummaryTables } from "./settings.ts";
 
 class PayrollBusinessError extends Error {
   constructor(message: string) {
@@ -117,7 +119,6 @@ export async function updatePayrollSettings(db: any, _session: any, body: any = 
     const gradeJ = Math.max(0, safeNum(body.gradeJ));
     const gradeK = Math.max(0, safeNum(body.gradeK));
     const gradeL = Math.max(0, safeNum(body.gradeL));
-    // bonusRate is Fixed Bonus Rate (MMK) — do not clamp to 100
     const bonusRate = Math.max(0, safeNum(body.bonusRate, 0));
     const fundRate = Math.max(0, Math.min(100, safeNum(body.fundRate, 0.05)));
 
@@ -166,7 +167,7 @@ export async function getStaffData(db: any, body: any = {}, _session: any = null
     if (forDropdown) {
       const res = await db.prepare(`
         SELECT staff_id, name, staff_idname, position, category, status, resigned_date,
-               total_salary, total_net_amt${isFullTime ? ", unpaid_bonus, unpaid_fund, salary_grade" : ""}
+               total_salary, total_net_amt${isFullTime ? ", bonus, fund, unpaid_bonus, unpaid_fund, salary_grade" : ""}
         FROM ${tableName}
         WHERE LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active'
           AND COALESCE(NULLIF(TRIM(resigned_date), '-'), '') = ''
@@ -177,12 +178,14 @@ export async function getStaffData(db: any, body: any = {}, _session: any = null
         staffId: parseInt(r.staff_id, 10),
         id: parseInt(r.staff_id, 10),
         name: r.name || "",
-        staffIdName: r.staff_idname || `[${isFullTime ? "FID" : "PID"}-${String(r.staff_id).padStart(3, "0")}] ${r.name}`,
+        staffIdName: r.staff_idname || `${isFullTime ? "FID" : "PID"} ${String(r.staff_id).padStart(3, "0")} ${r.name}`,
         position: r.position || "",
         category: r.category || (isFullTime ? "Full Time" : "Part Time"),
         totalSalary: parseFloat(r.total_salary || 0),
         totalNetAmt: parseFloat(r.total_net_amt || 0),
         ...(isFullTime ? {
+          bonus: parseFloat(r.bonus || 0),
+          fund: parseFloat(r.fund || 0),
           unpaidBonus: parseFloat(r.unpaid_bonus || 0),
           unpaidFund: parseFloat(r.unpaid_fund || 0),
           salaryGrade: r.salary_grade || "Non"
@@ -225,38 +228,38 @@ export async function getStaffData(db: any, body: any = {}, _session: any = null
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
 
-    const [rowsRes, countRes, allStatsRes] = await Promise.all([
-      db.prepare(`
-        SELECT * FROM ${tableName}
-        ${whereSql}
-        ORDER BY staff_id ASC
-        LIMIT ? OFFSET ?
-      `).bind(...params, limit, offset).all(),
-      db.prepare(`SELECT COUNT(id) as c FROM ${tableName} ${whereSql}`).bind(...params).first(),
-      db.prepare(`
-        SELECT status, resigned_date, gender, name, staff_idname, total_net_amt
-        FROM ${tableName}
-        ${whereSql}
-      `).bind(...params).all()
-    ]);
+    // Pipelined / Sequential queries prevent socket deadlock (Fixes HTTP 546)
+    let rowsRes: any = null;
+    let statsRes: any = null;
 
-    let activeCount = 0;
-    let totalNetAmt = 0;
-    let maleCount = 0;
-    let femaleCount = 0;
+    const qRows = db.prepare(`
+      SELECT * FROM ${tableName}
+      ${whereSql}
+      ORDER BY staff_id ASC
+      LIMIT ? OFFSET ?
+    `).bind(...params, limit, offset);
 
-    for (const s of (allStatsRes.results || [])) {
-      const cleanResigned = cleanOptionalDate(s.resigned_date);
-      const isInactive = String(s.status || "Active").trim().toLowerCase() === "inactive" || Boolean(cleanResigned);
-      if (isInactive) continue;
+    const qStats = db.prepare(`
+      SELECT
+        COUNT(id) as total_count,
+        COALESCE(SUM(CASE WHEN LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active' AND COALESCE(NULLIF(TRIM(resigned_date), '-'), '') = '' THEN 1 ELSE 0 END), 0) as active_count,
+        COALESCE(SUM(CASE WHEN LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active' AND COALESCE(NULLIF(TRIM(resigned_date), '-'), '') = '' THEN total_net_amt ELSE 0 END), 0) as total_net_amt,
+        COALESCE(SUM(CASE WHEN LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active' AND COALESCE(NULLIF(TRIM(resigned_date), '-'), '') = '' AND (LOWER(TRIM(COALESCE(gender, ''))) IN ('male', 'm', 'ကျား') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'mal%') THEN 1 ELSE 0 END), 0) as male_count,
+        COALESCE(SUM(CASE WHEN LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active' AND COALESCE(NULLIF(TRIM(resigned_date), '-'), '') = '' AND (LOWER(TRIM(COALESCE(gender, ''))) IN ('female', 'f', 'မ') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%') THEN 1 ELSE 0 END), 0) as female_count
+      FROM ${tableName}
+      ${whereSql}
+    `).bind(...params);
 
-      activeCount++;
-      totalNetAmt += parseFloat(s.total_net_amt || 0);
-      if (resolveStaffGender(s.gender, s.name || s.staff_idname) === "Female") femaleCount++;
-      else maleCount++;
+    if (typeof db.batch === "function") {
+      const bRes = await db.batch([qRows, qStats]);
+      rowsRes = bRes[0];
+      statsRes = bRes[1]?.results?.[0] || {};
+    } else {
+      rowsRes = await qRows.all();
+      statsRes = (await qStats.first()) || {};
     }
 
-    const rows = (rowsRes.results || []).map((r: any) => {
+    const rows = (rowsRes?.results || []).map((r: any) => {
       const prefix = isFullTime ? "FID" : "PID";
       const sid = parseInt(r.staff_id, 10);
       const padId = `${prefix}-${String(sid).padStart(3, "0")}`;
@@ -303,14 +306,28 @@ export async function getStaffData(db: any, body: any = {}, _session: any = null
       return baseObj;
     });
 
-    const totalRows = parseInt(countRes?.c || rows.length, 10);
+    const totalRows = parseInt(statsRes.total_count || rows.length, 10);
+    const activeCount = parseInt(statsRes.active_count || 0, 10);
+    const totalNetAmt = Math.round(parseFloat(statsRes.total_net_amt || 0) * 100) / 100;
+    let maleCount = parseInt(statsRes.male_count || 0, 10);
+    let femaleCount = parseInt(statsRes.female_count || 0, 10);
+
+    const unknownGender = Math.max(0, activeCount - maleCount - femaleCount);
+    if (unknownGender > 0) {
+      for (const r of rows) {
+        if (r.status === "Inactive" || r.resignedDate) continue;
+        if (r.gender === "Female") femaleCount++;
+        else maleCount++;
+      }
+    }
+
     return {
       success: true,
       category: isFullTime ? "Full Time" : "Part Time",
       data: rows,
       stats: {
         activeCount,
-        totalNetAmt: Math.round(totalNetAmt * 100) / 100,
+        totalNetAmt,
         maleCount,
         femaleCount
       },
@@ -582,6 +599,7 @@ export async function deleteStaffEntry(db: any, _session: any, body: any = {}) {
   try {
     const isFullTime = String(body.category || "Full Time").toLowerCase().includes("full");
     const tableName = isFullTime ? "staff_fulltime" : "staff_parttime";
+    const prefix = isFullTime ? "FID" : "PID";
 
     const uniqueId = String(body.uniqueId || body.uniqueid || "").trim();
     const rawStaffId = parseInt(body.staffId || body.id, 10);
@@ -598,14 +616,15 @@ export async function deleteStaffEntry(db: any, _session: any, body: any = {}) {
     }
 
     const staffIdStr = String(existing.staff_id);
+    const paddedCode = `${prefix} ${staffIdStr.padStart(3, "0")}`;
     const hasPayrollRows = await db.prepare(
-      `SELECT 1 as ok FROM payroll WHERE TRIM(COALESCE(CAST(staff_id AS TEXT), '')) = ? LIMIT 1`
-    ).bind(staffIdStr).first();
+      `SELECT 1 as ok FROM payroll WHERE TRIM(COALESCE(CAST(staff_id AS TEXT), '')) IN (?, ?) LIMIT 1`
+    ).bind(staffIdStr, paddedCode).first();
 
     if (hasPayrollRows) {
       return {
         success: false,
-        message: "ဖျက်သိမ်းခွင့် မရှိပါ! ဤဝန်ထမ်းအမည်ဖြင့် လစာစာရင်း (Payroll) များ ရှိနေသောကြောင့် စာရင်းမပျက်စေရန် အခြေအနေကို 'Resigned Date' (အလုပ်ထွက်ရက်) ထည့်၍သာ ပြောင်းလဲပေးပါ။"
+        message: "ဖျက်သိမ်းခွင့် မရှိပါ! ဤဝန်ထမ်းအမည်ဖြင့် လစာစာရင်း (Payroll) များ ရှိနေသောကြောင့် စာရင်းမပျက်စေရန် 'Resigned Date' (အလုပ်ထွက်ရက်) ထည့်၍သာ ပြောင်းလဲပေးပါ။"
       };
     }
 
@@ -624,7 +643,11 @@ export async function saveHrPayrollForm(db: any, session: any, body: any = {}) {
 
     const category = String(body.category || "Full Time Salary").trim();
     const subCategory = String(body.subCategory || "General Salary").trim();
-    const staffId = parseInt(body.staffId, 10) || null;
+    const rawStaffIdStr = String(body.staffId || "").trim();
+    const staffNumMatch = rawStaffIdStr.match(/\d+/);
+    const staffIdNum = staffNumMatch ? parseInt(staffNumMatch[0], 10) : null;
+    const staffIdToSave = (!rawStaffIdStr || rawStaffIdStr.toLowerCase() === "normal") ? "Normal" : rawStaffIdStr;
+
     const method = String(body.method || "Bank").trim() || "Bank";
     const debit = safeNum(body.debit, 0);
     const credit = safeNum(body.credit, 0);
@@ -635,6 +658,18 @@ export async function saveHrPayrollForm(db: any, session: any, body: any = {}) {
       return { success: false, message: "Debit သို့မဟုတ် Credit ပမာဏ အနည်းဆုံးတစ်ခု ထည့်သွင်းပေးပါ။" };
     }
 
+    const coaResolved = await resolveCoaForEntry(db, {
+      uniqueId,
+      coaId: body.coaId,
+      accountCode: body.accountCode,
+      accountType: body.accountType,
+      category,
+      subCategory,
+      bookScope: "PAYROLL",
+      debit,
+      credit
+    });
+
     const isBonusPayout = category === "Full Time Bonus";
     const isFundPayout = category === "Full Time Fund";
 
@@ -642,18 +677,18 @@ export async function saveHrPayrollForm(db: any, session: any, body: any = {}) {
     const txResult = await sql.begin(async (tx: any) => {
       await tx`SELECT pg_advisory_xact_lock(hashtext(${`payroll:${fy}`}))`;
 
-      if (staffId && (isBonusPayout || isFundPayout)) {
-        await tx`SELECT pg_advisory_xact_lock(hashtext(${`staff_accrual:${staffId}`}))`;
+      if (staffIdNum && (isBonusPayout || isFundPayout)) {
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${`staff_accrual:${staffIdNum}`}))`;
 
         const staffRows = await tx`
           SELECT staff_id, name, unpaid_bonus, unpaid_fund
           FROM staff_fulltime
-          WHERE staff_id = ${staffId}
+          WHERE staff_id = ${staffIdNum}
           FOR UPDATE
         `;
         const staff = staffRows[0];
         if (!staff) {
-          throw new PayrollBusinessError(`Full Time Staff ID (${staffId}) ရှာမတွေ့ပါ။`);
+          throw new PayrollBusinessError(`Full Time Staff ID (${staffIdNum}) ရှာမတွေ့ပါ။`);
         }
 
         const payoutAmt = credit > 0 ? credit : debit;
@@ -667,7 +702,7 @@ export async function saveHrPayrollForm(db: any, session: any, body: any = {}) {
           await tx`
             UPDATE staff_fulltime
             SET unpaid_bonus = ROUND(GREATEST(0, (unpaid_bonus - ${payoutAmt}))::numeric, 2)
-            WHERE staff_id = ${staffId}
+            WHERE staff_id = ${staffIdNum}
           `;
         } else if (isFundPayout) {
           const curUnpaidFund = parseFloat(staff.unpaid_fund || 0);
@@ -679,7 +714,7 @@ export async function saveHrPayrollForm(db: any, session: any, body: any = {}) {
           await tx`
             UPDATE staff_fulltime
             SET unpaid_fund = ROUND(GREATEST(0, (unpaid_fund - ${payoutAmt}))::numeric, 2)
-            WHERE staff_id = ${staffId}
+            WHERE staff_id = ${staffIdNum}
           `;
         }
       }
@@ -700,18 +735,19 @@ export async function saveHrPayrollForm(db: any, session: any, body: any = {}) {
       }
 
       const createdByName = session?.name || "HR Admin";
-      const desc = body.description || `${category} Payout - Staff ID: ${staffId || "-"}`;
+      const desc = body.description || `${category} Payout - Staff ID: ${staffIdToSave}`;
 
       await tx`
         INSERT INTO payroll (
           no, date, category, sub_category, staff_id, description, method,
           debit, credit, balances, unpaid_bonus, unpaid_fund, transfer,
-          vr_no, my, fy, book_name, account_code, account_type, created_by, uniqueid
+          vr_no, my, fy, book_name, coa_id, account_code, account_type, created_by, uniqueid
         ) VALUES (
-          ${noSal}, ${entryDate}, ${category}, ${subCategory}, ${staffId}, ${desc}, ${method},
+          ${noSal}, ${entryDate}, ${category}, ${subCategory}, ${staffIdToSave}, ${desc}, ${method},
           ${debit}, ${credit}, 0, ${safeNum(body.unpaidBonus, 0)}, ${safeNum(body.unpaidFund, 0)}, ${transfer},
-          ${vrSal}, ${my}, ${fy}, 'HR Payroll Exp Book', ${body.accountCode || ""},
-          ${body.accountType || "EXPENSE"}, ${createdByName}, ${uniqueId}
+          ${vrSal}, ${my}, ${fy}, 'HR Payroll Exp Book', ${coaResolved.coaId},
+          ${coaResolved.accountCode || body.accountCode || ""},
+          ${coaResolved.accountType || body.accountType || "EXPENSE"}, ${createdByName}, ${uniqueId}
         )
       `;
 
@@ -719,6 +755,7 @@ export async function saveHrPayrollForm(db: any, session: any, body: any = {}) {
     });
 
     await recalculateLedgerBalances(db, "payroll", fy, entryDate, { fromNo: txResult.noSal });
+    await rebuildSummaryTables(db, ["payroll"]);
 
     return {
       success: true,
