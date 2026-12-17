@@ -1,6 +1,6 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD, FINANCIAL STATEMENTS & TRIAL BALANCE (V2.6 PRO)
+ * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD, FINANCIAL STATEMENTS & TRIAL BALANCE (V2.7 PRO)
  * File: frontend/js/modules/reports.js
  * ==============================================================================
  */
@@ -14,6 +14,12 @@
   const fmt = (v) => (typeof Utils.formatMoney === 'function' ? Utils.formatMoney(num(v), 0) : num(v).toLocaleString('en-US'));
   const getTodayMMT = () => (typeof Utils.getMMTDateString === 'function' ? Utils.getMMTDateString() : new Date().toISOString().slice(0, 10));
 
+  const CLASS_ORDER = [
+    'Pre School', 'KG Student',
+    'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6',
+    'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'
+  ];
+
   let activeReportSubTab = 'financial'; // 'financial' | 'trial-balance' | 'in-detail' | 'in-rep'
   let cachedTbData = null;
   let cachedFinancialData = null;
@@ -21,6 +27,7 @@
   let cachedInRepData = null;
   let dashQuickMode = 'all';
   let cachedDashListInfo = { demo: {}, listInfo: {}, fy: '' };
+  let isFallbackLoading = false;
 
   // ==============================================================================
   // 0. HOME EXECUTIVE DASHBOARD CONTROLLER (FOR views/dashboard.html)
@@ -111,7 +118,7 @@
         throw new Error(res?.message || 'Dashboard ဒေတာ ရယူ၍ မရပါ။');
       }
 
-      renderDashboardPayload(res);
+      renderDashboardPayload(res, fy);
     } catch (err) {
       console.error('[Dashboard] load error:', err);
       const errRow = (cols) => `<tr><td colspan="${cols}" class="py-4 text-center text-rose-400 text-xs">${esc(err.message)}</td></tr>`;
@@ -126,7 +133,47 @@
     }
   }
 
-  function renderDashboardPayload(res) {
+  function renderDemographicsCard(demo = {}) {
+    const ft = demo.fullTimeStaff || {};
+    const pt = demo.partTimeStaff || {};
+    const stu = demo.students || {};
+
+    const demoRows = [
+      { label: '1. Full Time Teachers', male: num(ft.male), female: num(ft.female), total: num(ft.total) },
+      { label: '2. Part Time Teachers', male: num(pt.male), female: num(pt.female), total: num(pt.total) },
+      { label: '3. Students',           male: num(stu.male), female: num(stu.female), total: num(stu.total) }
+    ];
+
+    const demoBody = document.getElementById('dash-demographics-body');
+    const demoFoot = document.getElementById('dash-demographics-foot');
+
+    if (demoBody) {
+      demoBody.innerHTML = demoRows.map((r) => `
+        <tr class="hover:bg-slate-800/30">
+          <td class="py-2 px-3 font-semibold text-slate-200 truncate">${esc(r.label)}</td>
+          <td class="py-2 px-3 text-right font-mono text-sky-400 font-bold">${r.male.toLocaleString('en-US')}</td>
+          <td class="py-2 px-3 text-right font-mono text-pink-400 font-bold">${r.female.toLocaleString('en-US')}</td>
+          <td class="py-2 px-3 text-right font-mono text-emerald-400 font-bold">${r.total.toLocaleString('en-US')}</td>
+        </tr>
+      `).join('');
+    }
+
+    if (demoFoot) {
+      const totM = demoRows.reduce((s, r) => s + r.male, 0);
+      const totF = demoRows.reduce((s, r) => s + r.female, 0);
+      const totAll = demoRows.reduce((s, r) => s + r.total, 0);
+      demoFoot.innerHTML = `
+        <div class="dash-pinned-total-row dash-demo-grid-row">
+          <span class="text-white font-black">TOTAL</span>
+          <span class="text-right font-mono font-black text-sky-400">${totM.toLocaleString('en-US')}</span>
+          <span class="text-right font-mono font-black text-pink-400">${totF.toLocaleString('en-US')}</span>
+          <span class="text-right font-mono font-black text-emerald-400">${totAll.toLocaleString('en-US')}</span>
+        </div>
+      `;
+    }
+  }
+
+  function renderDashboardPayload(res, requestedFy = '') {
     const st = res.stats || res.kpis || res.data || {};
     const totalBal = num(st.cashAndBank ?? st.totalCashAndBank ?? st.totalBalance);
     const rev = num(st.totalRevenue ?? st.revenue ?? st.operatingRevenue);
@@ -256,57 +303,158 @@
     // 5. Teacher & Student Information (Active Only) + Cache List Info
     const demo = res.demographics || res.data?.demographics || {};
     const listInfo = res.listInfo || res.data?.listInfo || {};
-    cachedDashListInfo = {
-      demo,
-      listInfo,
-      fy: listInfo.fy || res.fy || ''
-    };
+    const activeFy = listInfo.fy || res.fy || requestedFy || '';
 
-    const ft = demo.fullTimeStaff || {};
-    const pt = demo.partTimeStaff || {};
-    const stu = demo.students || {};
+    cachedDashListInfo = { demo, listInfo, fy: activeFy };
+    renderDemographicsCard(demo);
 
-    const demoRows = [
-      { label: '1. Full Time Teachers', male: num(ft.male), female: num(ft.female), total: num(ft.total) },
-      { label: '2. Part Time Teachers', male: num(pt.male), female: num(pt.female), total: num(pt.total) },
-      { label: '3. Students',           male: num(stu.male), female: num(stu.female), total: num(stu.total) }
-    ];
-
-    const demoBody = document.getElementById('dash-demographics-body');
-    const demoFoot = document.getElementById('dash-demographics-foot');
-
-    if (demoBody) {
-      demoBody.innerHTML = demoRows.map((r) => `
-        <tr class="hover:bg-slate-800/30">
-          <td class="py-2 px-3 font-semibold text-slate-200 truncate">${esc(r.label)}</td>
-          <td class="py-2 px-3 text-right font-mono text-sky-400 font-bold">${r.male.toLocaleString('en-US')}</td>
-          <td class="py-2 px-3 text-right font-mono text-pink-400 font-bold">${r.female.toLocaleString('en-US')}</td>
-          <td class="py-2 px-3 text-right font-mono text-emerald-400 font-bold">${r.total.toLocaleString('en-US')}</td>
-        </tr>
-      `).join('');
-    }
-
-    if (demoFoot) {
-      const totM = demoRows.reduce((s, r) => s + r.male, 0);
-      const totF = demoRows.reduce((s, r) => s + r.female, 0);
-      const totAll = demoRows.reduce((s, r) => s + r.total, 0);
-      demoFoot.innerHTML = `
-        <div class="dash-pinned-total-row dash-demo-grid-row">
-          <span class="text-white font-black">TOTAL</span>
-          <span class="text-right font-mono font-black text-sky-400">${totM.toLocaleString('en-US')}</span>
-          <span class="text-right font-mono font-black text-pink-400">${totF.toLocaleString('en-US')}</span>
-          <span class="text-right font-mono font-black text-emerald-400">${totAll.toLocaleString('en-US')}</span>
-        </div>
-      `;
+    // If backend hasn't been deployed with listInfo yet (or returned empty), hydrate live from directory endpoints
+    const hasStuClass = Array.isArray(listInfo.studentsByClass) && listInfo.studentsByClass.length > 0;
+    const hasStaffPos = (Array.isArray(listInfo.staffFullTime) && listInfo.staffFullTime.length > 0) ||
+                        (Array.isArray(listInfo.staffPartTime) && listInfo.staffPartTime.length > 0);
+    if (!hasStuClass || !hasStaffPos) {
+      hydrateDirectoryFallback(activeFy);
     }
   }
 
-  function openDashListInfoModal(defaultTab = 'students') {
+  function resolveGenderFrontend(rawGender, rawName) {
+    const cleanName = String(rawName || '').replace(/^\[.*?\]\s*/, '').trim();
+    const autoGen = typeof Utils.autoDetectGender === 'function' ? Utils.autoDetectGender(cleanName) : 'Male';
+    const g = String(rawGender || '').trim().toLowerCase();
+    if (!g || g === 'non') return autoGen;
+    if (g === 'female' || g === 'f' || g === 'မ' || g.startsWith('fem')) return 'Female';
+    if (g === 'male' || g === 'm' || g === 'ကျား' || g.startsWith('mal')) {
+      return autoGen === 'Female' ? 'Female' : 'Male';
+    }
+    return autoGen;
+  }
+
+  async function hydrateDirectoryFallback(fyVal = '') {
+    if (isFallbackLoading) return;
+    isFallbackLoading = true;
+
+    const cleanFy = String(fyVal || (Utils.getCurrentAcademicYear ? Utils.getCurrentAcademicYear() : '2026-2027')).replace(/^FY\s*/i, '').trim();
+
+    try {
+      const [stuRes, ftRes, ptRes] = await Promise.allSettled([
+        window.callApi('getStudentData', { page: 1, limit: 1000, fy: cleanFy === 'all' ? '' : cleanFy, forceRefresh: true }, 'GET'),
+        window.callApi('getStaffData', { category: 'Full Time', page: 1, limit: 500, forceRefresh: true }, 'GET'),
+        window.callApi('getStaffData', { category: 'Part Time', page: 1, limit: 500, forceRefresh: true }, 'GET')
+      ]);
+
+      const stuRows = (stuRes.status === 'fulfilled' && stuRes.value?.success && Array.isArray(stuRes.value.data))
+        ? stuRes.value.data : [];
+      const ftRows = (ftRes.status === 'fulfilled' && ftRes.value?.success && Array.isArray(ftRes.value.data))
+        ? ftRes.value.data : [];
+      const ptRows = (ptRes.status === 'fulfilled' && ptRes.value?.success && Array.isArray(ptRes.value.data))
+        ? ptRes.value.data : [];
+
+      // Active Students by Class
+      let stuTotal = 0, stuMale = 0, stuFemale = 0, bCnt = 0, sCnt = 0, dCnt = 0;
+      const clsMap = new Map();
+
+      stuRows.forEach((r) => {
+        const st = String(r.status || 'Active').trim().toLowerCase();
+        const td = String(r.transfer_date || r.transferDate || '').trim();
+        if (st === 'inactive' || td) return;
+
+        stuTotal++;
+        const gen = resolveGenderFrontend(r.gender, r.name || r.fyid_name);
+        if (gen === 'Female') stuFemale++; else stuMale++;
+
+        const catLow = String(r.category || '').toLowerCase();
+        const isSemi = catLow.includes('semi');
+        const isBoarder = !isSemi && catLow.includes('boarder');
+        if (isSemi) sCnt++; else if (isBoarder) bCnt++; else dCnt++;
+
+        const cls = String(r.class || 'Unassigned').trim() || 'Unassigned';
+        if (!clsMap.has(cls)) {
+          clsMap.set(cls, { className: cls, boarder: 0, semiBoarder: 0, dayStudent: 0, male: 0, female: 0, total: 0 });
+        }
+        const c = clsMap.get(cls);
+        c.total++;
+        if (gen === 'Female') c.female++; else c.male++;
+        if (isSemi) c.semiBoarder++; else if (isBoarder) c.boarder++; else c.dayStudent++;
+      });
+
+      const studentsByClass = Array.from(clsMap.values()).sort((a, b) => {
+        const ia = CLASS_ORDER.indexOf(a.className);
+        const ib = CLASS_ORDER.indexOf(b.className);
+        if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+        return a.className.localeCompare(b.className);
+      });
+
+      const aggStaff = (rows) => {
+        let total = 0, male = 0, female = 0;
+        const posMap = new Map();
+        rows.forEach((r) => {
+          const st = String(r.status || 'Active').trim().toLowerCase();
+          const rd = String(r.resigned_date || r.resignedDate || '').trim();
+          if (st === 'inactive' || rd) return;
+
+          total++;
+          const gen = resolveGenderFrontend(r.gender, r.name || r.staff_idname || r.staffIdName);
+          if (gen === 'Female') female++; else male++;
+
+          const pos = String(r.position || 'Unassigned').trim() || 'Unassigned';
+          if (!posMap.has(pos)) posMap.set(pos, { position: pos, male: 0, female: 0, total: 0 });
+          const p = posMap.get(pos);
+          p.total++;
+          if (gen === 'Female') p.female++; else p.male++;
+        });
+        const byPosition = Array.from(posMap.values()).sort((a, b) => (b.total - a.total) || a.position.localeCompare(b.position));
+        return { total, male, female, byPosition };
+      };
+
+      const ftAgg = aggStaff(ftRows);
+      const ptAgg = aggStaff(ptRows);
+
+      const newDemo = {
+        students: { male: stuMale, female: stuFemale, total: stuTotal, boarder: bCnt, semiBoarder: sCnt, dayStudent: dCnt },
+        fullTimeStaff: { male: ftAgg.male, female: ftAgg.female, total: ftAgg.total },
+        partTimeStaff: { male: ptAgg.male, female: ptAgg.female, total: ptAgg.total },
+        totalActive: stuTotal + ftAgg.total + ptAgg.total,
+        totalMale: stuMale + ftAgg.male + ptAgg.male,
+        totalFemale: stuFemale + ftAgg.female + ptAgg.female
+      };
+
+      const newListInfo = {
+        fy: cleanFy,
+        studentsByClass,
+        staffFullTime: ftAgg.byPosition,
+        staffPartTime: ptAgg.byPosition
+      };
+
+      cachedDashListInfo = { demo: newDemo, listInfo: newListInfo, fy: cleanFy };
+      renderDemographicsCard(newDemo);
+
+      const modal = document.getElementById('dash-list-info-modal');
+      if (modal && !modal.classList.contains('hidden')) {
+        renderDashListInfoModal();
+      }
+    } catch (err) {
+      console.warn('[Dashboard Fallback] Directory load warning:', err.message);
+    } finally {
+      isFallbackLoading = false;
+    }
+  }
+
+  async function openDashListInfoModal(defaultTab = 'students') {
     const modal = document.getElementById('dash-list-info-modal');
     if (!modal) return;
+
     renderDashListInfoModal();
     switchDashListInfoTab(defaultTab);
     modal.classList.remove('hidden');
+
+    const li = cachedDashListInfo?.listInfo || {};
+    const hasData = (Array.isArray(li.studentsByClass) && li.studentsByClass.length > 0) ||
+                    (Array.isArray(li.staffFullTime) && li.staffFullTime.length > 0) ||
+                    (Array.isArray(li.staffPartTime) && li.staffPartTime.length > 0);
+    if (!hasData) {
+      const fySel = document.getElementById('dash-fy-filter');
+      await hydrateDirectoryFallback(fySel ? fySel.value : cachedDashListInfo.fy);
+    }
   }
 
   function closeDashListInfoModal() {
