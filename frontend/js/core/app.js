@@ -1,6 +1,6 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - MAIN SPA ROUTER & APPLICATION SHELL CONTROLLER (V2.3 HARDENED)
+ * GOLDEN ERP SYSTEM - MAIN SPA ROUTER & APPLICATION SHELL CONTROLLER (V2.4 HARDENED)
  * File: js/core/app.js (Location: frontend/js/core/app.js)
  * ==============================================================================
  */
@@ -433,8 +433,24 @@
   }
 
   // ============================================================================
-  // 4. GLOBAL CLICK DELEGATION (REFRESH ANIMATION & POPOVER AUTO-CLOSE)
+  // 4. GLOBAL KEYBOARD (ESC MODAL CLOSE) & CLICK DELEGATION
   // ============================================================================
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+
+    // Close date popovers first
+    document.querySelectorAll('.g-date-popover').forEach(pop => {
+      pop.style.display = 'none';
+    });
+
+    // Close topmost open modal cleanly on Windows/Laptop keyboards
+    const openModals = Array.from(document.querySelectorAll('div[id$="-modal"]:not(.hidden)'));
+    if (openModals.length > 0) {
+      const topModal = openModals[openModals.length - 1];
+      topModal.classList.add('hidden');
+    }
+  });
 
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.g-qdate-group')) {
