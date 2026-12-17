@@ -1,6 +1,6 @@
 /**
  * ==============================================================================
- * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD, FINANCIAL STATEMENTS & TRIAL BALANCE (V2.4 PRO)
+ * GOLDEN ERP SYSTEM - EXECUTIVE DASHBOARD, FINANCIAL STATEMENTS & TRIAL BALANCE (V2.6 PRO)
  * File: frontend/js/modules/reports.js
  * ==============================================================================
  */
@@ -20,6 +20,7 @@
   let cachedInDetailData = null;
   let cachedInRepData = null;
   let dashQuickMode = 'all';
+  let cachedDashListInfo = { demo: {}, listInfo: {}, fy: '' };
 
   // ==============================================================================
   // 0. HOME EXECUTIVE DASHBOARD CONTROLLER (FOR views/dashboard.html)
@@ -117,9 +118,11 @@
       const b1 = document.getElementById('dash-daily-balances-body');
       const b2 = document.getElementById('dash-receivables-body');
       const b3 = document.getElementById('dash-payables-body');
+      const b4 = document.getElementById('dash-demographics-body');
       if (b1) b1.innerHTML = errRow(4);
       if (b2) b2.innerHTML = errRow(2);
       if (b3) b3.innerHTML = errRow(2);
+      if (b4) b4.innerHTML = errRow(4);
     }
   }
 
@@ -178,7 +181,7 @@
       `;
     }
 
-    // 2. Receivables Table
+    // 2. Receivables Table (Pinned Bottom Total Bar)
     const recBody = document.getElementById('dash-receivables-body');
     const recFoot = document.getElementById('dash-receivables-foot');
     const recRows = Array.isArray(res.receivables) ? res.receivables : [];
@@ -195,10 +198,10 @@
     if (recFoot) {
       const tRec = recRows.reduce((s, r) => s + num(r.amount), 0);
       recFoot.innerHTML = `
-        <tr class="bg-slate-900/90 font-black border-t border-slate-700 text-xs">
-          <td class="py-2 px-3 text-white">TOTAL RECEIVABLE</td>
-          <td class="py-2 px-3 text-right font-mono text-teal-400">${fmt(tRec)}</td>
-        </tr>
+        <div class="dash-pinned-total-row">
+          <span class="text-white font-black">TOTAL RECEIVABLE</span>
+          <span class="font-mono font-black text-teal-400">${fmt(tRec)}</span>
+        </div>
       `;
     }
 
@@ -247,6 +250,178 @@
           <td class="py-2 px-3.5 text-white">TOTAL HR PAYROLL</td>
           <td class="py-2 px-3.5 text-right font-mono text-purple-300">${fmt(tHr)}</td>
         </tr>
+      `;
+    }
+
+    // 5. Teacher & Student Information (Active Only) + Cache List Info
+    const demo = res.demographics || res.data?.demographics || {};
+    const listInfo = res.listInfo || res.data?.listInfo || {};
+    cachedDashListInfo = {
+      demo,
+      listInfo,
+      fy: listInfo.fy || res.fy || ''
+    };
+
+    const ft = demo.fullTimeStaff || {};
+    const pt = demo.partTimeStaff || {};
+    const stu = demo.students || {};
+
+    const demoRows = [
+      { label: '1. Full Time Teachers', male: num(ft.male), female: num(ft.female), total: num(ft.total) },
+      { label: '2. Part Time Teachers', male: num(pt.male), female: num(pt.female), total: num(pt.total) },
+      { label: '3. Students',           male: num(stu.male), female: num(stu.female), total: num(stu.total) }
+    ];
+
+    const demoBody = document.getElementById('dash-demographics-body');
+    const demoFoot = document.getElementById('dash-demographics-foot');
+
+    if (demoBody) {
+      demoBody.innerHTML = demoRows.map((r) => `
+        <tr class="hover:bg-slate-800/30">
+          <td class="py-2 px-3 font-semibold text-slate-200 truncate">${esc(r.label)}</td>
+          <td class="py-2 px-3 text-right font-mono text-sky-400 font-bold">${r.male.toLocaleString('en-US')}</td>
+          <td class="py-2 px-3 text-right font-mono text-pink-400 font-bold">${r.female.toLocaleString('en-US')}</td>
+          <td class="py-2 px-3 text-right font-mono text-emerald-400 font-bold">${r.total.toLocaleString('en-US')}</td>
+        </tr>
+      `).join('');
+    }
+
+    if (demoFoot) {
+      const totM = demoRows.reduce((s, r) => s + r.male, 0);
+      const totF = demoRows.reduce((s, r) => s + r.female, 0);
+      const totAll = demoRows.reduce((s, r) => s + r.total, 0);
+      demoFoot.innerHTML = `
+        <div class="dash-pinned-total-row dash-demo-grid-row">
+          <span class="text-white font-black">TOTAL</span>
+          <span class="text-right font-mono font-black text-sky-400">${totM.toLocaleString('en-US')}</span>
+          <span class="text-right font-mono font-black text-pink-400">${totF.toLocaleString('en-US')}</span>
+          <span class="text-right font-mono font-black text-emerald-400">${totAll.toLocaleString('en-US')}</span>
+        </div>
+      `;
+    }
+  }
+
+  function openDashListInfoModal(defaultTab = 'students') {
+    const modal = document.getElementById('dash-list-info-modal');
+    if (!modal) return;
+    renderDashListInfoModal();
+    switchDashListInfoTab(defaultTab);
+    modal.classList.remove('hidden');
+  }
+
+  function closeDashListInfoModal() {
+    document.getElementById('dash-list-info-modal')?.classList.add('hidden');
+  }
+
+  function switchDashListInfoTab(tab = 'students') {
+    const isStu = tab !== 'staff';
+    document.getElementById('dash-listinfo-tab-students')?.classList.toggle('is-active', isStu);
+    document.getElementById('dash-listinfo-tab-staff')?.classList.toggle('is-active', !isStu);
+    document.getElementById('dash-listinfo-panel-students')?.classList.toggle('hidden', !isStu);
+    document.getElementById('dash-listinfo-panel-staff')?.classList.toggle('hidden', isStu);
+  }
+
+  function renderDashListInfoModal() {
+    const { listInfo, fy } = cachedDashListInfo || {};
+    const subEl = document.getElementById('dash-list-info-subtitle');
+    if (subEl) {
+      const fyTxt = fy && fy !== 'all' ? `FY ${fy}` : 'Current Academic Year';
+      subEl.textContent = `${fyTxt} • Active Students (By Class) & Active Staff Breakdown`;
+    }
+
+    // 1. Students By Class
+    const stuRows = Array.isArray(listInfo?.studentsByClass) ? listInfo.studentsByClass : [];
+    const stuBody = document.getElementById('dash-listinfo-students-body');
+    const stuFoot = document.getElementById('dash-listinfo-students-foot');
+
+    if (stuBody) {
+      stuBody.innerHTML = stuRows.length === 0
+        ? '<tr><td colspan="8" class="py-6 text-center text-slate-500 text-xs">Active Student စာရင်း မရှိသေးပါ။</td></tr>'
+        : stuRows.map((r, i) => `
+            <tr class="hover:bg-slate-800/30">
+              <td class="py-2 px-3 text-center font-mono text-slate-500">${i + 1}</td>
+              <td class="py-2 px-3 font-bold text-slate-100">${esc(r.className)}</td>
+              <td class="py-2 px-3 text-right font-mono text-amber-300">${num(r.boarder).toLocaleString('en-US')}</td>
+              <td class="py-2 px-3 text-right font-mono text-teal-300">${num(r.semiBoarder).toLocaleString('en-US')}</td>
+              <td class="py-2 px-3 text-right font-mono text-indigo-300">${num(r.dayStudent).toLocaleString('en-US')}</td>
+              <td class="py-2 px-3 text-right font-mono text-sky-400 font-bold">${num(r.male).toLocaleString('en-US')}</td>
+              <td class="py-2 px-3 text-right font-mono text-pink-400 font-bold">${num(r.female).toLocaleString('en-US')}</td>
+              <td class="py-2 px-3 text-right font-mono text-emerald-400 font-black">${num(r.total).toLocaleString('en-US')}</td>
+            </tr>
+          `).join('');
+    }
+
+    if (stuFoot) {
+      const sumB = stuRows.reduce((s, r) => s + num(r.boarder), 0);
+      const sumS = stuRows.reduce((s, r) => s + num(r.semiBoarder), 0);
+      const sumD = stuRows.reduce((s, r) => s + num(r.dayStudent), 0);
+      const sumM = stuRows.reduce((s, r) => s + num(r.male), 0);
+      const sumF = stuRows.reduce((s, r) => s + num(r.female), 0);
+      const sumT = stuRows.reduce((s, r) => s + num(r.total), 0);
+      stuFoot.innerHTML = `
+        <tr class="bg-slate-900/95 font-black border-t border-slate-700 text-xs">
+          <td colspan="2" class="py-2.5 px-3 text-white">TOTAL ACTIVE STUDENTS</td>
+          <td class="py-2.5 px-3 text-right font-mono text-amber-300">${sumB.toLocaleString('en-US')}</td>
+          <td class="py-2.5 px-3 text-right font-mono text-teal-300">${sumS.toLocaleString('en-US')}</td>
+          <td class="py-2.5 px-3 text-right font-mono text-indigo-300">${sumD.toLocaleString('en-US')}</td>
+          <td class="py-2.5 px-3 text-right font-mono text-sky-400">${sumM.toLocaleString('en-US')}</td>
+          <td class="py-2.5 px-3 text-right font-mono text-pink-400">${sumF.toLocaleString('en-US')}</td>
+          <td class="py-2.5 px-3 text-right font-mono text-emerald-400">${sumT.toLocaleString('en-US')}</td>
+        </tr>
+      `;
+    }
+
+    // 2. Staff Breakdown (Full Time & Part Time)
+    const renderStaffMiniTable = (rows, bodyId, footId, badgeId) => {
+      const bEl = document.getElementById(bodyId);
+      const fEl = document.getElementById(footId);
+      const badgeEl = document.getElementById(badgeId);
+      const list = Array.isArray(rows) ? rows : [];
+      const tM = list.reduce((s, r) => s + num(r.male), 0);
+      const tF = list.reduce((s, r) => s + num(r.female), 0);
+      const tAll = list.reduce((s, r) => s + num(r.total), 0);
+
+      if (badgeEl) badgeEl.textContent = `${tAll.toLocaleString('en-US')} Active`;
+      if (bEl) {
+        bEl.innerHTML = list.length === 0
+          ? '<tr><td colspan="4" class="py-4 text-center text-slate-500 text-xs">Active Staff စာရင်း မရှိပါ။</td></tr>'
+          : list.map((r) => `
+              <tr class="hover:bg-slate-800/30">
+                <td class="py-2 px-3 font-semibold text-slate-200">${esc(r.position)}</td>
+                <td class="py-2 px-2.5 text-right font-mono text-sky-400">${num(r.male).toLocaleString('en-US')}</td>
+                <td class="py-2 px-2.5 text-right font-mono text-pink-400">${num(r.female).toLocaleString('en-US')}</td>
+                <td class="py-2 px-3 text-right font-mono text-emerald-400 font-bold">${num(r.total).toLocaleString('en-US')}</td>
+              </tr>
+            `).join('');
+      }
+      if (fEl) {
+        fEl.innerHTML = `
+          <tr class="bg-slate-900/95 font-black border-t border-slate-700 text-xs">
+            <td class="py-2 px-3 text-white">SUBTOTAL</td>
+            <td class="py-2 px-2.5 text-right font-mono text-sky-400">${tM.toLocaleString('en-US')}</td>
+            <td class="py-2 px-2.5 text-right font-mono text-pink-400">${tF.toLocaleString('en-US')}</td>
+            <td class="py-2 px-3 text-right font-mono text-emerald-400">${tAll.toLocaleString('en-US')}</td>
+          </tr>
+        `;
+      }
+      return { tM, tF, tAll };
+    };
+
+    const ftTotals = renderStaffMiniTable(listInfo?.staffFullTime, 'dash-listinfo-ft-body', 'dash-listinfo-ft-foot', 'dash-listinfo-ft-badge');
+    const ptTotals = renderStaffMiniTable(listInfo?.staffPartTime, 'dash-listinfo-pt-body', 'dash-listinfo-pt-foot', 'dash-listinfo-pt-badge');
+
+    const grandEl = document.getElementById('dash-listinfo-staff-grand');
+    if (grandEl) {
+      const gM = ftTotals.tM + ptTotals.tM;
+      const gF = ftTotals.tF + ptTotals.tF;
+      const gAll = ftTotals.tAll + ptTotals.tAll;
+      grandEl.innerHTML = `
+        <span class="font-black text-white uppercase tracking-wider">Total Active Staff (Full Time + Part Time)</span>
+        <div class="flex items-center gap-4 font-mono font-black">
+          <span class="text-sky-400">Male: ${gM.toLocaleString('en-US')}</span>
+          <span class="text-pink-400">Female: ${gF.toLocaleString('en-US')}</span>
+          <span class="text-emerald-400">Total: ${gAll.toLocaleString('en-US')}</span>
+        </div>
       `;
     }
   }
@@ -693,6 +868,9 @@
   window.toggleCustomDatePopoverDashboard = toggleCustomDatePopoverDashboard;
   window.onCustomDateChangeDashboard = onCustomDateChangeDashboard;
   window.clearDateFilterDashboard = clearDateFilterDashboard;
+  window.openDashListInfoModal = openDashListInfoModal;
+  window.closeDashListInfoModal = closeDashListInfoModal;
+  window.switchDashListInfoTab = switchDashListInfoTab;
 
   window.initReportsView = initReportsView;
   window.showReportPanel = showReportPanel;
