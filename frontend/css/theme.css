@@ -1,21 +1,25 @@
 /* ==============================================================================
- * GOLDEN ERP SYSTEM - UNIFIED DESIGN SYSTEM & THEME STYLESHEET (V2.5 HARDENED)
+ * GOLDEN ERP SYSTEM - UNIFIED DESIGN SYSTEM & THEME STYLESHEET (V2.8 PRO)
  * File: css/theme.css (Location: frontend/css/theme.css)
  *
- * 💡 Single Source of Truth: 
- *   1. Anti-Shake Viewport & Scrollbar Stability (`scrollbar-gutter: stable`)
+ * 💡 Single Source of Truth:
+ *   1. Anti-Shake Viewport, Windows Laptop Visible Scrollbars & Compatibility
  *   2. Unified Page Shell, 4-Column KPI Grid, Single-Line Toolbar & Sub-Tabs Bar
  *   3. Crisp Bordered Action Buttons (`.g-act-btn`) across all pages
- *   4. Global Unified Compact Table Spacing (Controlled from :root)
- *   5. Enterprise Modal Scrollable Form + Sticky Footer Action Buttons
+ *   4. Global Unified Compact Table Spacing
+ *   5. Bulletproof Enterprise Modal (Scrollable Body + Sticky Footer + Option A COA Bar)
  *   6. Dynamic COA Borderless Typography & Dual-Mode Smart Print Engine
  *   10. System Settings 6-Tab Bar, 3-Column Export Cards & Data Import/Delete UI
+ *   11. International Minimalist Login Box & Password Eye Toggle
+ *   12. Dashboard Balanced 2x2 Equal-Height Grid & Pinned Total Bars
+ *   13. Dashboard Modals (HR Book & Active Directory List Info)
+ *   14. Low-Resolution / Older Windows Laptop Compact & Performance Mode
  * ============================================================================== */
 
 :root {
   color-scheme: dark;
 
-  /* 🎯 1. Global Page Layout Geometry (တစ်နေရာတည်းမှ ညှိရန်) */
+  /* 🎯 1. Global Page Layout Geometry */
   --page-max-width: 1920px;
   --page-section-gap: 10px;
   --kpi-height: 80px;
@@ -23,7 +27,7 @@
   --toolbar-min-height: 52px;
   --subtab-btn-height: 34px;
 
-  /* 🎯 2. Global Unified Compact Table Spacing (တစ်နေရာတည်းမှ ညှိရန်) */
+  /* 🎯 2. Global Unified Compact Table Spacing */
   --tbl-th-py: 8px;
   --tbl-th-px: 12px;
   --tbl-td-py: 7px;
@@ -34,7 +38,7 @@
 }
 
 /* ==============================================================================
- * 1. BASE THEME, ANTI-SHAKE VIEWPORT, AUTH GUARDS & SCROLLBARS
+ * 1. BASE THEME, ANTI-SHAKE VIEWPORT, AUTH GUARDS & WINDOWS-FRIENDLY SCROLLBARS
  * ============================================================================== */
 
 html.is-authed #login-overlay { display: none; }
@@ -44,12 +48,25 @@ html.not-authed #erp-workspace { display: none; }
 
 html, body {
   height: 100vh !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
   overflow: hidden !important;
+}
+
+#erp-workspace {
+  min-height: 0 !important;
+  min-width: 0 !important;
+}
+
+#erp-workspace > div.flex-1 {
+  min-width: 0 !important;
+  min-height: 0 !important;
 }
 
 #main-content {
   scrollbar-gutter: stable !important;
   overflow-y: auto !important;
+  min-height: 0 !important;
 }
 
 #view-container {
@@ -87,10 +104,19 @@ body.hide-export-btn button[onclick*="Export"] {
   background-clip: text !important;
 }
 
-::-webkit-scrollbar { width: 6px; height: 6px; }
+/* Windows-friendly, clearly visible & mouse-grabbable scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #090d16;
+}
+::-webkit-scrollbar { width: 9px; height: 9px; }
 ::-webkit-scrollbar-track { background: #090d16; }
-::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: #334155; }
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 5px;
+  border: 2px solid #090d16;
+}
+::-webkit-scrollbar-thumb:hover { background: #475569; }
 
 .text-white { color: #f1f5f9 !important; }
 .text-emerald-400, td.text-emerald-400, span.text-emerald-400 { color: #34d399 !important; }
@@ -103,7 +129,6 @@ input[type="number"], input.font-mono, td.font-mono, span.font-mono, .font-mono 
   font-variant-numeric: lining-nums tabular-nums !important;
 }
 
-/* Smooth opacity fade without vertical jump */
 .view-panel { animation: fadeIn 0.14s ease-out; }
 @keyframes fadeIn {
   from { opacity: 0.7; }
@@ -149,6 +174,7 @@ div#erp-workspace header {
 
 #sidebar-nav {
   scrollbar-gutter: stable !important;
+  min-height: 0 !important;
 }
 
 #sidebar-nav p {
@@ -160,7 +186,7 @@ div#erp-workspace header {
   margin-bottom: 0.5rem !important;
 }
 
-/* Unified Page Wrapper across ALL Modules (Standard 1920px & Consistent Gap) */
+/* Unified Page Wrapper across ALL Modules */
 #view-container > div:not(.hidden):not(.fixed):not([id$="-modal"]) {
   width: 100% !important;
   max-width: var(--page-max-width) !important;
@@ -392,7 +418,6 @@ div:not(.hidden):has(> .stats-card) {
   pointer-events: none;
 }
 
-/* Keep COA & Multi-Filter Toolbars cleanly on 1 single line on Desktop */
 @media (min-width: 1024px) {
   .g-toolbar:not(.hidden) {
     flex-wrap: nowrap !important;
@@ -561,7 +586,6 @@ div:not(.hidden):has(> .stats-card) {
   margin-left: auto;
 }
 
-/* Crisp, Distinct Dark-Glass Action Buttons (Refresh, Export CSV, Prev/Next) */
 .g-act-btn {
   height: 34px;
   padding: 0 11px;
@@ -607,7 +631,7 @@ div:not(.hidden):has(> .stats-card) {
 }
 .g-add-btn:hover { background: #6366f1; }
 
-/* Unified 3-Row Sub-Tabs Bar (Cashier, Student Money, Financial Reports, Main Income Reports) */
+/* Unified Sub-Tabs Bar */
 div:has(> div > .ca-sub-tab-btn),
 div:has(> div > .rep-nav-tab),
 div:has(> div > .inc-rep-sub-tab) {
@@ -739,54 +763,162 @@ button[onclick*="Delete"]:hover i,
 }
 
 /* ==============================================================================
- * 6. ENTERPRISE MODAL & FORM SYSTEM (SCROLLABLE BODY + STICKY FOOTER)
+ * 6. ENTERPRISE MODAL & FORM SYSTEM (FIXED STICKY FOOTER + OPTION A COA BAR)
  * ============================================================================== */
 
-div[id$="-modal"] > div,
-.fixed.inset-0.z-50 > div {
+/* Fast solid backdrop (zero GPU blur lag on older Windows laptops) */
+.backdrop-blur-sm,
+div[id$="-modal"].fixed.inset-0 {
+  background-color: rgba(5, 8, 16, 0.84) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+div[id$="-modal"]:not(#stm-voucher-modal) > div,
+.fixed.inset-0.z-50:not(#stm-voucher-modal) > div {
   background-color: #0c1322 !important;
   opacity: 1 !important;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85) !important;
-  border: 1px solid rgba(30, 41, 59, 0.5) !important;
-  max-height: 90vh !important;
+  border: 1px solid rgba(51, 65, 85, 0.6) !important;
+  border-radius: 16px !important;
+  max-height: 92vh !important;
+  max-height: 92dvh !important;
+  min-height: 0 !important;
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
 }
 
-.backdrop-blur-sm,
-div[id$="-modal"].fixed.inset-0 {
-  background-color: rgba(9, 13, 22, 0.85) !important;
-}
+/* Guaranteed modal width fallbacks */
+div[id$="-modal"] > div.max-w-md  { max-width: 28rem !important; width: 100%; }
+div[id$="-modal"] > div.max-w-lg  { max-width: 32rem !important; width: 100%; }
+div[id$="-modal"] > div.max-w-xl  { max-width: 36rem !important; width: 100%; }
+div[id$="-modal"] > div.max-w-2xl { max-width: 42rem !important; width: 100%; }
+div[id$="-modal"] > div.max-w-3xl { max-width: 48rem !important; width: 100%; }
+div[id$="-modal"] > div.max-w-4xl { max-width: 56rem !important; width: 100%; }
 
-.fixed.inset-0.z-50 form,
-div[id$="-modal"] form {
-  overflow-y: auto !important;
+/* Non-form scrollable modal bodies (e.g., settlement-action-modal, stm-statement-modal) */
+div[id$="-modal"]:not(#stm-voucher-modal) > div > div.overflow-y-auto {
   flex: 1 1 auto !important;
-  max-height: calc(90vh - 70px) !important;
-  padding-bottom: 1.5rem !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  scrollbar-gutter: stable !important;
 }
 
-.fixed.inset-0.z-50 form > div:last-child,
-div[id$="-modal"] form > div:last-child {
+/* Form scrollable body: 0 bottom padding prevents any content bleeding under sticky footer */
+.fixed.inset-0.z-50:not(#stm-voucher-modal) form,
+div[id$="-modal"]:not(#stm-voucher-modal) form {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-gutter: stable !important;
+  scroll-padding-bottom: 72px !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  padding: 16px 20px 0 20px !important;
+}
+
+div[id$="-modal"]:not(#stm-voucher-modal) form > * {
+  margin-top: 0 !important;
+}
+
+div[id$="-modal"]:not(#stm-voucher-modal) form > div:nth-last-child(2) {
+  margin-bottom: 8px !important;
+}
+
+/* Sticky Action Footer (Solid opaque bar, cleanly pinned at bottom) */
+.fixed.inset-0.z-50:not(#stm-voucher-modal) form > div:last-child,
+div[id$="-modal"]:not(#stm-voucher-modal) form > div:last-child {
   position: sticky !important;
   bottom: 0 !important;
   background-color: #0c1322 !important;
-  padding-top: 1rem !important;
-  padding-bottom: 0.5rem !important;
-  margin-top: 1rem !important;
-  border-top: 1px solid rgba(51, 65, 85, 0.6) !important;
-  z-index: 20 !important;
+  padding: 12px 0 16px 0 !important;
+  margin-top: auto !important;
+  border-top: 1px solid rgba(51, 65, 85, 0.65) !important;
+  box-shadow: 0 -12px 20px -6px rgba(12, 19, 34, 0.98) !important;
+  z-index: 30 !important;
+  flex-shrink: 0 !important;
 }
 
-div[id$="-modal"] form::-webkit-scrollbar { width: 6px; }
-div[id$="-modal"] form::-webkit-scrollbar-track { background: #0f172a; }
-div[id$="-modal"] form::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
-div[id$="-modal"] form::-webkit-scrollbar-thumb:hover { background: #475569; }
+div[id$="-modal"] form::-webkit-scrollbar,
+div[id$="-modal"] .overflow-y-auto::-webkit-scrollbar {
+  width: 9px;
+}
+div[id$="-modal"] form::-webkit-scrollbar-track,
+div[id$="-modal"] .overflow-y-auto::-webkit-scrollbar-track {
+  background: #090d16;
+}
+div[id$="-modal"] form::-webkit-scrollbar-thumb,
+div[id$="-modal"] .overflow-y-auto::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 5px;
+  border: 2px solid #090d16;
+}
+div[id$="-modal"] form::-webkit-scrollbar-thumb:hover,
+div[id$="-modal"] .overflow-y-auto::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
 
-div[id$="-modal"] input:not(.coa-inline-input),
-div[id$="-modal"] select,
-div[id$="-modal"] textarea {
+/* Option A: Compact Single-Line COA GL Mapping Bar */
+.coa-meta-strip {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px 16px !important;
+  padding: 7px 12px !important;
+  min-height: 34px !important;
+  background: rgba(15, 23, 42, 0.72) !important;
+  border: 1px solid rgba(51, 65, 85, 0.55) !important;
+  border-radius: 8px !important;
+}
+
+.coa-meta-strip > div {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+.coa-meta-strip [id$="-account-code"] {
+  background: rgba(99, 102, 241, 0.14) !important;
+  border: 1px solid rgba(99, 102, 241, 0.35) !important;
+  color: #a5b4fc !important;
+  padding: 2px 8px !important;
+  border-radius: 5px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+}
+
+/* Fix inner modal preview & container borders (prevent white fallback borders) */
+#office-profit-preview-container {
+  background: rgba(16, 185, 129, 0.08) !important;
+  border: 1px solid rgba(16, 185, 129, 0.28) !important;
+  border-radius: 8px !important;
+}
+
+#stm-resp-person-box,
+#pm-student-lookup-container {
+  background: rgba(14, 165, 233, 0.07) !important;
+  border: 1px solid rgba(56, 189, 248, 0.25) !important;
+  border-radius: 10px !important;
+}
+
+#stm-student-fields,
+#staff-fulltime-fields > div:last-child {
+  background: rgba(99, 102, 241, 0.07) !important;
+  border: 1px solid rgba(99, 102, 241, 0.24) !important;
+  border-radius: 10px !important;
+}
+
+/* Form controls (safely exclude checkboxes, radios & hidden inputs) */
+div[id$="-modal"]:not(#stm-voucher-modal) input:not(.coa-inline-input):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+div[id$="-modal"]:not(#stm-voucher-modal) select,
+div[id$="-modal"]:not(#stm-voucher-modal) textarea {
   display: block !important;
   width: 100% !important;
   background-color: #080e1c !important;
@@ -794,14 +926,14 @@ div[id$="-modal"] textarea {
   border-radius: 8px !important;
   color: #e2e8f0 !important;
   font-size: 0.8125rem !important;
-  padding: 0.6rem 0.875rem !important;
-  min-height: 2.5rem !important;
+  padding: 0.55rem 0.85rem !important;
+  min-height: 2.35rem !important;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.15s ease !important;
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35) !important;
   letter-spacing: 0.01em !important;
 }
 
-div[id$="-modal"] select {
+div[id$="-modal"]:not(#stm-voucher-modal) select {
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") !important;
   background-position: right 0.65rem center !important;
   background-repeat: no-repeat !important;
@@ -811,13 +943,13 @@ div[id$="-modal"] select {
   -webkit-appearance: none !important;
 }
 
-div[id$="-modal"] textarea {
-  min-height: 4.5rem !important;
+div[id$="-modal"]:not(#stm-voucher-modal) textarea {
+  min-height: 4rem !important;
   resize: vertical !important;
-  line-height: 1.55 !important;
+  line-height: 1.5 !important;
 }
 
-div[id$="-modal"] input[type="number"] {
+div[id$="-modal"]:not(#stm-voucher-modal) input[type="number"] {
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace !important;
   font-variant-numeric: lining-nums tabular-nums !important;
   font-size: 0.875rem !important;
@@ -826,32 +958,52 @@ div[id$="-modal"] input[type="number"] {
   border-color: rgba(56, 189, 248, 0.25) !important;
 }
 
-div[id$="-modal"] input[type="date"] {
+div[id$="-modal"]:not(#stm-voucher-modal) input[type="date"] {
   color-scheme: dark !important;
   cursor: pointer !important;
   font-size: 0.8125rem !important;
 }
 
-div[id$="-modal"] input:focus,
-div[id$="-modal"] select:focus,
-div[id$="-modal"] textarea:focus {
+div[id$="-modal"]:not(#stm-voucher-modal) input:not([type="checkbox"]):not([type="radio"]):focus,
+div[id$="-modal"]:not(#stm-voucher-modal) select:focus,
+div[id$="-modal"]:not(#stm-voucher-modal) textarea:focus {
   border-color: #6366f1 !important;
   background-color: #0a1128 !important;
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18), inset 0 2px 6px rgba(0, 0, 0, 0.4) !important;
   outline: none !important;
 }
 
-div[id$="-modal"] label {
+div[id$="-modal"]:not(#stm-voucher-modal) label {
   display: block !important;
   font-size: 0.6875rem !important;
   font-weight: 700 !important;
-  letter-spacing: 0.07em !important;
+  letter-spacing: 0.05em !important;
   text-transform: uppercase !important;
   color: #64748b !important;
-  margin-bottom: 0.35rem !important;
+  margin-bottom: 0.25rem !important;
 }
 
-input, select, textarea {
+/* Keep flex/inline-flex labels (like COA Dynamic / Checkboxes) on 1 crisp line */
+div[id$="-modal"]:not(#stm-voucher-modal) label.flex {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+}
+div[id$="-modal"]:not(#stm-voucher-modal) label.inline-flex {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+div[id$="-modal"]:not(#stm-voucher-modal) label:has(input[type="checkbox"]) {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  text-transform: none !important;
+  margin-bottom: 0 !important;
+}
+
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
   background-color: #0b1120 !important;
   border: 1.5px solid rgba(51, 65, 85, 0.6) !important;
   color: #e2e8f0 !important;
@@ -884,7 +1036,7 @@ input, select, textarea {
 .coa-type-TRANSFER  { color: #94a3b8 !important; }
 
 /* ==============================================================================
- * 8. ISOLATED DUAL-MODE SMART PRINT ENGINE (A4 LANDSCAPE INVOICE vs PORTRAIT PAYSLIP)
+ * 8. ISOLATED DUAL-MODE SMART PRINT ENGINE
  * ============================================================================== */
 
 #invoice-print-area,
@@ -907,7 +1059,6 @@ input, select, textarea {
     visibility: hidden !important;
   }
 
-  /* Mode 1: A4 Landscape Executive Dual-A5 School Receipt */
   body.print-mode-invoice #invoice-print-area,
   body.print-mode-invoice #invoice-print-area * {
     visibility: visible !important;
@@ -1197,7 +1348,6 @@ input, select, textarea {
     letter-spacing: 0.5px !important;
   }
 
-  /* Mode 2: A4 Portrait Dual-Copy Payslip */
   body.print-mode-payslip #payslip-print-area,
   body.print-mode-payslip #payslip-print-area * {
     visibility: visible !important;
@@ -1275,29 +1425,11 @@ input, select, textarea {
   text-align: center !important;
 }
 
-.stu-rep-table thead th.rep-col-left {
-  text-align: left !important;
-}
-
-.stu-rep-table thead th.rep-fy-sel {
-  background-color: #0f253a !important;
-  color: #38bdf8 !important;
-}
-
-.stu-rep-table thead th.rep-fy-cur {
-  background-color: #181f42 !important;
-  color: #a5b4fc !important;
-}
-
-.stu-rep-table thead th.rep-sub-act {
-  background-color: #0b2922 !important;
-  color: #34d399 !important;
-}
-
-.stu-rep-table thead th.rep-sub-inact {
-  background-color: #2b131d !important;
-  color: #fb7185 !important;
-}
+.stu-rep-table thead th.rep-col-left { text-align: left !important; }
+.stu-rep-table thead th.rep-fy-sel { background-color: #0f253a !important; color: #38bdf8 !important; }
+.stu-rep-table thead th.rep-fy-cur { background-color: #181f42 !important; color: #a5b4fc !important; }
+.stu-rep-table thead th.rep-sub-act { background-color: #0b2922 !important; color: #34d399 !important; }
+.stu-rep-table thead th.rep-sub-inact { background-color: #2b131d !important; color: #fb7185 !important; }
 
 .stu-rep-table tbody td {
   padding: var(--tbl-td-py) 10px !important;
@@ -1305,9 +1437,7 @@ input, select, textarea {
   font-size: 12px !important;
 }
 
-.stu-rep-table tbody td.rep-cell-cur {
-  background-color: rgba(99, 102, 241, 0.04) !important;
-}
+.stu-rep-table tbody td.rep-cell-cur { background-color: rgba(99, 102, 241, 0.04) !important; }
 
 .stu-rep-table tfoot td {
   padding: var(--tbl-tfoot-py) 10px !important;
@@ -1333,9 +1463,7 @@ input, select, textarea {
 }
 
 @media (max-width: 1024px) {
-  .set-tabs-grid {
-    min-width: 820px !important;
-  }
+  .set-tabs-grid { min-width: 820px !important; }
 }
 
 .set-mindfulness-grid {
@@ -1537,14 +1665,13 @@ input, select, textarea {
     radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.08) 0%, transparent 48%),
     radial-gradient(circle at 85% 95%, rgba(99, 102, 241, 0.07) 0%, transparent 45%),
     #070b12 !important;
+  overflow-y: auto !important;
 }
 
 .ge-login-card {
   width: 100%;
   max-width: 406px;
-  background: rgba(13, 19, 32, 0.94);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  background: #0d1320;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 20px;
   padding: 34px 30px 24px;
@@ -1552,6 +1679,7 @@ input, select, textarea {
     0 24px 64px -16px rgba(0, 0, 0, 0.85),
     inset 0 1px 0 rgba(255, 255, 255, 0.07);
   box-sizing: border-box;
+  margin: auto;
 }
 
 .ge-login-header {
@@ -1661,7 +1789,6 @@ input, select, textarea {
   color: #f1f5f9;
 }
 
-/* Password Input + Eye Toggle Button */
 .ge-pass-wrap {
   position: relative;
   width: 100%;
@@ -1836,7 +1963,7 @@ input, select, textarea {
 }
 
 /* ==============================================================================
- * 13. DASHBOARD MODALS (HR BOOK & ACTIVE DIRECTORY LIST INFO) - CLEAN DARK UI
+ * 13. DASHBOARD MODALS (HR BOOK & ACTIVE DIRECTORY LIST INFO)
  * ============================================================================== */
 
 div[id="dash-hr-modal"] > .dash-modal-dialog,
@@ -1946,6 +2073,7 @@ div[id="dash-hr-modal"] > .dash-modal-dialog.is-sm {
   padding: 16px 20px;
   overflow-y: auto;
   flex: 1 1 auto;
+  min-height: 0;
 }
 
 .dash-modal-table-box {
@@ -2021,4 +2149,87 @@ div[id="dash-hr-modal"] > .dash-modal-dialog.is-sm {
   background: #1e293b;
   color: #ffffff;
   border-color: rgba(148, 163, 184, 0.6);
+}
+
+/* ==============================================================================
+ * 14. LOW-RESOLUTION / OLDER WINDOWS LAPTOP COMPACT MODE (1280x720, 1366x768, 125% DPI)
+ * ============================================================================== */
+
+@media (max-width: 1380px) {
+  #erp-workspace > aside {
+    width: 224px !important;
+  }
+}
+
+@media (max-height: 780px) {
+  :root {
+    --page-section-gap: 8px;
+    --kpi-height: 68px;
+    --toolbar-min-height: 46px;
+    --tbl-th-py: 6px;
+    --tbl-td-py: 5px;
+    --tbl-tfoot-py: 6px;
+  }
+
+  aside > div:first-child,
+  header,
+  #app-header,
+  div#erp-workspace header {
+    height: 54px !important;
+  }
+
+  #view-container {
+    min-height: calc(100vh - 80px) !important;
+  }
+
+  .nav-btn {
+    padding-top: 6px !important;
+    padding-bottom: 6px !important;
+  }
+
+  /* Compact Modal Geometry for 720p/768p Windows Laptops */
+  div[id$="-modal"]:not(#stm-voucher-modal) > div {
+    max-height: 94vh !important;
+    max-height: 94dvh !important;
+  }
+
+  div[id$="-modal"]:not(#stm-voucher-modal) > div > div:first-child {
+    padding: 10px 18px !important;
+  }
+
+  div[id$="-modal"]:not(#stm-voucher-modal) form {
+    gap: 9px !important;
+    padding: 12px 18px 0 18px !important;
+  }
+
+  div[id$="-modal"]:not(#stm-voucher-modal) form > div:last-child {
+    padding: 9px 0 12px 0 !important;
+  }
+
+  div[id$="-modal"]:not(#stm-voucher-modal) input:not(.coa-inline-input):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  div[id$="-modal"]:not(#stm-voucher-modal) select {
+    min-height: 35px !important;
+    padding: 5px 10px !important;
+    font-size: 12px !important;
+  }
+
+  div[id$="-modal"]:not(#stm-voucher-modal) textarea {
+    min-height: 52px !important;
+    padding: 6px 10px !important;
+    font-size: 12px !important;
+  }
+
+  .coa-meta-strip {
+    padding: 5px 10px !important;
+    min-height: 30px !important;
+  }
+
+  .ge-login-card {
+    padding: 24px 24px 18px;
+  }
+
+  .ge-login-header {
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+  }
 }
