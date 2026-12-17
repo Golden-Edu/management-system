@@ -69,75 +69,77 @@
 <body class="bg-[#090d16] font-sans flex h-screen overflow-hidden text-slate-300">
 
   <!-- ==================== 1. LOGIN OVERLAY ==================== -->
-  <div id="login-overlay" class="fixed inset-0 bg-[#090d16] z-[100] flex items-center justify-center p-4">
-    <div
-      class="relative w-full max-w-md bg-[#0e131f]/90 border border-amber-500/20 backdrop-blur-xl rounded-3xl p-8 shadow-[0_20px_50px_rgba(0,0,0,0.8)] text-center overflow-hidden space-y-6 text-slate-300">
+  <div id="login-overlay" class="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div class="ge-login-card">
 
-      <div
-        class="absolute -top-12 left-1/2 -translate-x-1/2 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none">
-      </div>
-
-      <div class="text-center">
-        <div
-          class="inline-flex items-center justify-center p-4 rounded-2xl bg-gradient-to-b from-amber-500/15 to-amber-600/5 border border-amber-500/30 shadow-inner group transition-all duration-300 hover:scale-105 mb-3">
-          <i
-            class="fa-solid fa-graduation-cap text-4xl text-amber-400 filter drop-shadow-[0_2px_8px_rgba(245,158,11,0.5)]"></i>
+      <!-- Brand Header -->
+      <div class="ge-login-header">
+        <div class="ge-login-logo" aria-hidden="true">
+          <i class="fa-solid fa-graduation-cap"></i>
         </div>
-
-        <h2
-          class="text-xl font-black tracking-tight mb-1 text-gold-gradient filter drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
+        <h2 class="ge-login-school text-gold-gradient">
           Golden Education Private High School
         </h2>
-
-        <p
-          class="text-[11px] font-extrabold uppercase tracking-[0.25em] text-amber-200/70 pb-3 border-b border-amber-500/10">
-          Financial Management System
-        </p>
+        <p class="ge-login-subtitle">Financial Management System</p>
       </div>
 
-      <form id="login-form" onsubmit="handleLoginSubmit(event)" class="space-y-4 text-xs text-left">
+      <!-- Login Form -->
+      <form id="login-form" onsubmit="handleLoginSubmit(event)" class="ge-login-form">
 
-        <div>
-          <label class="block font-bold text-[11px] text-slate-300 uppercase tracking-widest mb-1.5">Select System
-            Type</label>
-          <select id="login-system-type" onchange="onSystemTypeChange()" required
-            class="w-full p-3 bg-[#070a12]/80 border border-slate-700/60 rounded-xl text-xs text-amber-300 font-extrabold outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 transition">
+        <div class="ge-login-field">
+          <label for="login-system-type" class="ge-login-label">System Type</label>
+          <select id="login-system-type" onchange="onSystemTypeChange()" required class="ge-login-control ge-login-select">
             <option value="finance" selected>Financial Management (ERP)</option>
             <option value="pos">Golden POS System</option>
           </select>
         </div>
 
-        <div>
-          <label class="block font-bold text-[11px] text-slate-300 uppercase tracking-widest mb-1.5">Select Username /
-            Role</label>
-          <select id="login-username" required
-            class="w-full p-3 bg-[#070a12]/80 border border-slate-700/60 rounded-xl text-xs text-slate-100 font-bold outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 transition">
+        <div class="ge-login-field">
+          <label for="login-username" class="ge-login-label">Username / Role</label>
+          <select id="login-username" required class="ge-login-control ge-login-select">
           </select>
         </div>
 
-        <div>
-          <label class="block font-bold text-[11px] text-slate-300 uppercase tracking-widest mb-1.5">Password</label>
-          <input type="password" id="login-password" required placeholder="Type password..."
-            class="w-full p-3 bg-[#070a12]/80 border border-slate-700/60 rounded-xl text-xs text-slate-100 placeholder:text-slate-600 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 transition">
+        <div class="ge-login-field">
+          <label for="login-password" class="ge-login-label">Password</label>
+          <div class="ge-pass-wrap">
+            <input type="password" id="login-password" required autocomplete="current-password"
+              placeholder="Enter your password" class="ge-login-control ge-pass-input">
+            <button type="button" id="toggle-login-password" onclick="toggleLoginPassword()"
+              class="ge-pass-eye-btn" aria-label="Show password" aria-pressed="false" title="Show / Hide Password">
+              <!-- Eye Icon (Show) -->
+              <svg id="login-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+              <!-- Eye-Off Icon (Hide) -->
+              <svg id="login-eye-closed" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+                <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.4 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+                <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.6 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+                <line x1="2" x2="22" y1="2" y2="22"/>
+              </svg>
+            </button>
+          </div>
         </div>
 
-        <div id="login-error"
-          class="hidden text-rose-400 font-semibold text-[11px] bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl text-center">
-        </div>
+        <div id="login-error" class="ge-login-error hidden"></div>
 
-        <button type="submit"
-          class="w-full py-3.5 mt-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold rounded-xl transition shadow-lg shadow-indigo-500/25 flex items-center justify-center gap-2 text-xs tracking-wider active:scale-[0.99] cursor-pointer">
-          <span>Enter System</span>
-          <i class="fa-solid fa-arrow-right-to-bracket text-sm"></i>
+        <button type="submit" class="ge-login-submit">
+          <span>Sign In</span>
+          <i class="fa-solid fa-arrow-right text-xs"></i>
         </button>
       </form>
 
-      <div class="pt-4 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
-        <div class="flex items-center gap-2">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span class="font-medium text-slate-400">System Ready</span>
+      <!-- Minimalist Footer -->
+      <div class="ge-login-footer">
+        <div class="ge-login-status">
+          <span class="ge-status-dot"></span>
+          <span>System Ready</span>
         </div>
-        <span class="font-mono text-slate-500">v2.5 Enterprise</span>
+        <span class="ge-login-version font-mono">v2.5 Enterprise</span>
       </div>
 
     </div>
