@@ -265,21 +265,25 @@ export async function getDashboardData(db: any, body: any = {}) {
       db.prepare(`
         SELECT name, fyid_name, class, category, gender
         FROM student
-        WHERE fy IN (?, ?) AND status = 'Active' AND COALESCE(transfer_date, '') = ''
+        WHERE fy IN (?, ?)
+          AND LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active'
+          AND COALESCE(NULLIF(TRIM(transfer_date), '-'), '') = ''
       `).bind(demoFy, demoFyPrefixed),
 
       // [7] Active Full Time Staff (Summary + Position Breakdown)
       db.prepare(`
         SELECT name, staff_idname, position, gender
         FROM staff_fulltime
-        WHERE status = 'Active' AND COALESCE(resigned_date, '') = ''
+        WHERE LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active'
+          AND COALESCE(NULLIF(TRIM(resigned_date), '-'), '') = ''
       `),
 
       // [8] Active Part Time Staff (Summary + Position Breakdown)
       db.prepare(`
         SELECT name, staff_idname, position, gender
         FROM staff_parttime
-        WHERE status = 'Active' AND COALESCE(resigned_date, '') = ''
+        WHERE LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active'
+          AND COALESCE(NULLIF(TRIM(resigned_date), '-'), '') = ''
       `)
     ];
 
