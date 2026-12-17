@@ -86,6 +86,43 @@
       roles.map((r) => `<option value="${r.value}">${r.label}</option>`).join('');
   }
 
+  function resetLoginPasswordVisibility() {
+    const passwordInput = document.getElementById('login-password');
+    const toggleBtn = document.getElementById('toggle-login-password');
+    const eyeOpen = document.getElementById('login-eye-open');
+    const eyeClosed = document.getElementById('login-eye-closed');
+
+    if (passwordInput) passwordInput.type = 'password';
+    if (toggleBtn) {
+      toggleBtn.classList.remove('is-visible');
+      toggleBtn.setAttribute('aria-pressed', 'false');
+      toggleBtn.setAttribute('aria-label', 'Show password');
+    }
+    if (eyeOpen) eyeOpen.classList.remove('hidden');
+    if (eyeClosed) eyeClosed.classList.add('hidden');
+  }
+
+  function toggleLoginPassword() {
+    const passwordInput = document.getElementById('login-password');
+    const toggleBtn = document.getElementById('toggle-login-password');
+    const eyeOpen = document.getElementById('login-eye-open');
+    const eyeClosed = document.getElementById('login-eye-closed');
+    if (!passwordInput) return;
+
+    const showText = passwordInput.type === 'password';
+    passwordInput.type = showText ? 'text' : 'password';
+
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('is-visible', showText);
+      toggleBtn.setAttribute('aria-pressed', showText ? 'true' : 'false');
+      toggleBtn.setAttribute('aria-label', showText ? 'Hide password' : 'Show password');
+    }
+    if (eyeOpen) eyeOpen.classList.toggle('hidden', showText);
+    if (eyeClosed) eyeClosed.classList.toggle('hidden', !showText);
+
+    passwordInput.focus();
+  }
+
   function hasPermission(permissionName) {
     const norm = getNormRole();
     if (norm === 'admin') return true;
@@ -255,6 +292,7 @@
           window.history.replaceState({}, document.title, window.location.pathname);
         }
 
+        resetLoginPasswordVisibility();
         showWorkspace();
         applyRoleRestrictions();
 
@@ -434,6 +472,7 @@
 
     const passwordInput = document.getElementById('login-password');
     if (passwordInput) passwordInput.value = '';
+    resetLoginPasswordVisibility();
   }
 
   function handleLogout() {
@@ -461,6 +500,7 @@
   window.CANTEEN_POS_ROLES = CANTEEN_POS_ROLES;
   window.PM_CASHIER_ROLES = PM_CASHIER_ROLES;
   window.onSystemTypeChange = onSystemTypeChange;
+  window.toggleLoginPassword = toggleLoginPassword;
   window.hasPermission = hasPermission;
   window.isTokenExpired = isTokenExpired;
   window.clearAuthStorage = clearAuthStorage;
