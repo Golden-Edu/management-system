@@ -95,7 +95,7 @@ function buildPeriodFilters(body: any = {}, alias = "d") {
 }
 
 // ==============================================================================
-// 1. EXECUTIVE DASHBOARD DATA
+// 1. EXECUTIVE DASHBOARD DATA (reports-dashboard.ts ထဲရှိ getDashboardData အစားထိုးရန်)
 // ==============================================================================
 export async function getDashboardData(db: any, body: any = {}) {
   try {
@@ -261,47 +261,23 @@ export async function getDashboardData(db: any, body: any = {}) {
         ${directWhereSql}
       `).bind(...directParams),
 
+      // [6] Active Students (Summary + Class Breakdown)
       db.prepare(`
-        SELECT
-          COUNT(id) as "totalCnt",
-          COALESCE(SUM(CASE WHEN status = 'Active' AND COALESCE(transfer_date, '') = '' THEN 1 ELSE 0 END), 0) as "activeCnt",
-          COALESCE(SUM(CASE WHEN status = 'Active' AND COALESCE(transfer_date, '') = '' AND LOWER(COALESCE(category, '')) LIKE '%semi%' THEN 1 ELSE 0 END), 0) as "semiCnt",
-          COALESCE(SUM(CASE WHEN status = 'Active' AND COALESCE(transfer_date, '') = '' AND LOWER(COALESCE(category, '')) LIKE '%boarder%' AND LOWER(COALESCE(category, '')) NOT LIKE '%semi%' THEN 1 ELSE 0 END), 0) as "boarderCnt",
-          COALESCE(SUM(CASE WHEN status = 'Active' AND COALESCE(transfer_date, '') = '' AND LOWER(COALESCE(category, '')) NOT LIKE '%boarder%' AND LOWER(COALESCE(category, '')) NOT LIKE '%semi%' THEN 1 ELSE 0 END), 0) as "dayCnt",
-          COALESCE(SUM(CASE
-            WHEN status = 'Active' AND COALESCE(transfer_date, '') = ''
-             AND (LOWER(TRIM(COALESCE(gender, ''))) IN ('male', 'm', 'ကျား') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'mal%')
-            THEN 1 ELSE 0 END), 0) as "maleCnt",
-          COALESCE(SUM(CASE
-            WHEN status = 'Active' AND COALESCE(transfer_date, '') = ''
-             AND (LOWER(TRIM(COALESCE(gender, ''))) IN ('female', 'f', 'မ') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%')
-            THEN 1 ELSE 0 END), 0) as "femaleCnt"
+        SELECT name, fyid_name, class, category, gender
         FROM student
-        WHERE fy IN (?, ?)
+        WHERE fy IN (?, ?) AND status = 'Active' AND COALESCE(transfer_date, '') = ''
       `).bind(demoFy, demoFyPrefixed),
 
+      // [7] Active Full Time Staff (Summary + Position Breakdown)
       db.prepare(`
-        SELECT
-          COUNT(id) as "activeCnt",
-          COALESCE(SUM(CASE
-            WHEN LOWER(TRIM(COALESCE(gender, ''))) IN ('male', 'm', 'ကျား') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'mal%'
-            THEN 1 ELSE 0 END), 0) as "maleCnt",
-          COALESCE(SUM(CASE
-            WHEN LOWER(TRIM(COALESCE(gender, ''))) IN ('female', 'f', 'မ') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%'
-            THEN 1 ELSE 0 END), 0) as "femaleCnt"
+        SELECT name, staff_idname, position, gender
         FROM staff_fulltime
         WHERE status = 'Active' AND COALESCE(resigned_date, '') = ''
       `),
 
+      // [8] Active Part Time Staff (Summary + Position Breakdown)
       db.prepare(`
-        SELECT
-          COUNT(id) as "activeCnt",
-          COALESCE(SUM(CASE
-            WHEN LOWER(TRIM(COALESCE(gender, ''))) IN ('male', 'm', 'ကျား') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'mal%'
-            THEN 1 ELSE 0 END), 0) as "maleCnt",
-          COALESCE(SUM(CASE
-            WHEN LOWER(TRIM(COALESCE(gender, ''))) IN ('female', 'f', 'မ') OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%'
-            THEN 1 ELSE 0 END), 0) as "femaleCnt"
+        SELECT name, staff_idname, position, gender
         FROM staff_parttime
         WHERE status = 'Active' AND COALESCE(resigned_date, '') = ''
       `)
@@ -478,66 +454,98 @@ export async function getDashboardData(db: any, body: any = {}) {
     const getGroupSum = (items: any[], groupName: string) =>
       round2(items.filter((x) => x.reportGroup === groupName).reduce((s, x) => s + x.amount, 0));
 
-    const stuRow = firstRow(6);
-    const ftRow = firstRow(7);
-    const ptRow = firstRow(8);
+    // Active Demographics + List Info Breakdown
+    const resolveGender = (rawGender: any, rawName: any): "Male" | "Female" => {
+      const g = String(rawGender || "").trim().toLowerCase();
+      if (g === "male" || g === "m" || g === "ကျား" || g.startsWith("mal")) return "Male";
+      if (g === "female" || g === "f" || g === "မ" || g.startsWith("fem")) return "Female";
+      const cleanName = String(rawName || "").replace(/^\[.*?\]\s*/, "").trim();
+      return autoDetectGender(cleanName) === "Female" ? "Female" : "Male";
+    };
 
-    const stuTotal = parseInt(stuRow.activeCnt || 0, 10);
-    let stuMale = parseInt(stuRow.maleCnt || 0, 10);
-    let stuFemale = parseInt(stuRow.femaleCnt || 0, 10);
-    const stuUnknown = Math.max(0, stuTotal - stuMale - stuFemale);
+    let stuTotal = 0, stuMale = 0, stuFemale = 0, boarderCnt = 0, semiCnt = 0, dayCnt = 0;
+    const stuClassMap = new Map<string, { className: string; boarder: number; semiBoarder: number; dayStudent: number; male: number; female: number; total: number }>();
 
-    const ftTotal = parseInt(ftRow.activeCnt || 0, 10);
-    let ftMale = parseInt(ftRow.maleCnt || 0, 10);
-    let ftFemale = parseInt(ftRow.femaleCnt || 0, 10);
-    const ftUnknown = Math.max(0, ftTotal - ftMale - ftFemale);
+    for (const r of (allResults[6]?.results || [])) {
+      stuTotal++;
+      const gen = resolveGender(r.gender, r.name || r.fyid_name);
+      if (gen === "Female") stuFemale++;
+      else stuMale++;
 
-    const ptTotal = parseInt(ptRow.activeCnt || 0, 10);
-    let ptMale = parseInt(ptRow.maleCnt || 0, 10);
-    let ptFemale = parseInt(ptRow.femaleCnt || 0, 10);
-    const ptUnknown = Math.max(0, ptTotal - ptMale - ptFemale);
+      const catLow = String(r.category || "").toLowerCase();
+      const isSemi = catLow.includes("semi");
+      const isBoarder = !isSemi && catLow.includes("boarder");
+      const isDay = !isSemi && !isBoarder;
 
-    if (stuUnknown > 0 || ftUnknown > 0 || ptUnknown > 0) {
-      const fbTasks: any[] = [];
-      const fbTags: string[] = [];
-      if (stuUnknown > 0) {
-        fbTags.push("stu");
-        fbTasks.push(db.prepare(`
-          SELECT name, fyid_name FROM student
-          WHERE fy IN (?, ?) AND status = 'Active' AND COALESCE(transfer_date, '') = ''
-            AND NOT (LOWER(TRIM(COALESCE(gender, ''))) IN ('male', 'm', 'ကျား', 'female', 'f', 'မ')
-                     OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'mal%'
-                     OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%')
-        `).bind(demoFy, demoFyPrefixed));
+      if (isSemi) semiCnt++;
+      else if (isBoarder) boarderCnt++;
+      else dayCnt++;
+
+      const cls = String(r.class || "Unassigned").trim() || "Unassigned";
+      if (!stuClassMap.has(cls)) {
+        stuClassMap.set(cls, { className: cls, boarder: 0, semiBoarder: 0, dayStudent: 0, male: 0, female: 0, total: 0 });
       }
-      if (ftUnknown > 0) {
-        fbTags.push("ft");
-        fbTasks.push(db.prepare(`
-          SELECT name, staff_idname FROM staff_fulltime
-          WHERE status = 'Active' AND COALESCE(resigned_date, '') = ''
-            AND NOT (LOWER(TRIM(COALESCE(gender, ''))) IN ('male', 'm', 'ကျား', 'female', 'f', 'မ')
-                     OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'mal%'
-                     OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%')
-        `));
-      }
-      if (ptUnknown > 0) {
-        fbTags.push("pt");
-        fbTasks.push(db.prepare(`
-          SELECT name, staff_idname FROM staff_parttime
-          WHERE status = 'Active' AND COALESCE(resigned_date, '') = ''
-            AND NOT (LOWER(TRIM(COALESCE(gender, ''))) IN ('male', 'm', 'ကျား', 'female', 'f', 'မ')
-                     OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'mal%'
-                     OR LOWER(TRIM(COALESCE(gender, ''))) LIKE 'fem%')
-        `));
-      }
-      const fbRes = await db.batch(fbTasks);
-      fbTags.forEach((tag, idx) => {
-        const c = countUnknownGenderRows(fbRes[idx]?.results || []);
-        if (tag === "stu") { stuMale += c.m; stuFemale += c.f; }
-        else if (tag === "ft") { ftMale += c.m; ftFemale += c.f; }
-        else if (tag === "pt") { ptMale += c.m; ptFemale += c.f; }
-      });
+      const entry = stuClassMap.get(cls)!;
+      entry.total++;
+      if (gen === "Female") entry.female++;
+      else entry.male++;
+      if (isSemi) entry.semiBoarder++;
+      else if (isBoarder) entry.boarder++;
+      else entry.dayStudent++;
     }
+
+    const studentsByClass = Array.from(stuClassMap.values()).sort((a, b) => {
+      const ia = CLASS_ORDER.indexOf(a.className);
+      const ib = CLASS_ORDER.indexOf(b.className);
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+      return a.className.localeCompare(b.className);
+    });
+
+    const aggregateStaffRows = (rows: any[]) => {
+      let total = 0, male = 0, female = 0;
+      const posMap = new Map<string, { position: string; male: number; female: number; total: number }>();
+      for (const r of rows) {
+        total++;
+        const gen = resolveGender(r.gender, r.name || r.staff_idname);
+        if (gen === "Female") female++;
+        else male++;
+
+        const pos = String(r.position || "Unassigned").trim() || "Unassigned";
+        if (!posMap.has(pos)) posMap.set(pos, { position: pos, male: 0, female: 0, total: 0 });
+        const p = posMap.get(pos)!;
+        p.total++;
+        if (gen === "Female") p.female++;
+        else p.male++;
+      }
+      const byPosition = Array.from(posMap.values()).sort((a, b) => (b.total - a.total) || a.position.localeCompare(b.position));
+      return { total, male, female, byPosition };
+    };
+
+    const ftAgg = aggregateStaffRows(allResults[7]?.results || []);
+    const ptAgg = aggregateStaffRows(allResults[8]?.results || []);
+    const ftTotal = ftAgg.total, ftMale = ftAgg.male, ftFemale = ftAgg.female;
+    const ptTotal = ptAgg.total, ptMale = ptAgg.male, ptFemale = ptAgg.female;
+
+    const demographics = {
+      students: {
+        male: stuMale, female: stuFemale, total: stuTotal,
+        boarder: boarderCnt,
+        semiBoarder: semiCnt,
+        dayStudent: dayCnt
+      },
+      fullTimeStaff: { male: ftMale, female: ftFemale, total: ftTotal },
+      partTimeStaff: { male: ptMale, female: ptFemale, total: ptTotal },
+      totalActive: stuTotal + ftTotal + ptTotal,
+      totalMale: stuMale + ftMale + ptMale,
+      totalFemale: stuFemale + ftFemale + ptFemale
+    };
+
+    const listInfo = {
+      fy: demoFy,
+      studentsByClass,
+      staffFullTime: ftAgg.byPosition,
+      staffPartTime: ptAgg.byPosition
+    };
 
     const last7Days = (allResults[3]?.results || []).map((r: any) => ({
       date: r.date,
@@ -562,6 +570,8 @@ export async function getDashboardData(db: any, body: any = {}) {
       receivables: receivableItems,
       payables: payableItems,
       hrBreakdown: hrBreakdownRows,
+      demographics,
+      listInfo,
       data: {
         financials: {
           totalIncome,
@@ -599,19 +609,8 @@ export async function getDashboardData(db: any, body: any = {}) {
           hrBankInterestAndOther: round2(hrBankInterest + hrOthers),
           total: payablesTotal
         },
-        demographics: {
-          students: {
-            male: stuMale, female: stuFemale, total: stuTotal,
-            boarder: parseInt(stuRow.boarderCnt || 0, 10),
-            semiBoarder: parseInt(stuRow.semiCnt || 0, 10),
-            dayStudent: parseInt(stuRow.dayCnt || 0, 10)
-          },
-          fullTimeStaff: { male: ftMale, female: ftFemale, total: ftTotal },
-          partTimeStaff: { male: ptMale, female: ptFemale, total: ptTotal },
-          totalActive: stuTotal + ftTotal + ptTotal,
-          totalMale: stuMale + ftMale + ptMale,
-          totalFemale: stuFemale + ftFemale + ptFemale
-        },
+        demographics,
+        listInfo,
         last7Days
       }
     };
