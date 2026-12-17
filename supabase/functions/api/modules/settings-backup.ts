@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - SYSTEM BACKUP, 3-PACKAGE EXCEL EXPORT, CSV IMPORT, SAFE PURGE & RESTORE (V2.5 PRO)
+ * GOLDEN ERP SYSTEM - SYSTEM BACKUP, 3-PACKAGE EXCEL EXPORT, CSV IMPORT, SAFE PURGE & RESTORE (V2.6 PRO)
  * File: supabase/functions/api/modules/settings-backup.ts
  */
 
@@ -85,6 +85,171 @@ const TABLE_UNIQUE_CONFLICT_COL: Record<string, string> = {
   salary_grade_matrix: "id",
   journal_entries: "source_uniqueid"
 };
+
+const COA_BOOK_ALIASES: Record<string, string[]> = {
+  CA_BANK:    ["CASHIER", "BANK"],
+  CABANK:     ["CASHIER", "BANK"],
+  CA_CASH:    ["CASHIER", "CASH"],
+  CACASH:     ["CASHIER", "CASH"],
+  CA_OFFICE:  ["CASHIER", "OFFICE"],
+  CAOFFICE:   ["CASHIER", "OFFICE"],
+  CA_KITCHEN: ["CASHIER", "KITCHEN"],
+  CAKITCHEN:  ["CASHIER", "KITCHEN"],
+  CA_PAYROLL: ["CASHIER", "PAYROLL"],
+  CAPAYROLL:  ["CASHIER", "PAYROLL"],
+  CASHIER:    ["CASHIER", "BANK", "CASH", "OFFICE", "KITCHEN", "PAYROLL"]
+};
+
+function normalizeScopeTokensLocal(rawScope: string): string[] {
+  const clean = String(rawScope || "").trim().toUpperCase();
+  if (!clean || clean === "ALL" || clean === "GLOBAL") return [];
+  if (COA_BOOK_ALIASES[clean]) return COA_BOOK_ALIASES[clean];
+  return clean.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+function matchesScopeLocal(rowScopeStr: any, requestedTokens: string[]): boolean {
+  if (!requestedTokens || requestedTokens.length === 0) return true;
+  const rowTokens = String(rowScopeStr || "ALL")
+    .toUpperCase()
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (rowTokens.includes("ALL") || rowTokens.includes("GLOBAL")) return true;
+  return requestedTokens.some((req) => rowTokens.includes(req));
+}
+
+async function buildBatchCoaResolver(db: any) {
+  let coaRows: any[] = [];
+  try {
+    const res = await db.prepare(`
+      SELECT id, account_code, account_type, category, sub_category, book_scope, is_pl_impact, is_active
+      FROM coa_accounts
+      ORDER BY is_active DESC, id ASC
+    `).all();
+    coaRows = res?.results || [];
+  } catch (_e) {
+    coaRows = [];
+  }
+
+  return function resolve(input: {
+    uniqueId?: string;
+    coaId?: number;
+    accountCode?: string;
+    accountType?: string;
+    category?: string;
+    subCategory?: string;
+    bookScope?: string;
+    debit?: number;
+    credit?: number;
+  }) {
+    const uid = String(input.uniqueId || "").trim().toUpperCase();
+    const debit = Number(input.debit || 0);
+    const credit = Number(input.credit || 0);
+
+    let forcedCode: string | null = null;
+    if (uid.startsWith("TRANS_")) forcedCode = "9001";
+    else if (uid.startsWith("DAILY_INC_") || (uid.startsWith("INCMAIN_") && !uid.startsWith("INCMAIN_REFUND_"))) forcedCode = "9002";
+    else if (uid.startsWith("INCCASHIER_") && !uid.startsWith("INCCASHIER_REFUND_")) forcedCode = "9002";
+    else if (uid.startsWith("INCMAIN_REFUND_") || uid.startsWith("INCCASHIER_REFUND_")) forcedCode = "9003";
+    else if (uid.startsWith("UNICASHIER_") && !uid.startsWith("UNICASHIER_OFF_")) forcedCode = "9004";
+    else if (uid.startsWith("UNIPROFIT_")) forcedCode = "4201";
+
+    if (forcedCode) {
+      const f = coaRows.find((r) => String(r.account_code || "").trim() === forcedCode);
+      if (f) {
+        return {
+          coaId: Number(f.id),
+          accountCode: String(f.account_code || ""),
+          accountType: String(f.account_type || "TRANSFER")
+        };
+      }
+    }
+
+    const explicitId = Number(input.coaId || 0);
+    if (explicitId > 0) {
+      const byId = coaRows.find((r) => Number(r.id) === explicitId);
+      if (byId) {
+        return {
+          coaId: Number(byId.id),
+          accountCode: String(byId.account_code || ""),
+          accountType: String(byId.account_type || "EXPENSE")
+        };
+      }
+    }
+
+    const explicitCode = String(input.accountCode || "").trim();
+    if (explicitCode) {
+      const byCode = coaRows.find((r) => String(r.account_code || "").trim() === explicitCode);
+      if (byCode) {
+        return {
+          coaId: Number(byCode.id),
+          accountCode: String(byCode.account_code || ""),
+          accountType: String(byCode.account_type || "EXPENSE")
+        };
+      }
+    }
+
+    let searchCat = String(input.category || "").trim();
+    if (searchCat.toLowerCase() === "advance unifrom") searchCat = "Advance Uniform";
+    if (searchCat.toLowerCase() === "adv/ref") searchCat = "Adv / Ref";
+    const rawSub = String(input.subCategory || "").trim();
+    const explicitType = String(input.accountType || "").trim().toUpperCase();
+    const scopeTokens = normalizeScopeTokensLocal(input.bookScope || "");
+
+    if (searchCat && rawSub) {
+      const catLow = searchCat.toLowerCase();
+      const subLow = rawSub.toLowerCase();
+      const candidates = coaRows.filter(
+        (r) =>
+          String(r.category || "").trim().toLowerCase() === catLow &&
+          String(r.sub_category || "").trim().toLowerCase() === subLow
+      );
+      if (candidates.length > 0) {
+        const picked =
+          candidates.find((r) => (!explicitType || r.account_type === explicitType) && matchesScopeLocal(r.book_scope, scopeTokens)) ||
+          candidates.find((r) => !explicitType || r.account_type === explicitType) ||
+          candidates[0];
+        return {
+          coaId: Number(picked.id),
+          accountCode: String(picked.account_code || ""),
+          accountType: String(picked.account_type || "EXPENSE")
+        };
+      }
+    }
+
+    if (searchCat) {
+      const catLow = searchCat.toLowerCase();
+      const catCandidates = coaRows
+        .filter((r) => String(r.category || "").trim().toLowerCase() === catLow)
+        .sort((a, b) => {
+          const actDiff = Number(b.is_active ?? 1) - Number(a.is_active ?? 1);
+          if (actDiff !== 0) return actDiff;
+          const aGen = String(a.sub_category || "").trim().toLowerCase() === "general" ? 0 : 1;
+          const bGen = String(b.sub_category || "").trim().toLowerCase() === "general" ? 0 : 1;
+          if (aGen !== bGen) return aGen - bGen;
+          return Number(a.id) - Number(b.id);
+        });
+
+      if (catCandidates.length > 0) {
+        const picked =
+          catCandidates.find((r) => (!explicitType || r.account_type === explicitType) && matchesScopeLocal(r.book_scope, scopeTokens)) ||
+          catCandidates.find((r) => matchesScopeLocal(r.book_scope, scopeTokens)) ||
+          catCandidates[0];
+        return {
+          coaId: Number(picked.id),
+          accountCode: String(picked.account_code || ""),
+          accountType: String(picked.account_type || "EXPENSE")
+        };
+      }
+    }
+
+    return {
+      coaId: 0,
+      accountCode: explicitCode,
+      accountType: explicitType || (credit > debit ? "EXPENSE" : "REVENUE")
+    };
+  };
+}
 
 function sanitizeRowForExport(row: any) {
   if (!row || typeof row !== "object") return normalizeValue(row);
@@ -342,7 +507,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: [11, 12, 13]
       });
 
-      // 3-7. Main Books (Bank, Cash, Office, Kitchen, HR Payroll)
+      // 3-7. Main Books
       sheets.push(await buildLedgerSheet(db, { sheetName: "Main Bank Book", title: "MAIN BANK BOOK", table: "bank", fyWhere: fyPrefWhere, fyParams: fyPrefParams, hasCoa: true }));
       sheets.push(await buildLedgerSheet(db, { sheetName: "Main Cash Book", title: "MAIN CASH BOOK", table: "cash", fyWhere: fyPrefWhere, fyParams: fyPrefParams, hasCoa: true }));
       sheets.push(await buildLedgerSheet(db, { sheetName: "Office Exp Book", title: "OFFICE EXPENSE BOOK", table: "office", fyWhere: fyPrefWhere, fyParams: fyPrefParams, hasUnit: true, hasCoa: true }));
@@ -499,7 +664,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: [4, 5, 6, 7]
       });
 
-      // 18. Income Detail (Full Matrix Pagination Support for `reports-matrix.ts` V2.5)
+      // 18. Income Detail
       const allIndRows: any[] = [];
       let indHeaders: string[] = [];
       let indPage = 1;
@@ -544,7 +709,7 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         });
       }
 
-      // 19. Monthly Income (Aligned with `table1` & `table2` from `reports-matrix.ts` V2.5)
+      // 19. Monthly Income
       const monRes = await getMonthlyIncomeReportData(db, { fy: reportFy });
       const t1 = monRes?.table1 || {};
       const t2 = monRes?.table2 || {};
@@ -596,14 +761,12 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
     } else if (packageKey === "cashier") {
       packageTitle = "Package 2: Cashier Books & Student Money";
 
-      // 1-5. Cashier Sub-Books
       sheets.push(await buildLedgerSheet(db, { sheetName: "Cashier Bank (CABank)", title: "CASHIER BANK BOOK", table: "ca_bank", fyWhere: fyPrefWhere, fyParams: fyPrefParams, hasResp: true, hasCoa: true }));
       sheets.push(await buildLedgerSheet(db, { sheetName: "Cashier Cash (CACash)", title: "CASHIER CASH BOOK", table: "ca_cash", fyWhere: fyPrefWhere, fyParams: fyPrefParams, hasResp: true, hasCoa: true }));
       sheets.push(await buildLedgerSheet(db, { sheetName: "Cashier Office (CAOffice)", title: "CASHIER OFFICE BOOK", table: "ca_office", fyWhere: fyPrefWhere, fyParams: fyPrefParams, hasResp: true, hasCoa: true }));
       sheets.push(await buildLedgerSheet(db, { sheetName: "Cashier Kitchen (CAKitchen)", title: "CASHIER KITCHEN BOOK", table: "ca_kitchen", fyWhere: fyPrefWhere, fyParams: fyPrefParams, hasResp: true, hasCoa: true }));
       sheets.push(await buildLedgerSheet(db, { sheetName: "Cashier Payroll (CAPayroll)", title: "CASHIER PAYROLL BOOK", table: "ca_payroll", fyWhere: fyPrefWhere, fyParams: fyPrefParams, hasResp: true, hasCoa: true }));
 
-      // 6. Student Money Ledger
       const smRes = await db.prepare(`SELECT * FROM student_money ${fyCleanWhere} ORDER BY id ASC LIMIT 10000`).bind(...fyCleanParams).all();
       let smDeb = 0, smCred = 0;
       const smRows = (smRes?.results || []).map((r: any, idx: number) => {
@@ -623,13 +786,9 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: [8, 9, 10]
       });
 
-      // 7. PM Cashier Book
       sheets.push(await buildLedgerSheet(db, { sheetName: "PM Cashier Book", title: "PM CASHIER BOOK", table: "pm_cashier_book", fyWhere: fyPrefWhere, fyParams: fyPrefParams, hasResp: true }));
-
-      // 8. Canteen Book
       sheets.push(await buildLedgerSheet(db, { sheetName: "Canteen Book", title: "CANTEEN CLEARING BOOK", table: "canteen_book", fyWhere: fyPrefWhere, fyParams: fyPrefParams }));
 
-      // 9. Evening Settlements
       const setRes = await db.prepare(`SELECT * FROM canteen_settlements ${dateRangeWhere} ORDER BY id ASC LIMIT 5000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "Evening Settlement",
@@ -645,10 +804,8 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
     } else if (packageKey === "pos") {
       packageTitle = "Package 3: Canteen POS System";
 
-      // 1. POS Cash Book
       sheets.push(await buildLedgerSheet(db, { sheetName: "POS Cash Book", title: "CANTEEN POS CASH BOOK", table: "pos_cash_book", fyWhere: fyPrefWhere, fyParams: fyPrefParams }));
 
-      // 2. Items & Stock Master
       const itemsRes = await db.prepare(`SELECT * FROM pos_items_master ORDER BY item_name ASC LIMIT 5000`).all();
       sheets.push({
         sheetName: "Items & Stock Master",
@@ -661,7 +818,6 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: [3, 4, 5, 6, 7, 8]
       });
 
-      // 3. POS Purchases
       const purRes = await db.prepare(`SELECT * FROM pos_purchases ${dateRangeWhere} ORDER BY id ASC LIMIT 10000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "POS Purchases",
@@ -674,7 +830,6 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: [7, 8, 9, 10]
       });
 
-      // 4. POS Sales Orders
       const ordRes = await db.prepare(`SELECT * FROM pos_sales_orders ${dateRangeWhere} ORDER BY id ASC LIMIT 10000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "POS Sales Orders",
@@ -687,7 +842,6 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: [5, 6, 7]
       });
 
-      // 5. Waste Records
       const wstRes = await db.prepare(`SELECT * FROM pos_waste_records ${dateRangeWhere} ORDER BY id ASC LIMIT 5000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "Waste Records",
@@ -700,7 +854,6 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: [3, 4]
       });
 
-      // 6. Surplus Records
       const surRes = await db.prepare(`SELECT * FROM pos_surplus_records ${dateRangeWhere} ORDER BY id ASC LIMIT 5000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "Surplus Records",
@@ -713,7 +866,6 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: [3, 4]
       });
 
-      // 7. POS Suppliers
       const supRes = await db.prepare(`SELECT * FROM pos_suppliers ORDER BY id ASC LIMIT 2000`).all();
       sheets.push({
         sheetName: "POS Suppliers",
@@ -726,7 +878,6 @@ export async function exportBackupPackage(db: any, body: any = {}, _session: any
         numericCols: []
       });
 
-      // 8. Day Closures
       const clsRes = await db.prepare(`SELECT * FROM canteen_day_closures ${dateRangeWhere} ORDER BY date DESC LIMIT 2000`).bind(...dateRangeParams).all();
       sheets.push({
         sheetName: "Day Closures",
@@ -985,6 +1136,7 @@ export async function importBatchLedgerData(db: any, session: any, body: any = {
     const prefix = prefixMap[domain];
     const bookTitle = bookNameMap[domain];
     const createdBy = session?.name || session?.username || "Import";
+    const resolveCoa = await buildBatchCoaResolver(db);
 
     const pick = (r: any, keys: string[]) => {
       for (const k of keys) {
@@ -1018,14 +1170,28 @@ export async function importBatchLedgerData(db: any, session: any, body: any = {
       const debit = parseAccountingNum(pick(r, ["DEBIT", "debit"]));
       const credit = parseAccountingNum(pick(r, ["CREDIT", "credit"]));
       const transfer = String(pick(r, ["TRANSFER", "transfer"]) || "").trim();
-      const accCode = String(pick(r, ["ACCOUNT CODE", "account_code", "accountCode"]) || "").trim();
-      const accType = String(pick(r, ["ACCOUNT TYPE", "account_type", "accountType"]) || (credit > debit ? "EXPENSE" : "REVENUE")).trim();
+      const rawCode = String(pick(r, ["ACCOUNT CODE", "account_code", "accountCode"]) || "").trim();
+      const rawType = String(pick(r, ["ACCOUNT TYPE", "account_type", "accountType"]) || "").trim();
 
       if (debit === 0 && credit === 0 && !description) continue;
 
       const noVal = parseInt(pick(r, ["NO", "no"]), 10) || (await generateFyNo(db, domain, fy));
       const vrNo = String(pick(r, ["VR NO", "vr_no", "vrNo"]) || await generateVoucherNo(db, domain, prefix, entryDate));
       const uniqueid = String(pick(r, ["UNIQUEID", "uniqueid", "uniqueId"]) || generateUniqueId(prefix));
+
+      const coaResolved = resolveCoa({
+        uniqueId: uniqueid,
+        accountCode: rawCode,
+        accountType: rawType,
+        category,
+        subCategory,
+        bookScope: domain.toUpperCase(),
+        debit,
+        credit
+      });
+      const coaId = coaResolved.coaId;
+      const accCode = coaResolved.accountCode || rawCode;
+      const accType = coaResolved.accountType || rawType || (credit > debit ? "EXPENSE" : "REVENUE");
 
       affectedFys.add(fy);
 
@@ -1038,12 +1204,12 @@ export async function importBatchLedgerData(db: any, session: any, body: any = {
             INSERT INTO office (
               no, date, category, sub_category, description, unit, unit_price, method,
               debit, credit, balances, liabilities, transfer, vr_no, my, fy, book_name,
-              created_by, created_at, uniqueid, account_code, account_type
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?)
+              created_by, created_at, uniqueid, coa_id, account_code, account_type
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)
             ON CONFLICT (uniqueid) DO NOTHING
           `).bind(
             noVal, entryDate, category, subCategory, description, unit, unitPrice, method,
-            debit, credit, liab, transfer, vrNo, my, fy, bookTitle, createdBy, uniqueid, accCode, accType
+            debit, credit, liab, transfer, vrNo, my, fy, bookTitle, createdBy, uniqueid, coaId, accCode, accType
           )
         );
       } else if (domain === "payroll") {
@@ -1055,12 +1221,12 @@ export async function importBatchLedgerData(db: any, session: any, body: any = {
             INSERT INTO payroll (
               no, date, category, sub_category, staff_id, description, method,
               debit, credit, balances, unpaid_bonus, unpaid_fund, transfer, vr_no, my, fy,
-              book_name, created_by, created_at, uniqueid, account_code, account_type
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?)
+              book_name, created_by, created_at, uniqueid, coa_id, account_code, account_type
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)
             ON CONFLICT (uniqueid) DO NOTHING
           `).bind(
             noVal, entryDate, category, subCategory, staffId, description, method,
-            debit, credit, uBonus, uFund, transfer, vrNo, my, fy, bookTitle, createdBy, uniqueid, accCode, accType
+            debit, credit, uBonus, uFund, transfer, vrNo, my, fy, bookTitle, createdBy, uniqueid, coaId, accCode, accType
           )
         );
       } else {
@@ -1069,12 +1235,12 @@ export async function importBatchLedgerData(db: any, session: any, body: any = {
             INSERT INTO ${domain} (
               no, date, category, sub_category, description, method,
               debit, credit, balances, transfer, vr_no, my, fy, book_name,
-              created_by, created_at, uniqueid, account_code, account_type
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?)
+              created_by, created_at, uniqueid, coa_id, account_code, account_type
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)
             ON CONFLICT (uniqueid) DO NOTHING
           `).bind(
             noVal, entryDate, category, subCategory, description, method,
-            debit, credit, transfer, vrNo, my, fy, bookTitle, createdBy, uniqueid, accCode, accType
+            debit, credit, transfer, vrNo, my, fy, bookTitle, createdBy, uniqueid, coaId, accCode, accType
           )
         );
       }
@@ -2099,6 +2265,13 @@ export async function importTableCsvBatch(db: any, session: any, body: any = {})
     const affectedFys = new Set<string>();
     const preparedRows: Record<string, any>[] = [];
 
+    const needsCoa = [
+      "bank", "cash", "office", "kitchen", "payroll",
+      "ca_bank", "ca_cash", "ca_office", "ca_kitchen", "ca_payroll",
+      "income"
+    ].includes(tableKey);
+    const resolveCoa = needsCoa ? await buildBatchCoaResolver(db) : null;
+
     for (let i = 0; i < rows.length; i++) {
       const raw = rows[i];
       if (!raw || typeof raw !== "object") continue;
@@ -2134,14 +2307,26 @@ export async function importTableCsvBatch(db: any, session: any, body: any = {})
         const noVal = await generateFyNo(db, tableKey, fy);
         const vrNo = parsed.vr_no || await generateVoucherNo(db, tableKey, spec.vrPrefix || "TX", entryDate);
         const uniqueid = parsed.uniqueid || generateUniqueId(spec.vrPrefix || "TX");
-        const accType = parsed.account_type || (credit > debit ? "EXPENSE" : "REVENUE");
         const defaultMethod = tableKey.includes("bank") ? "Bank" : "Cash";
+        const cat = parsed.category || "General";
+        const subCat = parsed.sub_category || "General";
+
+        const coaResolved = resolveCoa!({
+          uniqueId: uniqueid,
+          accountCode: parsed.account_code || "",
+          accountType: parsed.account_type || "",
+          category: cat,
+          subCategory: subCat,
+          bookScope: tableKey.toUpperCase(),
+          debit,
+          credit
+        });
 
         const rec: Record<string, any> = {
           no: noVal,
           date: entryDate,
-          category: parsed.category || "General",
-          sub_category: parsed.sub_category || "General",
+          category: cat,
+          sub_category: subCat,
           description: parsed.description || "",
           method: parsed.method || defaultMethod,
           debit,
@@ -2154,8 +2339,9 @@ export async function importTableCsvBatch(db: any, session: any, body: any = {})
           book_name: spec.bookTitle || tableKey,
           created_by: createdBy,
           uniqueid,
-          account_code: parsed.account_code || "",
-          account_type: accType
+          coa_id: coaResolved.coaId,
+          account_code: coaResolved.accountCode || parsed.account_code || "",
+          account_type: coaResolved.accountType || parsed.account_type || (credit > debit ? "EXPENSE" : "REVENUE")
         };
 
         if (tableKey.startsWith("ca_")) {
@@ -2181,6 +2367,21 @@ export async function importTableCsvBatch(db: any, session: any, body: any = {})
         const noVal = await generateFyNo(db, "income", fy);
         const vrNo = parsed.vr_no || await generateVoucherNo(db, "income", "INC", entryDate);
         const uniqueid = parsed.uniqueid || generateUniqueId("INC");
+        const cat = parsed.category || "Boarder";
+        const subCat = parsed.sub_category || "Registration";
+        const debit = n(parsed.debit);
+        const credit = n(parsed.credit);
+
+        const coaResolved = resolveCoa!({
+          uniqueId: uniqueid,
+          accountCode: parsed.account_code || "",
+          accountType: parsed.account_type || "",
+          category: cat,
+          subCategory: subCat,
+          bookScope: "INCOME",
+          debit,
+          credit
+        });
 
         affectedFys.add(fy);
         preparedRows.push({
@@ -2192,11 +2393,11 @@ export async function importTableCsvBatch(db: any, session: any, body: any = {})
           fyid: sanitizeFyidStr(parsed.fyid),
           fyid_name: parsed.fyid_name || "",
           class: parsed.class || "",
-          category: parsed.category || "Boarder",
-          sub_category: parsed.sub_category || "Registration",
+          category: cat,
+          sub_category: subCat,
           method: parsed.method || "Cash",
-          debit: n(parsed.debit),
-          credit: n(parsed.credit),
+          debit,
+          credit,
           aut_amount: n(parsed.aut_amount),
           promo: parsed.promo || "Original price",
           my: getMonthYearLabel(entryDate),
@@ -2204,8 +2405,9 @@ export async function importTableCsvBatch(db: any, session: any, body: any = {})
           remark: parsed.remark || "",
           created_by: createdBy,
           uniqueid,
-          account_code: parsed.account_code || "",
-          account_type: parsed.account_type || "REVENUE"
+          coa_id: coaResolved.coaId,
+          account_code: coaResolved.accountCode || parsed.account_code || "",
+          account_type: coaResolved.accountType || parsed.account_type || "REVENUE"
         });
       } else if (tableKey === "student") {
         const entryDate = parsed.date || getMyanmarDateString();
@@ -2491,14 +2693,18 @@ export async function importTableCsvBatch(db: any, session: any, body: any = {})
         const validTypes = new Set(["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE", "TRANSFER"]);
         const accType = String(parsed.account_type || "EXPENSE").toUpperCase();
         if (!parsed.account_code || !parsed.category || !validTypes.has(accType)) continue;
+        const defaultPl = (accType === "REVENUE" || accType === "EXPENSE") ? 1 : 0;
+        const resolvedPl = (parsed.is_pl_impact === null || parsed.is_pl_impact === undefined)
+          ? defaultPl
+          : (Number(parsed.is_pl_impact) ? 1 : 0);
         preparedRows.push({
           account_code: parsed.account_code,
           account_type: accType,
           category: parsed.category,
           sub_category: parsed.sub_category || "General",
           book_scope: parsed.book_scope || "ALL",
-          report_group: parsed.report_group || "",
-          is_pl_impact: parsed.is_pl_impact === 0 ? 0 : 1,
+          report_group: parsed.report_group || `CUSTOM_${accType}`,
+          is_pl_impact: resolvedPl,
           is_system_locked: 0,
           is_active: parsed.is_active === 0 ? 0 : 1,
           created_by: createdBy
