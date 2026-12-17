@@ -1779,3 +1779,58 @@ input, select, textarea {
   color: #64748b;
   font-size: 11px;
 }
+
+/* ==============================================================================
+ * 12. DASHBOARD BALANCED 2x2 EQUAL-HEIGHT GRID & PINNED TOTAL BARS
+ * ============================================================================== */
+
+.dash-main-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 14px !important;
+  align-items: stretch !important;
+  width: 100% !important;
+}
+
+@media (max-width: 1024px) {
+  .dash-main-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+.dash-col {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+  min-width: 0 !important;
+  height: 100% !important;
+}
+
+.dash-card-stretch {
+  flex: 1 1 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+}
+
+.dash-pinned-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 12px;
+  background-color: rgba(15, 23, 42, 0.92);
+  border-top: 1px solid rgba(51, 65, 85, 0.85);
+}
+
+.dash-demo-grid-row {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 72px 72px 84px !important;
+  align-items: center !important;
+  padding: 0 !important;
+}
+
+.dash-demo-grid-row > span {
+  padding: 8px 12px;
+  white-space: nowrap;
+}
