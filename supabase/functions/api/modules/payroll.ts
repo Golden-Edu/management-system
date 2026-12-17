@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * GOLDEN ERP SYSTEM - HR PAYROLL & STAFF DIRECTORY MODULE (POSTGRESQL V2.3 HARDENED)
+ * GOLDEN ERP SYSTEM - HR PAYROLL & STAFF DIRECTORY MODULE (POSTGRESQL V2.4 HARDENED)
  * File: supabase/functions/api/modules/payroll.ts
  */
 
@@ -15,10 +15,8 @@ import {
   generateVoucherNo,
   generateFyNo,
   recalculateLedgerBalances,
-  getCurrentAcademicYear,
   autoDetectGender
 } from "../core/utils.ts";
-import { verifyRecordMutationPolicy, can } from "../core/rbac.ts";
 
 class PayrollBusinessError extends Error {
   constructor(message: string) {
@@ -39,6 +37,23 @@ function normalizeGradeKey(gradeStr: any): string {
   return m ? `grade_${m[1].toLowerCase()}` : "NONE";
 }
 
+function cleanOptionalDate(val: any): string {
+  const s = String(val ?? "").trim();
+  return (!s || s === "-" || s.toLowerCase() === "null") ? "" : s;
+}
+
+function resolveStaffGender(rawGender: any, rawName: any): "Male" | "Female" {
+  const cleanName = String(rawName || "").replace(/^\[.*?\]\s*/, "").trim();
+  const autoGen = autoDetectGender(cleanName) === "Female" ? "Female" : "Male";
+  const g = String(rawGender || "").trim().toLowerCase();
+  if (!g || g === "non") return autoGen;
+  if (g === "female" || g === "f" || g === "မ" || g.startsWith("fem")) return "Female";
+  if (g === "male" || g === "m" || g === "ကျား" || g.startsWith("mal")) {
+    return autoGen === "Female" ? "Female" : "Male";
+  }
+  return autoGen;
+}
+
 export async function getPayrollSettings(db: any, _body: any = {}) {
   try {
     let row = await db.prepare(
@@ -51,13 +66,13 @@ export async function getPayrollSettings(db: any, _body: any = {}) {
         grade_a: 500000, grade_b: 450000, grade_c: 400000, grade_d: 350000,
         grade_e: 300000, grade_f: 280000, grade_g: 260000, grade_h: 240000,
         grade_i: 220000, grade_j: 200000, grade_k: 180000, grade_l: 160000,
-        bonus_rate: 5, fund_rate: 5, updated_at: new Date().toISOString()
+        bonus_rate: 0, fund_rate: 0.05, updated_at: new Date().toISOString()
       };
       await db.prepare(`
         INSERT INTO salary_grade_matrix (
           id, grade_a, grade_b, grade_c, grade_d, grade_e, grade_f, grade_g,
           grade_h, grade_i, grade_j, grade_k, grade_l, bonus_rate, fund_rate, updated_at
-        ) VALUES (1, 500000, 450000, 400000, 350000, 300000, 280000, 260000, 240000, 220000, 200000, 180000, 160000, 5, 5, NOW())
+        ) VALUES (1, 500000, 450000, 400000, 350000, 300000, 280000, 260000, 240000, 220000, 200000, 180000, 160000, 0, 0.05, NOW())
         ON CONFLICT (id) DO NOTHING
       `).run();
     }
@@ -78,8 +93,8 @@ export async function getPayrollSettings(db: any, _body: any = {}) {
         gradeJ: parseFloat(row.grade_j || 0),
         gradeK: parseFloat(row.grade_k || 0),
         gradeL: parseFloat(row.grade_l || 0),
-        bonusRate: parseFloat(row.bonus_rate || 5),
-        fundRate: parseFloat(row.fund_rate || 5),
+        bonusRate: parseFloat(row.bonus_rate || 0),
+        fundRate: parseFloat(row.fund_rate ?? 0.05),
         updatedAt: row.updated_at || ""
       }
     };
@@ -102,8 +117,9 @@ export async function updatePayrollSettings(db: any, _session: any, body: any = 
     const gradeJ = Math.max(0, safeNum(body.gradeJ));
     const gradeK = Math.max(0, safeNum(body.gradeK));
     const gradeL = Math.max(0, safeNum(body.gradeL));
-    const bonusRate = Math.max(0, Math.min(100, safeNum(body.bonusRate, 5)));
-    const fundRate = Math.max(0, Math.min(100, safeNum(body.fundRate, 5)));
+    // bonusRate is Fixed Bonus Rate (MMK) — do not clamp to 100
+    const bonusRate = Math.max(0, safeNum(body.bonusRate, 0));
+    const fundRate = Math.max(0, Math.min(100, safeNum(body.fundRate, 0.05)));
 
     await db.prepare(`
       INSERT INTO salary_grade_matrix (
@@ -141,7 +157,7 @@ export async function updatePayrollSettings(db: any, _session: any, body: any = 
   }
 }
 
-export async function getStaffData(db: any, body: any = {}, session: any = null) {
+export async function getStaffData(db: any, body: any = {}, _session: any = null) {
   try {
     const isFullTime = String(body.category || "Full Time").toLowerCase().includes("full");
     const tableName = isFullTime ? "staff_fulltime" : "staff_parttime";
@@ -149,9 +165,11 @@ export async function getStaffData(db: any, body: any = {}, session: any = null)
     const forDropdown = body.forDropdown === true || body.forDropdown === "true";
     if (forDropdown) {
       const res = await db.prepare(`
-        SELECT staff_id, name, staff_idname, position, category, status
+        SELECT staff_id, name, staff_idname, position, category, status, resigned_date,
+               total_salary, total_net_amt${isFullTime ? ", unpaid_bonus, unpaid_fund, salary_grade" : ""}
         FROM ${tableName}
-        WHERE status = 'Active' OR status IS NULL
+        WHERE LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = 'active'
+          AND COALESCE(NULLIF(TRIM(resigned_date), '-'), '') = ''
         ORDER BY staff_id ASC
       `).all();
 
@@ -161,7 +179,14 @@ export async function getStaffData(db: any, body: any = {}, session: any = null)
         name: r.name || "",
         staffIdName: r.staff_idname || `[${isFullTime ? "FID" : "PID"}-${String(r.staff_id).padStart(3, "0")}] ${r.name}`,
         position: r.position || "",
-        category: r.category || (isFullTime ? "Full Time" : "Part Time")
+        category: r.category || (isFullTime ? "Full Time" : "Part Time"),
+        totalSalary: parseFloat(r.total_salary || 0),
+        totalNetAmt: parseFloat(r.total_net_amt || 0),
+        ...(isFullTime ? {
+          unpaidBonus: parseFloat(r.unpaid_bonus || 0),
+          unpaidFund: parseFloat(r.unpaid_fund || 0),
+          salaryGrade: r.salary_grade || "Non"
+        } : {})
       }));
       return { success: true, data: compact };
     }
@@ -180,7 +205,7 @@ export async function getStaffData(db: any, body: any = {}, session: any = null)
     const params: any[] = [];
 
     if (statusFilter && statusFilter.toUpperCase() !== "ALL") {
-      whereClauses.push(`status = ?`);
+      whereClauses.push(`LOWER(COALESCE(NULLIF(TRIM(status), ''), 'active')) = LOWER(?)`);
       params.push(statusFilter);
     }
 
@@ -200,20 +225,45 @@ export async function getStaffData(db: any, body: any = {}, session: any = null)
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
 
-    const [rowsRes, countRes] = await Promise.all([
+    const [rowsRes, countRes, allStatsRes] = await Promise.all([
       db.prepare(`
         SELECT * FROM ${tableName}
         ${whereSql}
         ORDER BY staff_id ASC
         LIMIT ? OFFSET ?
       `).bind(...params, limit, offset).all(),
-      db.prepare(`SELECT COUNT(id) as c FROM ${tableName} ${whereSql}`).bind(...params).first()
+      db.prepare(`SELECT COUNT(id) as c FROM ${tableName} ${whereSql}`).bind(...params).first(),
+      db.prepare(`
+        SELECT status, resigned_date, gender, name, staff_idname, total_net_amt
+        FROM ${tableName}
+        ${whereSql}
+      `).bind(...params).all()
     ]);
+
+    let activeCount = 0;
+    let totalNetAmt = 0;
+    let maleCount = 0;
+    let femaleCount = 0;
+
+    for (const s of (allStatsRes.results || [])) {
+      const cleanResigned = cleanOptionalDate(s.resigned_date);
+      const isInactive = String(s.status || "Active").trim().toLowerCase() === "inactive" || Boolean(cleanResigned);
+      if (isInactive) continue;
+
+      activeCount++;
+      totalNetAmt += parseFloat(s.total_net_amt || 0);
+      if (resolveStaffGender(s.gender, s.name || s.staff_idname) === "Female") femaleCount++;
+      else maleCount++;
+    }
 
     const rows = (rowsRes.results || []).map((r: any) => {
       const prefix = isFullTime ? "FID" : "PID";
       const sid = parseInt(r.staff_id, 10);
       const padId = `${prefix}-${String(sid).padStart(3, "0")}`;
+      const cleanResigned = cleanOptionalDate(r.resigned_date);
+      const resolvedGender = resolveStaffGender(r.gender, r.name || r.staff_idname);
+      const resolvedStatus = cleanResigned ? "Inactive" : (r.status || "Active");
+
       const baseObj = {
         id: sid,
         staffId: sid,
@@ -221,14 +271,14 @@ export async function getStaffData(db: any, body: any = {}, session: any = null)
         joinDate: r.join_date || "",
         category: r.category || (isFullTime ? "Full Time" : "Part Time"),
         name: r.name || "",
-        staffIdName: r.staff_idname || `[${padId}] ${r.name}`,
+        staffIdName: r.staff_idname || `${prefix} ${String(sid).padStart(3, "0")} ${r.name}`,
         education: r.education || "-",
         position: r.position || "-",
         totalSalary: parseFloat(r.total_salary || 0),
         totalNetAmt: parseFloat(r.total_net_amt || 0),
-        resignedDate: r.resigned_date || "-",
-        status: r.status || "Active",
-        gender: r.gender || "Male",
+        resignedDate: cleanResigned,
+        status: resolvedStatus,
+        gender: resolvedGender,
         nrcNo: r.nrc_no || "-",
         bankAccount: r.bank_account || "-",
         phoneNo: r.phone_no || "-",
@@ -239,13 +289,13 @@ export async function getStaffData(db: any, body: any = {}, session: any = null)
       if (isFullTime) {
         return {
           ...baseObj,
-          salaryGrade: r.salary_grade || "-",
-          workingDays: parseFloat(r.working_days || 0),
+          salaryGrade: r.salary_grade || "Non",
+          workingDays: parseFloat(r.working_days ?? 26),
           basicAmt: parseFloat(r.basic_amt || 0),
           extraAmt: parseFloat(r.extra_amt || 0),
           bonus: parseFloat(r.bonus || 0),
           fund: parseFloat(r.fund || 0),
-          fundDate: r.fund_date || "-",
+          fundDate: cleanOptionalDate(r.fund_date),
           unpaidBonus: parseFloat(r.unpaid_bonus || 0),
           unpaidFund: parseFloat(r.unpaid_fund || 0)
         };
@@ -258,6 +308,12 @@ export async function getStaffData(db: any, body: any = {}, session: any = null)
       success: true,
       category: isFullTime ? "Full Time" : "Part Time",
       data: rows,
+      stats: {
+        activeCount,
+        totalNetAmt: Math.round(totalNetAmt * 100) / 100,
+        maleCount,
+        femaleCount
+      },
       totalRows,
       page,
       limit
@@ -279,8 +335,9 @@ export async function saveStaffEntry(db: any, session: any, body: any = {}) {
     const joinDate = getMyanmarDateString(body.joinDate);
     const position = String(body.position || "General").trim();
     const education = String(body.education || "Degree").trim();
-    const gender = body.gender || autoDetectGender(name);
-    const status = body.status || "Active";
+    const gender = resolveStaffGender(body.gender, name);
+    const resignedDate = cleanOptionalDate(body.resignedDate);
+    const status = resignedDate ? "Inactive" : (body.status || "Active");
     const uniqueId = body.uniqueId || generateUniqueId(prefix);
 
     let calculatedTotalSalary = 0;
@@ -290,7 +347,7 @@ export async function saveStaffEntry(db: any, session: any, body: any = {}) {
     let bonus = 0;
     let fund = 0;
     let salaryGrade = "Non";
-    let workingDays = 30;
+    let workingDays = 26;
 
     if (isFullTime) {
       salaryGrade = String(body.salaryGrade || "Non").trim();
@@ -298,23 +355,38 @@ export async function saveStaffEntry(db: any, session: any, body: any = {}) {
       const gradeKey = normalizeGradeKey(salaryGrade);
 
       let gradeDefaultBasic = 0;
-      if (gradeKey !== "NONE" && settings[gradeKey] !== undefined) {
-        gradeDefaultBasic = parseFloat(settings[gradeKey] || 0);
+      if (gradeKey !== "NONE") {
+        const camelKey = gradeKey.replace(/_([a-l])$/, (_m, c) => c.toUpperCase());
+        gradeDefaultBasic = parseFloat(settings[camelKey] ?? settings[gradeKey] ?? 0);
       }
 
       basicAmt = body.basicAmt !== undefined ? safeNum(body.basicAmt) : gradeDefaultBasic;
       extraAmt = safeNum(body.extraAmt, 0);
-      workingDays = safeNum(body.workingDays, 30);
-      calculatedTotalSalary = basicAmt + extraAmt;
+      workingDays = body.workingDays !== undefined ? safeNum(body.workingDays, 26) : 26;
 
-      const bonusRate = parseFloat(settings.bonusRate ?? 5) / 100;
-      const fundRate = parseFloat(settings.fundRate ?? 5) / 100;
-      bonus = Math.round(calculatedTotalSalary * bonusRate);
-      fund = Math.round(calculatedTotalSalary * fundRate);
-      calculatedTotalNet = calculatedTotalSalary - fund;
+      if (resignedDate) {
+        calculatedTotalSalary = 0;
+        bonus = 0;
+        fund = 0;
+        calculatedTotalNet = 0;
+      } else {
+        calculatedTotalSalary = body.totalSalary !== undefined
+          ? safeNum(body.totalSalary)
+          : Math.round((basicAmt + extraAmt) * (workingDays / 26));
+
+        const fixedBonusSetting = parseFloat(settings.bonusRate ?? 0);
+        const rawFundRate = parseFloat(settings.fundRate ?? 0.05);
+        const fundRateDecimal = rawFundRate > 1 ? rawFundRate / 100 : rawFundRate;
+
+        bonus = body.bonus !== undefined ? safeNum(body.bonus) : fixedBonusSetting;
+        fund = body.fund !== undefined ? safeNum(body.fund) : Math.round(calculatedTotalSalary * fundRateDecimal);
+        calculatedTotalNet = body.totalNetAmt !== undefined
+          ? safeNum(body.totalNetAmt)
+          : (calculatedTotalSalary + bonus + fund);
+      }
     } else {
-      calculatedTotalSalary = safeNum(body.totalSalary, 0);
-      calculatedTotalNet = safeNum(body.totalNetAmt, calculatedTotalSalary);
+      calculatedTotalSalary = resignedDate ? 0 : safeNum(body.totalSalary, 0);
+      calculatedTotalNet = resignedDate ? 0 : safeNum(body.totalNetAmt, calculatedTotalSalary);
     }
 
     const sql = getSqlClient();
@@ -330,7 +402,7 @@ export async function saveStaffEntry(db: any, session: any, body: any = {}) {
       }
 
       const formattedId = `${prefix}-${String(staffId).padStart(3, "0")}`;
-      const staffIdName = `[${formattedId}] ${name}`;
+      const staffIdName = `${prefix} ${String(staffId).padStart(3, "0")} ${name}`;
       const createdByName = session?.name || "HR Admin";
 
       if (isFullTime) {
@@ -343,9 +415,9 @@ export async function saveStaffEntry(db: any, session: any, body: any = {}) {
           ) VALUES (
             ${joinDate}, 'Full Time', ${staffId}, ${name}, ${staffIdName}, ${education}, ${position},
             ${salaryGrade}, ${workingDays}, ${basicAmt}, ${extraAmt}, ${calculatedTotalSalary}, ${bonus},
-            ${fund}, ${calculatedTotalNet}, ${body.resignedDate || "-"}, ${status}, ${gender},
-            ${body.nrcNo || "-"}, ${body.bankAccount || "-"}, ${body.phoneNo || "-"}, ${body.email || "-"},
-            ${body.fundDate || "-"}, ${safeNum(body.unpaidBonus, 0)}, ${safeNum(body.unpaidFund, 0)},
+            ${fund}, ${calculatedTotalNet}, ${resignedDate}, ${status}, ${gender},
+            ${body.nrcNo || ""}, ${body.bankAccount || ""}, ${body.phoneNo || ""}, ${body.email || ""},
+            ${cleanOptionalDate(body.fundDate)}, ${safeNum(body.unpaidBonus, 0)}, ${safeNum(body.unpaidFund, 0)},
             ${createdByName}, ${uniqueId}
           )
         `;
@@ -357,8 +429,8 @@ export async function saveStaffEntry(db: any, session: any, body: any = {}) {
             bank_account, phone_no, email, created_by, uniqueid
           ) VALUES (
             ${joinDate}, 'Part Time', ${staffId}, ${name}, ${staffIdName}, ${education}, ${position},
-            ${calculatedTotalSalary}, ${calculatedTotalNet}, ${body.resignedDate || "-"}, ${status}, ${gender},
-            ${body.nrcNo || "-"}, ${body.bankAccount || "-"}, ${body.phoneNo || "-"}, ${body.email || "-"},
+            ${calculatedTotalSalary}, ${calculatedTotalNet}, ${resignedDate}, ${status}, ${gender},
+            ${body.nrcNo || ""}, ${body.bankAccount || ""}, ${body.phoneNo || ""}, ${body.email || ""},
             ${createdByName}, ${uniqueId}
           )
         `;
@@ -378,60 +450,75 @@ export async function saveStaffEntry(db: any, session: any, body: any = {}) {
   }
 }
 
-export async function updateStaffEntry(db: any, session: any, body: any = {}) {
+export async function updateStaffEntry(db: any, _session: any, body: any = {}) {
   try {
     const isFullTime = String(body.category || "Full Time").toLowerCase().includes("full");
     const tableName = isFullTime ? "staff_fulltime" : "staff_parttime";
     const prefix = isFullTime ? "FID" : "PID";
 
-    const staffId = parseInt(body.staffId, 10);
-    if (!staffId || isNaN(staffId)) return { success: false, message: "Staff ID လိုအပ်ပါသည်။" };
+    const uniqueId = String(body.uniqueId || body.uniqueid || "").trim();
+    const rawStaffId = parseInt(body.staffId || body.id, 10);
 
+    let existing: any = null;
+    if (uniqueId) {
+      existing = await db.prepare(`SELECT * FROM ${tableName} WHERE uniqueid = ? LIMIT 1`).bind(uniqueId).first();
+    }
+    if (!existing && rawStaffId && !isNaN(rawStaffId)) {
+      existing = await db.prepare(`SELECT * FROM ${tableName} WHERE staff_id = ? LIMIT 1`).bind(rawStaffId).first();
+    }
+    if (!existing) {
+      return { success: false, message: "ပြင်ဆင်မည့် ဝန်ထမ်း ရှာမတွေ့ပါ။" };
+    }
+
+    const staffId = parseInt(existing.staff_id, 10);
     const name = String(body.name || "").trim();
     if (!name) return { success: false, message: "ဝန်ထမ်းအမည် ထည့်သွင်းပေးပါ။" };
-
-    const existing = await db.prepare(
-      `SELECT * FROM ${tableName} WHERE staff_id = ? LIMIT 1`
-    ).bind(staffId).first();
-    if (!existing) return { success: false, message: "ပြင်ဆင်မည့် ဝန်ထမ်း ရှာမတွေ့ပါ။" };
 
     const joinDate = getMyanmarDateString(body.joinDate || existing.join_date);
     const position = String(body.position || existing.position || "General").trim();
     const education = String(body.education || existing.education || "Degree").trim();
-    const gender = body.gender || existing.gender || autoDetectGender(name);
-    const status = body.status || existing.status || "Active";
-    const formattedId = `${prefix}-${String(staffId).padStart(3, "0")}`;
-    const staffIdName = `[${formattedId}] ${name}`;
-
-    let calculatedTotalSalary = 0;
-    let calculatedTotalNet = 0;
-    let basicAmt = 0;
-    let extraAmt = 0;
-    let bonus = 0;
-    let fund = 0;
-    let salaryGrade = "Non";
-    let workingDays = 30;
+    const gender = resolveStaffGender(body.gender || existing.gender, name);
+    const resignedDate = body.resignedDate !== undefined
+      ? cleanOptionalDate(body.resignedDate)
+      : cleanOptionalDate(existing.resigned_date);
+    const status = resignedDate ? "Inactive" : (body.status || "Active");
+    const staffIdName = `${prefix} ${String(staffId).padStart(3, "0")} ${name}`;
 
     if (isFullTime) {
-      salaryGrade = String(body.salaryGrade || existing.salary_grade || "Non").trim();
+      const salaryGrade = String(body.salaryGrade || existing.salary_grade || "Non").trim();
       const settings = (await getPayrollSettings(db)).data || {};
       const gradeKey = normalizeGradeKey(salaryGrade);
 
       let gradeDefaultBasic = parseFloat(existing.basic_amt || 0);
-      if (gradeKey !== "NONE" && settings[gradeKey] !== undefined) {
-        gradeDefaultBasic = parseFloat(settings[gradeKey] || 0);
+      if (gradeKey !== "NONE") {
+        const camelKey = gradeKey.replace(/_([a-l])$/, (_m, c) => c.toUpperCase());
+        if (settings[camelKey] !== undefined) gradeDefaultBasic = parseFloat(settings[camelKey] || 0);
       }
 
-      basicAmt = body.basicAmt !== undefined ? safeNum(body.basicAmt) : gradeDefaultBasic;
-      extraAmt = body.extraAmt !== undefined ? safeNum(body.extraAmt) : parseFloat(existing.extra_amt || 0);
-      workingDays = body.workingDays !== undefined ? safeNum(body.workingDays) : parseFloat(existing.working_days || 30);
-      calculatedTotalSalary = basicAmt + extraAmt;
+      const basicAmt = body.basicAmt !== undefined ? safeNum(body.basicAmt) : gradeDefaultBasic;
+      const extraAmt = body.extraAmt !== undefined ? safeNum(body.extraAmt) : parseFloat(existing.extra_amt || 0);
+      const workingDays = body.workingDays !== undefined ? safeNum(body.workingDays) : parseFloat(existing.working_days ?? 26);
 
-      const bonusRate = parseFloat(settings.bonusRate ?? 5) / 100;
-      const fundRate = parseFloat(settings.fundRate ?? 5) / 100;
-      bonus = Math.round(calculatedTotalSalary * bonusRate);
-      fund = Math.round(calculatedTotalSalary * fundRate);
-      calculatedTotalNet = calculatedTotalSalary - fund;
+      let calculatedTotalSalary = 0;
+      let bonus = 0;
+      let fund = 0;
+      let calculatedTotalNet = 0;
+
+      if (!resignedDate) {
+        calculatedTotalSalary = body.totalSalary !== undefined
+          ? safeNum(body.totalSalary)
+          : Math.round((basicAmt + extraAmt) * (workingDays / 26));
+
+        const fixedBonusSetting = parseFloat(settings.bonusRate ?? 0);
+        const rawFundRate = parseFloat(settings.fundRate ?? 0.05);
+        const fundRateDecimal = rawFundRate > 1 ? rawFundRate / 100 : rawFundRate;
+
+        bonus = body.bonus !== undefined ? safeNum(body.bonus) : fixedBonusSetting;
+        fund = body.fund !== undefined ? safeNum(body.fund) : Math.round(calculatedTotalSalary * fundRateDecimal);
+        calculatedTotalNet = body.totalNetAmt !== undefined
+          ? safeNum(body.totalNetAmt)
+          : (calculatedTotalSalary + bonus + fund);
+      }
 
       await db.prepare(`
         UPDATE staff_fulltime
@@ -440,34 +527,44 @@ export async function updateStaffEntry(db: any, session: any, body: any = {}) {
             total_salary = ?, bonus = ?, fund = ?, total_net_amt = ?, resigned_date = ?,
             status = ?, gender = ?, nrc_no = ?, bank_account = ?, phone_no = ?, email = ?,
             fund_date = ?, unpaid_bonus = ?, unpaid_fund = ?
-        WHERE staff_id = ?
+        WHERE id = ?
       `).bind(
         joinDate, name, staffIdName, education, position,
         salaryGrade, workingDays, basicAmt, extraAmt,
-        calculatedTotalSalary, bonus, fund, calculatedTotalNet, body.resignedDate || existing.resigned_date || "-",
-        status, gender, body.nrcNo || existing.nrc_no || "-", body.bankAccount || existing.bank_account || "-",
-        body.phoneNo || existing.phone_no || "-", body.email || existing.email || "-",
-        body.fundDate || existing.fund_date || "-",
+        calculatedTotalSalary, bonus, fund, calculatedTotalNet, resignedDate,
+        status, gender,
+        body.nrcNo !== undefined ? String(body.nrcNo || "") : cleanOptionalDate(existing.nrc_no),
+        body.bankAccount !== undefined ? String(body.bankAccount || "") : cleanOptionalDate(existing.bank_account),
+        body.phoneNo !== undefined ? String(body.phoneNo || "") : cleanOptionalDate(existing.phone_no),
+        body.email !== undefined ? String(body.email || "") : cleanOptionalDate(existing.email),
+        body.fundDate !== undefined ? cleanOptionalDate(body.fundDate) : cleanOptionalDate(existing.fund_date),
         body.unpaidBonus !== undefined ? safeNum(body.unpaidBonus) : parseFloat(existing.unpaid_bonus || 0),
         body.unpaidFund !== undefined ? safeNum(body.unpaidFund) : parseFloat(existing.unpaid_fund || 0),
-        staffId
+        existing.id
       ).run();
     } else {
-      calculatedTotalSalary = body.totalSalary !== undefined ? safeNum(body.totalSalary) : parseFloat(existing.total_salary || 0);
-      calculatedTotalNet = body.totalNetAmt !== undefined ? safeNum(body.totalNetAmt) : calculatedTotalSalary;
+      const calculatedTotalSalary = resignedDate
+        ? 0
+        : (body.totalSalary !== undefined ? safeNum(body.totalSalary) : parseFloat(existing.total_salary || 0));
+      const calculatedTotalNet = resignedDate
+        ? 0
+        : (body.totalNetAmt !== undefined ? safeNum(body.totalNetAmt) : calculatedTotalSalary);
 
       await db.prepare(`
         UPDATE staff_parttime
         SET join_date = ?, name = ?, staff_idname = ?, education = ?, position = ?,
             total_salary = ?, total_net_amt = ?, resigned_date = ?, status = ?,
             gender = ?, nrc_no = ?, bank_account = ?, phone_no = ?, email = ?
-        WHERE staff_id = ?
+        WHERE id = ?
       `).bind(
         joinDate, name, staffIdName, education, position,
-        calculatedTotalSalary, calculatedTotalNet, body.resignedDate || existing.resigned_date || "-",
-        status, gender, body.nrcNo || existing.nrc_no || "-", body.bankAccount || existing.bank_account || "-",
-        body.phoneNo || existing.phone_no || "-", body.email || existing.email || "-",
-        staffId
+        calculatedTotalSalary, calculatedTotalNet, resignedDate,
+        status, gender,
+        body.nrcNo !== undefined ? String(body.nrcNo || "") : cleanOptionalDate(existing.nrc_no),
+        body.bankAccount !== undefined ? String(body.bankAccount || "") : cleanOptionalDate(existing.bank_account),
+        body.phoneNo !== undefined ? String(body.phoneNo || "") : cleanOptionalDate(existing.phone_no),
+        body.email !== undefined ? String(body.email || "") : cleanOptionalDate(existing.email),
+        existing.id
       ).run();
     }
 
@@ -486,21 +583,33 @@ export async function deleteStaffEntry(db: any, _session: any, body: any = {}) {
     const isFullTime = String(body.category || "Full Time").toLowerCase().includes("full");
     const tableName = isFullTime ? "staff_fulltime" : "staff_parttime";
 
-    const staffId = parseInt(body.staffId || body.id, 10);
-    if (!staffId || isNaN(staffId)) return { success: false, message: "Staff ID လိုအပ်ပါသည်။" };
+    const uniqueId = String(body.uniqueId || body.uniqueid || "").trim();
+    const rawStaffId = parseInt(body.staffId || body.id, 10);
 
+    let existing: any = null;
+    if (uniqueId) {
+      existing = await db.prepare(`SELECT id, staff_id FROM ${tableName} WHERE uniqueid = ? LIMIT 1`).bind(uniqueId).first();
+    }
+    if (!existing && rawStaffId && !isNaN(rawStaffId)) {
+      existing = await db.prepare(`SELECT id, staff_id FROM ${tableName} WHERE staff_id = ? LIMIT 1`).bind(rawStaffId).first();
+    }
+    if (!existing) {
+      return { success: false, message: "ဖျက်သိမ်းမည့် ဝန်ထမ်း ရှာမတွေ့ပါ။" };
+    }
+
+    const staffIdStr = String(existing.staff_id);
     const hasPayrollRows = await db.prepare(
-      `SELECT 1 as ok FROM payroll WHERE staff_id = ? LIMIT 1`
-    ).bind(staffId).first();
+      `SELECT 1 as ok FROM payroll WHERE TRIM(COALESCE(CAST(staff_id AS TEXT), '')) = ? LIMIT 1`
+    ).bind(staffIdStr).first();
 
     if (hasPayrollRows) {
       return {
         success: false,
-        message: "ဖျက်သိမ်းခွင့် မရှိပါ! ဤဝန်ထမ်းအမည်ဖြင့် လစာစာရင်း (Payroll) များ ရှိနေသောကြောင့် စာရင်းမပျက်စေရန် အခြေအနေကို 'Resigned' (အလုပ်ထွက်) သို့သာ ပြောင်းလဲပေးပါ။"
+        message: "ဖျက်သိမ်းခွင့် မရှိပါ! ဤဝန်ထမ်းအမည်ဖြင့် လစာစာရင်း (Payroll) များ ရှိနေသောကြောင့် စာရင်းမပျက်စေရန် အခြေအနေကို 'Resigned Date' (အလုပ်ထွက်ရက်) ထည့်၍သာ ပြောင်းလဲပေးပါ။"
       };
     }
 
-    await db.prepare(`DELETE FROM ${tableName} WHERE staff_id = ?`).bind(staffId).run();
+    await db.prepare(`DELETE FROM ${tableName} WHERE id = ?`).bind(existing.id).run();
     return { success: true, message: "ဝန်ထမ်းမှတ်တမ်းအား ဖျက်သိမ်းပြီးပါပြီ။" };
   } catch (err: any) {
     return { success: false, message: err.message };
